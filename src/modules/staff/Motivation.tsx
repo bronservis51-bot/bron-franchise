@@ -54,7 +54,9 @@ function ExampleResult({ policy, total, currency, label }: { policy: ShiftPolicy
   </div>;
 }
 
-export function PayExample({ currency, policy, traineePolicy }: { currency: string; policy: ShiftPolicy | null; traineePolicy?: ShiftPolicy | null }) {
+export function PayExample({ currency, policy, traineePolicy, automaticMode = false, loading = false }: {
+  currency: string; policy: ShiftPolicy | null; traineePolicy?: ShiftPolicy | null; automaticMode?: boolean; loading?: boolean;
+}) {
   const {t}=useLocale();
   const [revenue, setRevenue] = useState(() => String(parseMoney('10000', currency)));
   const [valid, setValid] = useState(true);
@@ -62,6 +64,7 @@ export function PayExample({ currency, policy, traineePolicy }: { currency: stri
   const automatic = policy && 'tiers' in policy ? policy.automatic : undefined;
   const staffTiers = automatic && staffCount !== 1 ? automatic.staffing[staffCount] : undefined;
   const examplePolicy: ShiftPolicy | null = staffTiers && policy && 'tiers' in policy ? { ...policy, tiers: staffTiers } : policy;
+  if (automaticMode && !policy && !loading && !traineePolicy) return null;
   return <section className="pay-example" aria-label={t('Пример расчёта','Hesaplama örneği')}>
     <h4>{t('Пример расчёта','Hesaplama örneği')}</h4>
     {automatic && Object.keys(automatic.staffing).length > 0 && <Field label={t('Сотрудников на точке','Mağazadaki çalışan sayısı')}>{id =>
@@ -71,11 +74,12 @@ export function PayExample({ currency, policy, traineePolicy }: { currency: stri
         {automatic.staffing[3] && <option value="3">3</option>}
       </Select>}
     </Field>}
-    <Field label={(automatic ? t('Общая касса точки за день','Mağazanın günlük toplam cirosu') : t('Выручка за смену','Vardiya cirosu'))+', '+currencySymbol(currency)} error={!valid ? t('Введите сумму выручки','Ciro tutarını girin') : undefined}>{(id, describedBy) =>
+    <Field label={(automatic || (automaticMode && loading) ? t('Общая касса точки за день','Mağazanın günlük toplam cirosu') : t('Выручка за смену','Vardiya cirosu'))+', '+currencySymbol(currency)} error={!valid ? t('Введите сумму выручки','Ciro tutarını girin') : undefined}>{(id, describedBy) =>
       <MoneyInput id={id} value={revenue} currency={currency} describedBy={describedBy} placeholder="0"
         onChange={setRevenue} onValidityChange={setValid} />}</Field>
     <div aria-live="polite">
-      {valid && !policy && !traineePolicy && <p className="pay-help">{t('Для расчёта проверьте поля схемы.','Hesaplama için plan alanlarını kontrol edin.')}</p>}
+      {loading && <p className="pay-help">{t('Загружаем условия оплаты для выбранной точки…','Seçilen mağazanın ödeme koşulları yükleniyor…')}</p>}
+      {!loading && valid && !policy && !traineePolicy && <p className="pay-help">{t('Для расчёта проверьте поля схемы.','Hesaplama için plan alanlarını kontrol edin.')}</p>}
       {valid && traineePolicy && <ExampleResult label={t('На стажировке','Staj sırasında')} currency={currency} total={BigInt(revenue || '0')} policy={traineePolicy} />}
       {valid && examplePolicy && <ExampleResult label={traineePolicy !== undefined ? t('После стажировки','Stajdan sonra') : t('Сотрудник получит','Çalışanın kazancı')} currency={currency} total={BigInt(revenue || '0')} policy={examplePolicy} />}
     </div>

@@ -120,6 +120,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const [initialCustomPay] = useState(() => staff?.custom_pay);
   const initialAutomatic = initialCustomPay && 'tiers' in initialCustomPay && initialCustomPay.automatic ? initialCustomPay : null;
   const [recalculateAutomatic,setRecalculateAutomatic] = useState(false);
+  const [previewPointId, setPreviewPointId] = useState<string>();
   const [acceptedStarterPoint, setAcceptedStarterPoint] = useState<string | null>(null);
   const [initialPassword] = useState(randomPassword);
   const [name, setName] = useState(staff?.full_name ?? '');
@@ -145,17 +146,22 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const bp = percentToBp(rate);
   const selectedLocations = sel.filter((id) => availableLocs.some((l) => l.id === id));
   const automaticPoint = selectedLocations.length === 1 ? availableLocs.find(loc=>loc.id===selectedLocations[0]) : undefined;
-  const useExistingAutomatic = initialAutomatic?.automatic?.location_id === automaticPoint?.id
-    && !recalculateAutomatic;
+  const previewPoints = (selectedLocations.length ? availableLocs.filter(loc => selectedLocations.includes(loc.id)) : activeLocs)
+    .filter(loc => loc.currency === 'RUB');
+  const previewPoint = previewPoints.find(loc => loc.id === previewPointId)
+    ?? previewPoints.find(loc => loc.id === initialAutomatic?.automatic?.location_id) ?? previewPoints[0];
+  const useExistingAutomatic = Boolean(initialAutomatic && previewPoint
+    && initialAutomatic.automatic?.location_id === previewPoint.id && !recalculateAutomatic);
   const automaticQuote = useQuery({
-    queryKey: ['automatic-pay-preview', automaticPoint?.id],
-    enabled: payMode==='automatic' && section==='pay' && canSetCustomPay && automaticPoint?.currency==='RUB' && !useExistingAutomatic,
+    queryKey: ['automatic-pay-preview', previewPoint?.id],
+    enabled: payMode==='automatic' && section==='pay' && canSetCustomPay && Boolean(previewPoint) && !useExistingAutomatic,
     queryFn: () => command<{sample_days:number;policy:PayPolicy & {name:string} | null}>('automatic_pay_preview',
-      {location:automaticPoint!.id}),
+      {location:previewPoint!.id}),
   });
+  const automaticPreview = useExistingAutomatic ? initialAutomatic : automaticQuote.error ? null : automaticQuote.data?.policy ?? null;
   const automaticPolicy = automaticPoint?.currency==='RUB'
-    ? useExistingAutomatic ? initialAutomatic : automaticQuote.data?.policy ?? null : null;
-  const isStarterAutomatic = automaticPolicy?.automatic?.source === 'starter';
+    ? automaticPreview : null;
+  const isStarterAutomatic = automaticPreview?.automatic?.source === 'starter';
   const customPolicy = payMode === 'automatic' ? automaticPolicy : payMode === 'custom' ? customPayPolicy(formula) : null;
   const commonTerms = canSetCustomPay && !common.error ? common.data : undefined;
   const teamPolicy = commonTerms && teamPolicyForDate(commonTerms, payStart);
@@ -163,7 +169,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const storedScheme = initialPayMode !== 'partner' && initialPayMode !== 'automatic' && initialCustomPay ? catalogue.data?.find(s=>s.active && sameJson(s.policy,initialCustomPay)) : undefined;
   const picked = chosen === undefined ? storedScheme : chosen;
   const payPreview: ShiftPolicy | null = picked ? picked.policy : payMode === 'partner' ? previewForDate && teamPolicy || null
-    : payMode === 'automatic' ? automaticPolicy : payMode === 'custom' ? customPolicy ?? tierPolicy(formula)
+    : payMode === 'automatic' ? automaticPreview : payMode === 'custom' ? customPolicy ?? tierPolicy(formula)
     : validFee && bp !== null && Number.isSafeInteger(Number(fee)) ? { mode: 'legacy', rate_bp: bp, fee_minor: Number(fee) } : null;
   const formulaChanged = (payMode === 'custom' || payMode === 'automatic') && (!customPolicy || !sameJson(customPolicy, initialCustomPay));
   const positionChanged = position !== initialPosition;
@@ -326,29 +332,34 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
               <Field label={t('Доля выручки, %','Ciro payı, %')} help={t('Процент от выручки смены прибавляется к ставке.','Vardiyanın ciro yüzdesi vardiya ücretine eklenir.')} error={bp !== null ? undefined : 'Введите число от 0 до 100 с точностью до сотых'}>{(id, describedBy) =>
                 <Input id={id} aria-describedby={describedBy} aria-invalid={bp === null || undefined} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" />}</Field>
             </div></div>
-            {canSetCustomPay && !picked && payMode === 'automatic' && (automaticPoint?.currency==='RUB' ? <>
+            {canSetCustomPay && !picked && payMode === 'automatic' && <>
               <div><Badge tone="info">{t('Рекомендуется', 'Önerilen')}</Badge></div>
-              <p className="pay-help">{t('Пороги рассчитываются по истории кассы выбранной точки за три закрытых месяца.',
-                'Eşikler seçilen mağazanın kapanmış son üç aylık cirosuna göre belirlenir.')}</p>
-              <p className="pay-help">{t('Для двух и трёх сотрудников действуют отдельные ступени. Проверьте их в примере ниже.',
-                'İki ve üç çalışan için ayrı kademeler geçerlidir. Aşağıdaki örnekte bakabilirsiniz.')}</p>
-              {useExistingAutomatic && isStarterAutomatic && <p className="pay-help">{t('Действуют стартовые ступени.',
-                'Başlangıç kademeleri geçerli.')}</p>}
-              {useExistingAutomatic
-                ? <Button size="sm" onClick={()=>setRecalculateAutomatic(true)}>{t('Обновить расчёт по истории', 'Geçmişe göre yeniden hesapla')}</Button>
-                : <DataState query={automaticQuote} skeleton={1}>{quote=>quote.policy
-                  ? isStarterAutomatic
-                    ? <>
-                      <p className="pay-help">{t(`Стартовые ступени по образцу сети. Дней с отчётом: ${quote.sample_days}.`,
-                        `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${quote.sample_days}.`)}</p>
-                      <Checkbox checked={acceptedStarterPoint === automaticPoint.id} onChange={checked=>setAcceptedStarterPoint(checked ? automaticPoint.id : null)}
-                        label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')} />
-                    </>
-                    : <p className="pay-help">{t(`Учтено рабочих дней: ${quote.sample_days}.`, `Hesaplanan iş günü: ${quote.sample_days}.`)}</p>
-                  : <p className="pay-help">{t('Не удалось рассчитать пороги по этой истории. Выберите другую схему.',
-                    'Bu geçmişe göre eşikler hesaplanamadı. Başka bir plan seçin.')}</p>}</DataState>}
-            </> : <p className="pay-help">{t('Для автоматического расчёта выберите одну точку с выручкой в рублях.',
-              'Otomatik hesaplama için cirosu ruble olan bir mağaza seçin.')}</p>)}
+              {automaticPoint?.currency !== 'RUB' && <p className="pay-help">{t('Чтобы сохранить автоматическую схему, назначьте сотруднику одну точку с выручкой в рублях.',
+                'Otomatik planı kaydetmek için çalışana cirosu ruble olan tek bir mağaza atayın.')}</p>}
+              {previewPoint && <>
+                {automaticPoint?.currency !== 'RUB' && <Field label={t('Точка для примера', 'Örnek hesaplama mağazası')}>{id =>
+                  <Select id={id} value={previewPoint.id} onChange={event => setPreviewPointId(event.target.value)}>
+                    {previewPoints.map(loc => <option key={loc.id} value={loc.id}>{loc.name}</option>)}
+                  </Select>}
+                </Field>}
+                {useExistingAutomatic && isStarterAutomatic && <p className="pay-help">{t('Действуют стартовые ступени.',
+                  'Başlangıç kademeleri geçerli.')}</p>}
+                {useExistingAutomatic
+                  ? <Button size="sm" onClick={()=>setRecalculateAutomatic(true)}>{t('Обновить расчёт по истории', 'Geçmişe göre yeniden hesapla')}</Button>
+                  : <DataState query={automaticQuote} skeleton={1}>{quote => quote.policy
+                    ? isStarterAutomatic
+                      ? <>
+                        <p className="pay-help">{t(`Стартовые ступени по образцу сети. Дней с отчётом: ${quote.sample_days}.`,
+                          `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${quote.sample_days}.`)}</p>
+                        {automaticPolicy && automaticPoint && <Checkbox checked={acceptedStarterPoint === automaticPoint.id}
+                          onChange={checked=>setAcceptedStarterPoint(checked ? automaticPoint.id : null)}
+                          label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')} />}
+                      </>
+                      : <p className="pay-help">{t(`Учтено рабочих дней: ${quote.sample_days}.`, `Hesaplanan iş günü: ${quote.sample_days}.`)}</p>
+                    : <p className="pay-help">{t('Не удалось рассчитать пороги для этой точки.',
+                      'Bu mağaza için ciro eşikleri hesaplanamadı.')}</p>}</DataState>}
+              </>}
+            </>}
             {canSetCustomPay && <div hidden={Boolean(picked) || payMode !== 'custom'}><CustomPayFields currency={currency} draft={formula} setDraft={setFormula} /></div>}
             <details className="pay-explanation"><summary>{t('Условия и пример расчёта','Koşullar ve hesaplama örneği')}</summary>
               {staff && <><p className="pay-help">{t('Сейчас','Güncel')} · {payTerms(staff, currency, language)}</p><ScheduledPay staff={staff}/></>}
@@ -356,6 +367,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
               {(payMode === 'partner' || kind === 'trainee') && canSetCustomPay && !teamPolicy &&
                 <DataState query={common} skeleton={1}>{() => null}</DataState>}
               {(picked || payMode !== 'partner' || (teamPolicy && previewForDate)) && <PayExample currency={currency} policy={payPreview}
+                automaticMode={payMode === 'automatic' && !picked} loading={payMode === 'automatic' && automaticQuote.isLoading}
                 traineePolicy={kind === 'trainee' ? teamPolicy && validTraineeFee && previewForDate
                   ? ('mode' in teamPolicy ? { ...teamPolicy,fee_minor:Number(traineeFee) } : { ...teamPolicy,floor_minor:Number(traineeFee) }) : null : undefined} />}
               <p className="pay-help">{t(payTiming,'Vardiya tarihindeki koşullar uygulanır. Kaydedilmiş ve daha önce açılmış vardiyaların koşulları korunur.')}</p>
@@ -498,7 +510,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
   const [edit, setEdit] = useState<{ staff: StaffRow; section: CardSection } | 'new' | null>(null);
   const [access, setAccess] = useState<{ staff: StaffRow; dirty: boolean } | null>(null);
   const [correction, setCorrection] = useState<{ employee: string; shift: PayrollShift } | null>(null);
-  const locs = useQuery({ queryKey: ['locations', partnerId], enabled: canManageEmployees || canCreateStaff, queryFn: () => locationsOf(partnerId) });
+  const locs = useQuery({ queryKey: ['locations', partnerId], enabled: canManageEmployees || canCreateStaff || canSetEmployeePay, queryFn: () => locationsOf(partnerId) });
   const payInfo = useMotivation(partnerId, canSetEmployeePay && !canManageEmployees && visibleSection === 'pay');
   const q = useQuery({ queryKey: ['staff-list', partnerId, month, canManageEmployees, canSetEmployeePay], enabled: canViewStaff, queryFn: () => staffList(partnerId, month),
     refetchInterval: visibleSection === 'shifts' ? 120_000 : false });

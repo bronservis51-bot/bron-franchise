@@ -5,9 +5,10 @@ const frame = document.querySelector('#app'), result = document.querySelector('#
 const params = new URLSearchParams(location.search);
 const manager = params.get('role') === 'manager';
 const conflict = params.has('conflict');
+const automaticPreview = params.has('automatic-preview');
 frame.width = String(Number(params.get('width')) || 390);
 frame.src = '/tests/ui/responsive-app.html?access-refresh&role=' + (manager ? 'team&staff-view=allow' : 'franchisee') +
-  '&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
+  (automaticPreview ? '&access=filled' : '') + '&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
 async function until(read, message) {
   const deadline = performance.now() + 12000;
   while (performance.now() < deadline) {
@@ -35,11 +36,21 @@ try {
       if (conflict) return app.Response.json({ message: 'version-conflict', details: 'Схема уже изменена' }, { status: 400 });
       return app.Response.json({ ok: true });
     }
+    if (automaticPreview && url.pathname.endsWith('/rpc/automatic_pay_preview')) {
+      const location = JSON.parse(init.body).p_location;
+      const rate = location === 'qa-location' ? 1400 : 1800;
+      return app.Response.json({ sample_days: 75, policy: {
+        name: 'Автоматический расчёт', floor_minor: 100000, tiers: [{ from_minor: 0, rate_bp: rate, bonus_minor: 0 }],
+        automatic: { location_id: location, currency: 'RUB', source: 'history',
+          staffing: { 3: [{ from_minor: 0, rate_bp: 500, bonus_minor: 0 }, { from_minor: 9000000, rate_bp: 750, bonus_minor: 60000 }] } },
+      } });
+    }
     const response = await original(request, init);
     if (!url.pathname.endsWith('/rpc/staff_list')) return response;
     const [sample] = await response.json();
     const employee = { ...sample, can_manage: !manager, can_edit_pay: true, pay_revision: conflict && payWrites.length ? 8 : 7,
-      pay_effective_from: '2026-11-01', employee_kind: 'employee' };
+      pay_effective_from: '2026-11-01', employee_kind: 'employee',
+      ...(automaticPreview ? { location_ids: ['qa-location', 'qa-location-rotation'] } : {}) };
     return app.Response.json([employee, { ...sample, user_id: 'other-user', full_name: 'Вне полномочий',
       can_manage: false, can_edit_pay: false, pay_revision: 0 }]);
   };
@@ -62,6 +73,22 @@ try {
   const mode = field('Схема оплаты', dialog), date = field('Новые условия действуют с', dialog);
   const save = button('Сохранить', dialog);
   check(mode && date && save.disabled, 'Неверное начальное состояние');
+  if (automaticPreview) {
+    fill(mode, 'automatic');
+    const selector = await until(() => field('Точка для примера', dialog), 'Нет выбора точки для расчёта');
+    dialog.querySelector('.pay-explanation summary').click();
+    const revenue = await until(() => field('Общая касса точки за день', dialog), 'Нет ввода общей кассы');
+    const hasPay = amount => [...dialog.querySelectorAll('.pay-result strong')].some(el => el.textContent.replace(/\s/g, '').startsWith(amount));
+    fill(revenue, '100000');
+    await until(() => hasPay('14000'), 'Нет начисления по первой точке');
+    fill(selector, 'qa-location-rotation');
+    await until(() => hasPay('18000'), 'Нет начисления по второй точке');
+    check(field('Общая касса точки за день', dialog).value.replace(/\s/g, '') === '100000', 'Потеряна сумма при смене точки');
+    fill(field('Сотрудников на точке', dialog), '3');
+    fill(field('Общая касса точки за день', dialog), '90000');
+    await until(() => hasPay('7350'), 'Премия и ставка для трёх сотрудников рассчитаны неверно');
+    check(save.disabled && payWrites.length === 0, 'Пример изменил условия сотрудника');
+  }
   fill(mode, 'custom');
   await until(() => dialog.querySelector('table')?.getClientRects().length, 'Нет личных ступеней');
   fill(field('Название схемы', dialog), 'Личная');

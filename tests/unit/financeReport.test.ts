@@ -83,15 +83,18 @@ describe('monthly operating statement', () => {
   it.each([
     { billed: 0, waived: 7000, until: '2026-12-01', net: 75000 },
     { billed: 1400, waived: 5600, until: '2026-11-25', net: 73600 },
-  ])('shows waived royalty after the balance and counts only $billed as an expense', ({ billed, waived, until, net }) => {
+  ])('shows waived royalty within expenses and counts only $billed as an expense', ({ billed, waived, until, net }) => {
     const rows = financeReportRows({ revenue_minor: 100000, payroll_minor: 20000,
       royalty_minor: billed, waived_royalty_minor: waived, royalty_holiday_until: until,
       expenses_minor: 5000, net_minor: net }, []);
-    const balanceIndex = rows.findIndex(row => row.id === 'result');
-    expect(rows.find(row => row.id === 'expenses')?.minor).toBe(-BigInt(25000 + billed));
-    expect(rows[balanceIndex].minor).toBe(BigInt(net));
-    expect(rows.find(row => row.id === 'royalty')?.minor).toBe(billed ? -BigInt(billed) : undefined);
-    expect(rows[balanceIndex + 1]).toMatchObject({ id: 'royalty-holiday', minor: BigInt(waived), indent: 0, total: false });
+    const expensesIndex = rows.findIndex(row => row.id === 'expenses');
+    expect(rows[expensesIndex].minor).toBe(-BigInt(25000 + billed));
+    expect(rows.at(-1)).toMatchObject({ id: 'result', minor: BigInt(net) });
+    const royaltyRows = rows.slice(expensesIndex + 2, rows.findIndex(row => row.id === 'recorded-expenses'));
+    expect(royaltyRows).toMatchObject([
+      ...(billed ? [{ id: 'royalty', minor: -BigInt(billed), indent: 1 }] : []),
+      { id: 'royalty-holiday', minor: BigInt(waived), indent: 1, total: false },
+    ]);
   });
 
   it('shows the two payment periods in December without counting payroll twice', () => {

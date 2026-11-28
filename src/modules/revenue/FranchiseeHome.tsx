@@ -3,9 +3,6 @@ import { useEffect, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Plus } from 'lucide-react';
 import { Link } from 'react-router';
-import { command } from '../../platform/backend';
-import { RoyaltyHolidayNote } from '../finance/RoyaltyHolidayNote';
-import type { RoyaltyHolidayPeriod } from '../finance/financeReport';
 import { formatDate, monthStart } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { formatMoneyShort } from '../../platform/money';
@@ -28,23 +25,6 @@ function financeDays(month: string, location?: string, day?: string) {
   if (location) params.set('location', location);
   if (day) params.set('day', day);
   return `/finance?${params}`;
-}
-
-function OpeningRoyalty() {
-  const { t } = useLocale();
-  const query = useQuery({
-    queryKey: ['royalty', 'my'],
-    queryFn: () => command<{ currency: string; live: { waived_royalty_minor?: number; royalty_holiday_until?: string;
-      royalty_accrual_from?: string; royalty_holiday_periods?: RoyaltyHolidayPeriod[] } }>('royalty_my'),
-    staleTime: 120_000,
-  });
-  const data = query.data;
-  if (!data?.live?.royalty_holiday_until) return null;
-  return <Link to="/finance" className="home-royalty-note">
-    <strong>{t('Роялти за месяц', 'Aylık royalty')}</strong>
-    <RoyaltyHolidayNote currency={data.currency} waived={data.live.waived_royalty_minor} until={data.live.royalty_holiday_until}
-      accrualFrom={data.live.royalty_accrual_from} periods={data.live.royalty_holiday_periods} />
-  </Link>;
 }
 
 function RevenueReminders({ points, month, showLocation }: {
@@ -227,7 +207,6 @@ export function FranchiseeHome() {
               )}
             </DataState>
             )}
-            {!partnerPaused && !inLaunchHistory && partner && month === currentMonth && <OpeningRoyalty />}
             <Link className="home-finance-link" to={financeDays(month, current?.location_id)}>
               {t('Выручка по дням', 'Günlük satış geliri')}<ArrowUpRight size={16} aria-hidden />
             </Link>

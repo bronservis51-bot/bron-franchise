@@ -41,10 +41,21 @@ try {
   assert(history?.hash.startsWith('#/finance?section=days&month=2026-11-01&location='), 'Детализация не сохраняет выбранный период и точку');
   const reminder = app.document.querySelector('details.home-missing');
   assert(reminder && !reminder.open, 'Напоминание о пропущенных днях раскрыто при входе');
-  reminder.querySelector('summary').click();
+  const reminderSummary = reminder.querySelector('summary');
+  function checkReminderBounds() {
+    const outer = reminder.getBoundingClientRect();
+    const header = reminderSummary.getBoundingClientRect();
+    assert(header.left >= outer.left && header.right <= outer.right && reminder.scrollWidth <= reminder.clientWidth + 1,
+      'Заголовок напоминания выходит за ширину карточки');
+    assert(['clip', 'hidden'].includes(app.getComputedStyle(reminder).overflowX),
+      'Красная заливка не ограничена скруглённой рамкой');
+  }
+  checkReminderBounds();
+  reminderSummary.click();
+  checkReminderBounds();
   const missingDay = [...reminder.querySelectorAll('.home-missing-dates a')].find(link => link.textContent === '03.11' && link.getClientRects().length);
   assert(missingDay?.hash.endsWith('&day=2026-11-03'), 'Пропущенный день нельзя открыть из напоминания');
-  reminder.querySelector('summary').click();
+  reminderSummary.click();
   const fetchFixture = app.fetch;
   const saves = [];
   const daysOff = new Set();
@@ -97,7 +108,7 @@ try {
   button(offDialog, 'Сохранить').click();
   const todayOff = await until(() => button(app.document, 'Сегодня выходной'));
   assert(dayOffWrites.length === 1 && dayOffWrites[0].p_day_off === true && saves.length === 0, 'выходной отправлен как выручка');
-  assert(app.document.querySelector('.home-missing')?.textContent.includes('Занесите выручку'), 'исчез призыв занести выручку за остальные дни');
+  assert(app.document.querySelector('.home-missing')?.textContent.includes('Заполните выручку'), 'исчез призыв заполнить выручку за остальные дни');
   assert(![...app.document.querySelectorAll('.home-missing-dates a')].some(link => link.textContent === '04.11'), 'выходной остался в пропусках');
   todayOff.click();
   const undoDialog = await until(() => app.document.querySelector('dialog[open]'));
