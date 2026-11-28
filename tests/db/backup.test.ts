@@ -52,6 +52,8 @@ describe('резервная копия и восстановление', () => 
     await src.query(`insert into app_private.lead_recontact(lead_id,received_at,name,phone,city,contact_via)
       values($1,now(),'Повторное обращение','+70000000086','Мурманск','telegram')`, [leadId]);
     await src.exec(`update public.location set closed_days='{[2026-03-02,2026-03-05)}' where code='ALPHA-1';
+      update public.partner set royalty_extra_holidays=array[daterange('2040-11-02','2040-11-06'),daterange('2041-01-01','2041-01-02')]
+      where code='ALPHA';
       insert into app_private.motivation_scheme(partner_id,policy)
       select id,app_private.motivation_default(currency) from public.partner where code='ALPHA';
       insert into app_private.team_pay_version(partner_id,effective_from,policy)
@@ -60,6 +62,13 @@ describe('резервная копия и восстановление', () => 
       select user_id,current_date+30,app_private.employee_pay_fields(s) from public.staff_member s limit 1;
       insert into app_private.employee_daily_exit(employee_id,day,location_id)
       select user_id,date '2020-01-01',location_ids[1] from public.staff_member limit 1;`);
+    await src.exec(`insert into app_private.automatic_pay_basis(employee_id,location_id,day,total_minor,staff_count,roster_hash)
+      select employee_id,location_id,day,2150000,1,md5(id::text) from public.work_shift where status='closed' limit 1;
+      insert into app_private.expense_repeat_schedule(series_id,partner_id,from_month,active,location_id,category,amount_minor,changed_by)
+      select '10000000-0000-0000-0000-000000000089',l.partner_id,date '2026-09-01',true,l.id,'Аренда',250000,u.id
+      from public.location l,public.app_user u where l.code='ALPHA-1' and u.email='alpha.owner@demo.example.com';
+      insert into app_private.expense_repeat_omission(series_id,month)
+      values('10000000-0000-0000-0000-000000000089',date '2026-10-01');`);
     const payState = async (db: typeof src) => (await db.query(`select jsonb_build_object(
       'team',(select jsonb_agg(to_jsonb(v) order by partner_id,effective_from) from app_private.team_pay_version v),
       'employee',(select jsonb_agg(to_jsonb(v)-'employee_id'||jsonb_build_object('email',u.email) order by u.email,effective_from)
@@ -82,6 +91,9 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.team_pay_version).toHaveLength(2);
     expect(dump.private_tables.employee_pay_version.length).toBeGreaterThan(1);
     expect(dump.private_tables.employee_daily_exit.length).toBeGreaterThan(1);
+    expect(dump.private_tables.automatic_pay_basis).toHaveLength(1);
+    expect(dump.private_tables.expense_repeat_schedule).toHaveLength(1);
+    expect(dump.private_tables.expense_repeat_omission).toHaveLength(1);
     expect(dump.private_tables).not.toHaveProperty('manager_recovery_account');
     expect(dump.private_tables).not.toHaveProperty('manager_recovery_job');
 
@@ -112,7 +124,18 @@ describe('резервная копия и восстановление', () => 
       last_recontact: { name: 'Повторное обращение', contact_via: 'telegram' },
     });
     expect((await dst.query(`select closed_days::text days from public.location where code='ALPHA-1'`)).rows[0].days).toBe('{[2026-03-02,2026-03-05)}');
+    expect((await dst.query(`select to_jsonb(royalty_extra_holidays) periods from public.partner where code='ALPHA'`)).rows[0].periods)
+      .toEqual(['[2040-11-02,2040-11-06)', '[2041-01-01,2041-01-02)']);
     expect(await payState(dst)).toEqual(await payState(src));
+    const sourceBasis = dump.private_tables.automatic_pay_basis[0];
+    const sourceEmployee = dump.users.find((user: { id: string }) => user.id === sourceBasis.employee_id);
+    const restoredEmployee = (await dst.query(`select id from public.app_user where email=$1`, [sourceEmployee.email])).rows[0].id;
+    expect((await dst.query(`select to_jsonb(b) as row from app_private.automatic_pay_basis b`)).rows[0].row)
+      .toEqual({ ...sourceBasis, employee_id: restoredEmployee });
+    expect((await dst.query(`select to_jsonb(r) as row from app_private.expense_repeat_schedule r`)).rows[0].row)
+      .toEqual({ ...dump.private_tables.expense_repeat_schedule[0], changed_by: restoredOwner });
+    expect((await dst.query(`select to_jsonb(o) as row from app_private.expense_repeat_omission o`)).rows[0].row)
+      .toEqual(dump.private_tables.expense_repeat_omission[0]);
     expect(restored.id).toBe(request.id);
     expect(restored.items).toEqual(request.items);
     expect(restored.created_by).toBe(restoredOwner);
@@ -147,7 +170,9 @@ describe('резервная копия и восстановление', () => 
     const historical = structuredClone(dump);
     for (const name of ['team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact','pay_scheme']) delete historical.private_tables[name];
     for (const shift of historical.tables.work_shift) delete shift.counts_as_exit;
+    for (const partner of historical.tables.partner) delete partner.royalty_extra_holidays;
     await restoreData(dst, historical, { wipe: true });
+    expect((await dst.query(`select cardinality(royalty_extra_holidays)::int total from public.partner where code='ALPHA'`)).rows[0].total).toBe(0);
     expect((await dst.query('select id from app_private.pay_scheme')).rows).toEqual([]);
     expect((await dst.query(`select effective_from::text,policy from app_private.team_pay_version`)).rows)
       .toEqual([{ effective_from: '-infinity', policy: historical.private_tables.motivation_scheme[0].policy }]);

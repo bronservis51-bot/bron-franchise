@@ -63,9 +63,9 @@ it('waives two calendar months by day in the ledger, finance and workbook export
   await db.expectError(manager, setOpening, 'version-conflict', [partner, '2025-06-16', null]);
   expect(await ledger()).toEqual([{ month: '2025-07-01', accrued_minor: 0 }, { month: '2025-08-01', accrued_minor: 7000 }]);
   const [july] = await db.as<{ value: { current: unknown } }>(owner, "select public.finance_my('2025-07-01',$1) as value", [location]);
-  expect(july.value.current).toMatchObject({ royalty_minor: 0, waived_royalty_minor: 7000, royalty_holiday_until: '2025-08-15' });
+  expect(july.value.current).toMatchObject({ royalty_minor: 0, waived_royalty_minor: 7000, royalty_holiday_until: '2025-08-15', net_minor: 100000 });
   const [august] = await db.as<{ value: { current: unknown } }>(owner, "select public.finance_my('2025-08-01',$1) as value", [location]);
-  expect(august.value.current).toMatchObject({ royalty_minor: 7000, waived_royalty_minor: 7000, royalty_holiday_until: '2025-08-15' });
+  expect(august.value.current).toMatchObject({ royalty_minor: 7000, waived_royalty_minor: 7000, royalty_holiday_until: '2025-08-15', net_minor: 193000 });
   const report = await db.admin(`select month,amount from app_private.google_finance_rows('2025-07-01','2025-08-31')
     where kind = 'royalty' and partner_id = $1 order by month`, [partner]);
   expect(report.map(row => [row.month, Number(row.amount)])).toEqual([['2025-07-01', 0], ['2025-08-01', 7000]]);
@@ -76,6 +76,52 @@ it('keeps the confirmed holiday independent of later changes to point dates', as
   const [result] = await db.as<{ value: { royalty_holiday_from: string } }>(
     manager, 'select public.royalty_partner($1) as value', [partner]);
   expect(result.value.royalty_holiday_from).toBe('2025-06-15');
+});
+
+it('lets only a network manager grant dated relief and uses the union of both kinds in reports', async () => {
+  const grant = 'select public.royalty_extra_holiday_set($1,$2,$3,$4,$5,$6,$7)';
+  const requested = [partner, '2025-08-14', '2025-08-16', null, null, 0, crypto.randomUUID()];
+  await db.expectError(owner, grant, 'forbidden', requested);
+  await db.expectError(manager, grant, 'validation', [partner, '2025-08-16', '2025-08-14', null, null, 0, crypto.randomUUID()]);
+  await db.expectError(manager, grant, 'validation', [partner, '2025-08-14', '10000-01-01', null, null, 0, crypto.randomUUID()]);
+  await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor)
+    select l.id,l.partner_id,d.day,l.currency,100000 from public.location l
+    cross join (values (date '2025-08-16'),(date '2025-08-17'),(date '2025-08-25')) d(day) where l.id=$1`, [location]);
+  await db.as(manager, grant, requested);
+  await db.as(manager, grant, requested);
+  await db.expectError(manager, grant, 'idempotency-conflict', [partner, '2025-08-14', '2025-08-17', null, null, 0, requested[6]]);
+  await db.as(manager, grant, [partner, '2025-08-25', '2025-08-25', null, null, 1, crypto.randomUUID()]);
+  await db.as(manager, grant, [partner, '2027-06-01', '2027-06-30', null, null, 2, crypto.randomUUID()]);
+  await db.expectError(manager, grant, 'version-conflict', [partner, '2025-08-24', '2025-08-25', '2025-08-24', '2025-08-24', 3, crypto.randomUUID()]);
+
+  const periods = [{ starts_on: '2025-06-15', ends_on: '2025-08-16' }, { starts_on: '2025-08-25', ends_on: '2025-08-25' }];
+  const august = () => db.as<{ value: { current: unknown } }>(owner,
+    "select public.finance_my('2025-08-01',$1) as value", [location]);
+  expect((await august())[0].value.current).toMatchObject({ royalty_minor: 7000, waived_royalty_minor: 28000, royalty_holiday_periods: periods });
+  const [result] = await db.as<{ value: { royalty_holiday_from: string; extra_holidays: unknown[]; extra_holidays_revision: number; months: {month:string}[] } }>(
+    manager, 'select public.royalty_partner($1) as value', [partner]);
+  expect(result.value.royalty_holiday_from).toBe('2025-06-15');
+  expect(result.value.extra_holidays).toHaveLength(3);
+  expect(result.value.extra_holidays_revision).toBe(3);
+  expect(result.value.months.find(row => row.month === '2025-08-01')).toMatchObject({ accrued_minor: 7000, royalty_holiday_periods: periods });
+  const [report] = await db.admin(`select amount from app_private.google_finance_rows('2025-08-01','2025-08-31')
+    where kind = 'royalty' and partner_id = $1`, [partner]);
+  expect(Number(report.amount)).toBe(7000);
+
+  await db.as(manager, grant, [partner, '2025-08-17', '2025-08-17', '2025-08-25', '2025-08-25', 3, crypto.randomUUID()]);
+  await db.expectError(manager, grant, 'version-conflict', [partner, null, null, '2025-08-25', '2025-08-25', 3, crypto.randomUUID()]);
+  expect((await august())[0].value.current).toMatchObject({ royalty_minor: 7000, waived_royalty_minor: 28000 });
+  const removal = [partner, null, null, '2025-08-14', '2025-08-16', 4, crypto.randomUUID()];
+  await db.as(manager, grant, removal);
+  await db.as(manager, grant, removal);
+  const [audit] = await db.admin<{count:number}>(
+    "select count(*)::int as count from public.audit_event where partner_id=$1 and action='royalty.extra_holiday'", [partner]);
+  expect(audit.count).toBe(5);
+  expect((await august())[0].value.current).toMatchObject({ royalty_minor: 21000, waived_royalty_minor: 14000 });
+
+  await db.as(manager, grant, [partner, day, day, null, null, 5, crypto.randomUUID()]);
+  const [home] = await db.as<{ value: { live: unknown } }>(owner, 'select public.royalty_my() as value');
+  expect(home.value.live).toMatchObject({ royalty_holiday_periods: [{ starts_on: day, ends_on: day }] });
 });
 
 it('replaces an imported amount when a legacy edit supplies a verified breakdown', async () => {

@@ -8,7 +8,9 @@ import { formatMoneyShort } from '../../platform/money';
 import { Button, Card, ConfirmDialog, DataState, Field, Input, Money, PageHeader, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { RoyaltyHolidayNote } from '../finance/RoyaltyHolidayNote';
-import { pct, rateSet, royaltyHolidayStartSet, royaltyPartner } from './api';
+import { royaltyHolidayDates } from '../finance/financeReport';
+import { RoyaltyHolidayDialog } from './RoyaltyHolidayDialog';
+import { pct, rateSet, royaltyPartner } from './api';
 import { CorrectionDialog, ManualDebtDialog, monthOptions, PaymentDialog, RoyaltyOps } from './RoyaltyDialogs';
 
 function RateDialog({ partner, current, onClose }: { partner: string; current: number; onClose: () => void }) {
@@ -36,32 +38,6 @@ function RateDialog({ partner, current, onClose }: { partner: string; current: n
   );
 }
 
-function HolidayDialog({ partner, current, onClose }: { partner: string; current: string | null; onClose: () => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [saved] = useState(current);
-  const [date, setDate] = useState(current ?? '');
-  const mutation = useMutation({
-    mutationFn: () => royaltyHolidayStartSet(partner, date || null, saved),
-    onSuccess: () => {
-      toast('Настройки каникул сохранены');
-      void qc.invalidateQueries({ queryKey: ['royalty'] });
-      void qc.invalidateQueries({ queryKey: ['finance'] });
-      onClose();
-    },
-    onError: () => { void qc.invalidateQueries({ queryKey: ['royalty', 'partner', partner] }); },
-  });
-  return <ConfirmDialog open title="Каникулы по роялти" confirmLabel="Сохранить" busy={mutation.isPending}
-    error={mutation.error} dirty={(date || null) !== saved} disabled={(date || null) === saved}
-    onClose={onClose} onConfirm={() => mutation.mutate()}>
-    <Field label="Подтверждённая дата открытия"
-      hint="Роялти начисляются после двух календарных месяцев с этой даты. Указывайте день фактического открытия.">
-      {id => <Input id={id} type="date" value={date} onChange={event => setDate(event.target.value)} />}
-    </Field>
-    {saved && !date && <p>Если сохранить пустую дату, каникулы снимутся и начисления за эти дни пересчитаются.</p>}
-  </ConfirmDialog>;
-}
-
 export function RoyaltyPartnerPage() {
   const { id = '' } = useParams();
   const [pay, setPay] = useState<{ month?: string | null; amount?: number } | null>(null);
@@ -87,7 +63,8 @@ export function RoyaltyPartnerPage() {
                 <Button variant="ghost" onClick={() => setHoliday(true)}><CalendarClock size={16} aria-hidden />Каникулы</Button>
                 <Button variant="ghost" onClick={() => setRate(true)}><Percent size={16} aria-hidden />Ставка</Button>
               </>} />
-            {r.royalty_holiday_from && <p className="muted">Открытие {formatDate(r.royalty_holiday_from)} · начисление роялти с {formatDate(r.royalty_accrual_from)}</p>}
+            {r.royalty_holiday_from && <p className="muted">Каникулы при открытии · с {formatDate(r.royalty_holiday_from)}</p>}
+            {!!r.extra_holidays?.length && <p className="muted">Каникулы по решению сети · {royaltyHolidayDates(r.extra_holidays, 'ru-RU')}</p>}
             <div className="kpis">
               <div className={`kpi${debt > 0 ? ' warn' : ''}`}><span className="v">{formatMoneyShort(debt, r.currency)}</span><span className="l">долг по роялти</span></div>
               {open && <div className="kpi"><span className="v">{formatMoneyShort(open.accrued_minor, r.currency)}</span><span className="l">начисляется за {monthLabel(open.month, false)}</span></div>}
@@ -104,13 +81,14 @@ export function RoyaltyPartnerPage() {
                     <thead><tr><th>Месяц</th><th className="r">Выручка</th><th className="r">Ставка</th><th className="r">Начислено</th><th className="r">Корректировки</th><th className="r">Прошлый долг</th><th className="r">Оплачено</th><th className="r">Долг</th><th /></tr></thead>
                     <tbody>
                       {r.months.map((m) => {
-                        const inHoliday = r.royalty_holiday_from && r.royalty_holiday_until
+                        const openingInMonth = r.royalty_holiday_from && r.royalty_holiday_until
                           && shiftMonth(m.month, 1) > r.royalty_holiday_from && m.month < r.royalty_holiday_until;
+                        const inHoliday = Boolean(m.royalty_holiday_periods?.length) || openingInMonth;
                         return (
                           <tr key={m.month}>
                             <td className="table-month">{monthLabel(m.month)}
                               {inHoliday ? <RoyaltyHolidayNote currency={r.currency} waived={m.waived_royalty_minor}
-                                until={r.royalty_holiday_until} accrualFrom={r.royalty_accrual_from} />
+                                until={r.royalty_holiday_until} accrualFrom={r.royalty_accrual_from} periods={m.royalty_holiday_periods} />
                                 : m.is_open && <div className="faint">начисляется</div>}
                             </td>
                             <td className="r num">{formatMoneyShort(m.revenue_minor, r.currency)}</td>
@@ -138,7 +116,8 @@ export function RoyaltyPartnerPage() {
               hasUndated={Number(r.undated?.debt_minor ?? 0) > 0} month={pay.month} suggested={pay.amount} onClose={() => setPay(null)} />}
             {fix && <CorrectionDialog partner={{ id: r.partner_id, name: r.partner_name }} currency={r.currency} month={fix} onClose={() => setFix(null)} />}
             {manual && <ManualDebtDialog partner={{ id: r.partner_id, name: r.partner_name }} currency={r.currency} onClose={() => setManual(false)} />}
-            {holiday && <HolidayDialog partner={r.partner_id} current={r.royalty_holiday_from ?? null} onClose={() => setHoliday(false)} />}
+            {holiday && <RoyaltyHolidayDialog partner={r.partner_id} opening={r.royalty_holiday_from ?? null}
+              periods={r.extra_holidays ?? []} revision={r.extra_holidays_revision ?? 0} onClose={() => setHoliday(false)} />}
             {rate && <RateDialog partner={r.partner_id} current={r.rate_bp} onClose={() => setRate(false)} />}
           </>
         );
