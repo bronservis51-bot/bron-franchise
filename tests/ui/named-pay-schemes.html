@@ -29,7 +29,7 @@ try {
   }
   const id='cda6441e-b1dc-4794-bfcb-b933168e3929';
   let schemes=manager?[{id,version:1,active:true,policy:{name:'Дежурная смена',mode:'legacy',fee_minor:12300,rate_bp:750}}]:[];
-  let commonPolicy, personalPolicy;
+  let personalPolicy;
   const assignments=[];
   app.fetch=async(request,init)=>{
     const url=new URL(request instanceof app.Request?request.url:request,app.location.href);
@@ -43,7 +43,6 @@ try {
     if(rpc==='pay_scheme_apply'){
       const body=JSON.parse(init.body);assignments.push(body);
       if(body.p_user)personalPolicy=schemes[0].policy;
-      else commonPolicy=schemes[0].policy;
       return app.Response.json(null);
     }
     const response=await original(request,init);
@@ -51,9 +50,6 @@ try {
       const [sample]=await response.json();
       return app.Response.json([{...sample,can_manage:!manager,can_edit_pay:true,employee_kind:'employee',pay_revision:7,
         ...(personalPolicy?{custom_pay:personalPolicy,use_partner_motivation:false,rate_bp:750,shift_fee_minor:12300}:{})}]);
-    }
-    if(rpc==='motivation_get' && commonPolicy){
-      const data=await response.json();return app.Response.json({...data,policy:commonPolicy,version:data.version+1});
     }
     return response;
   };
@@ -72,12 +68,7 @@ try {
     button('Сохранить схему',dialog).click();
     await until(()=>!doc.querySelector('dialog[open]'),'Схема не сохранилась');
     check(schemes[0].policy.fee_minor===12300 && schemes[0].policy.rate_bp===750,'Изменилась сумма или точность процента');
-    (await until(()=>button('Назначить по умолчанию'),'Нельзя назначить общую схему')).click();
-    const confirm=await until(()=>doc.querySelector('dialog[open]'),'Нет даты выбора');
-    fill(field('Действует с',confirm),'2026-12-02');
-    button('Назначить',confirm).click();
-    await until(()=>!doc.querySelector('dialog[open]'),'Не подтверждена общая схема');
-    check(assignments[0].p_user===null && assignments[0].p_effective_from==='2026-12-02','Потеряна дата общей схемы');
+    check(!button('Назначить по умолчанию'),'Схему можно назначить всей команде');
   }else check(!button('Создать схему'),'Для управляющего открыт редактор каталога');
   (await until(()=>button('Изменить'),'Нет редактирования личной оплаты')).click();
   const dialog=await until(()=>doc.querySelector('dialog[open]'),'Нет карточки');

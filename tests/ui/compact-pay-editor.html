@@ -57,22 +57,16 @@ try {
   if (manager) app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['kb.read', 'shift.work', 'staff.pay_edit'] }));
   app.location.hash = '#/staff';
   (await until(() => button('Оплата'), 'Нет раздела оплаты')).click();
-  if (!manager) {
-    (await until(() => button('Изменить общую схему'), 'Нет общей схемы')).click();
-    const table = await until(() => doc.querySelector('table[aria-label="Ступени оплаты"]'), 'Нет таблицы общей схемы');
-    check(table.tBodies[0].rows.length === 7, 'Часть ступеней потеряна');
-    check(!doc.querySelector('.pay-explanation[open]'), 'Пример развёрнут при входе');
-    check(table.scrollWidth <= table.parentElement.clientWidth + 2, 'Таблица шире отведённого места');
-    button('Отмена', table.closest('.card')).click();
-  } else {
-    check(!button('Изменить общую схему') && !button('Открыть карточку'), 'Открыт несогласованный доступ');
-  }
+  check(!button('Изменить общую схему'), 'Открыт редактор общей схемы');
+  if (manager) check(!button('Открыть карточку'), 'Открыт несогласованный доступ');
   (await until(() => button('Изменить'), 'Нет личных условий')).click();
   const dialog = await until(() => doc.querySelector('dialog[open]'), 'Нет редактора');
   check(!button('Основное', dialog) && !button('Вход', dialog), 'В редакторе оплаты видны посторонние разделы');
   const mode = field('Схема оплаты', dialog), date = field('Новые условия действуют с', dialog);
   const save = button('Сохранить', dialog);
   check(mode && date && save.disabled, 'Неверное начальное состояние');
+  check(mode.options[0].value === 'automatic' && mode.selectedOptions[0].disabled, 'Ранее назначенные условия доступны для повторного назначения');
+  check(!dialog.querySelector('.pay-explanation[open]'), 'Пример развёрнут при входе');
   if (automaticPreview) {
     fill(mode, 'automatic');
     const selector = await until(() => field('Точка для примера', dialog), 'Нет выбора точки для расчёта');
@@ -90,7 +84,11 @@ try {
     check(save.disabled && payWrites.length === 0, 'Пример изменил условия сотрудника');
   }
   fill(mode, 'custom');
-  await until(() => dialog.querySelector('table')?.getClientRects().length, 'Нет личных ступеней');
+  const table = await until(() => {
+    const table = dialog.querySelector('table');
+    return table?.getClientRects().length && table;
+  }, 'Нет личных ступеней');
+  check(table.scrollWidth <= table.parentElement.clientWidth + 2, 'Таблица шире отведённого места');
   fill(field('Название схемы', dialog), 'Личная');
   button('Добавить ступень', dialog).click();
   await until(() => dialog.innerText.includes('Порог должен быть выше предыдущего'), 'Не показана ошибка порога');

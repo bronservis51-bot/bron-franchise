@@ -1,0 +1,118 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Оплата нового сотрудника</title>
+<output id="result">Проверка…</output><iframe id="app" height="950" title="Кабинет на вымышленных данных"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const fixed = params.has('fixed');
+const starter = params.has('starter');
+const delegate = params.has('delegate') || params.has('legacy-manager');
+const existing = params.has('existing');
+frame.width = String(Number(params.get('width')) || 390);
+const role = params.has('legacy-manager') ? 'team' : delegate ? 'team&staff-create=allow' : 'franchisee';
+frame.src = '/tests/ui/responsive-app.html?role=' + role
+  + '&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
+
+async function until(read, message) {
+  const deadline = performance.now() + 12000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  throw new Error(message);
+}
+function check(value, message) { if (!value) throw new Error(message); }
+
+try {
+  await until(() => frame.contentDocument.querySelector('main button, main a'), 'Кабинет не открылся');
+  const app = frame.contentWindow, doc = app.document, original = app.fetch;
+  const button = (text, scope = doc) => [...scope.querySelectorAll('button')].find(el => el.textContent.trim() === text && el.getClientRects().length);
+  const field = (prefix, scope) => [...scope.querySelectorAll('label')].find(el => el.control?.getClientRects().length && el.textContent.startsWith(prefix))?.control;
+  function fill(input, value) {
+    const type = input.tagName === 'SELECT' ? app.HTMLSelectElement : app.HTMLInputElement;
+    Object.getOwnPropertyDescriptor(type.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new app.Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  }
+  const writes = [];
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    if (url.pathname.endsWith('/rpc/automatic_pay_preview')) {
+      const location = JSON.parse(init.body).p_location;
+      return app.Response.json({ sample_days: starter ? 20 : 75, policy: {
+        name: 'Автоматический расчёт', floor_minor: 100000, tiers: [{ from_minor: 0, rate_bp: 1400, bonus_minor: 0 }],
+        automatic: { location_id: location, currency: 'RUB', source: starter ? 'starter' : 'history', staffing: {} },
+      } });
+    }
+    if (url.pathname.endsWith('/rpc/staff_profile_save_phone')) writes.push(JSON.parse(init.body));
+    const response = await original(request, init);
+    if (existing && url.pathname.endsWith('/rpc/staff_list')) {
+      return app.Response.json((await response.json()).map(staff => ({ ...staff, can_manage: true, pay_revision: 7 })));
+    }
+    return response;
+  };
+
+  app.location.hash = existing ? '#/staff?employee=qa-worker-edit' : '#/staff';
+  if (!existing) (await until(() => {
+    const add = button('Добавить сотрудника');
+    return add && !add.disabled && add;
+  }, 'Нет добавления сотрудника')).click();
+  const dialog = await until(() => doc.querySelector('dialog[open]'), 'Нет карточки сотрудника');
+  const submit = button(existing ? 'Сохранить' : 'Добавить сотрудника', dialog);
+  fill(field('Имя', dialog), 'Тестовый сотрудник');
+  if (existing) {
+    await until(() => !submit.disabled, 'Действующие условия блокируют правку профиля');
+    submit.click();
+    await until(() => !doc.querySelector('dialog[open]'), 'Профиль не сохранён');
+    const saved = writes[0];
+    check(writes.length === 1 && saved.p_use_partner === true && !('custom_pay' in saved.p_settings),
+      'Правка профиля поменяла ранее назначенную схему');
+    result.textContent = 'PASS';
+  } else {
+    const point = dialog.querySelector('[role="group"] input[type="checkbox"]');
+    if (!point.checked) point.click();
+    fill(field('Телефон для входа', dialog), '+7 (900) 123-45-67');
+
+    if (!fixed && !starter && !delegate) {
+      await until(() => !submit.disabled, 'Схема по умолчанию не загрузилась на вкладке «Основное»');
+    }
+    button('Оплата', dialog).click();
+    const mode = await until(() => field('Схема оплаты', dialog), 'Нет выбора схемы оплаты');
+    if (!delegate) {
+      check(mode.value === 'automatic' && mode.options[0].value === 'automatic', 'Автоматический расчёт не выбран первым по умолчанию');
+      check(!mode.querySelector('option[value="partner"]'), 'Общая схема доступна новому сотруднику');
+    }
+    if (fixed || delegate) {
+      if (delegate) check(mode.selectedOptions[0].textContent === 'Фикс', 'У делегата нет доступной схемы по умолчанию');
+      else {
+        check(mode.options[1].textContent === 'Фикс', 'Чистый фикс отсутствует');
+        fill(mode, 'fixed');
+        fill(field('Доля выручки', dialog), '12,5');
+        fill(mode, mode.options[1].value);
+      }
+      check(!field('Доля выручки', dialog), 'В чистом фиксе показан процент');
+      check(submit.disabled, 'Пустую ставку можно сохранить');
+      fill(field('Ставка за выход', dialog), '2345,67');
+      dialog.querySelector('.pay-explanation summary').click();
+      const amount = await until(() => dialog.querySelector('.pay-result strong'), 'Не показан фикс в примере');
+      check(amount.textContent.replace(/\s/g, '').startsWith('2345,67') && !field('Выручка за смену', dialog), 'Фикс в примере зависит от выручки');
+    } else if (starter) {
+      const confirm = await until(() => field('Применить стартовые ступени', dialog), 'Нет подтверждения стартовых ступеней');
+      check(submit.disabled, 'Стартовые ступени применяются без подтверждения');
+      confirm.click();
+    }
+    await until(() => !submit.disabled, 'Нельзя сохранить настройки');
+    check(dialog.scrollWidth <= dialog.clientWidth + 2, 'Редактор шире экрана');
+    submit.click();
+    await until(() => doc.querySelector('dialog[open]')?.textContent.includes('Сотрудник добавлен'), 'Сотрудник не добавлен');
+    const sent = writes[0];
+    check(writes.length === 1 && sent.p_phone === '79001234567' && sent.p_use_partner === false, 'Неверно переданы телефон или режим оплаты');
+    if (fixed || delegate) {
+      check(sent.p_rate_bp === 0 && String(sent.p_shift_fee) === '234567' && !sent.p_settings.custom_pay, 'Фикс отправлен с процентом или неверной суммой');
+    } else {
+      check(sent.p_settings.custom_pay?.automatic.location_id === sent.p_locations[0], 'Не сохранена автоматическая схема точки');
+    }
+    result.textContent = 'PASS';
+  }
+} catch (error) { result.textContent = 'FAIL ' + error.message; }
+</script></html>

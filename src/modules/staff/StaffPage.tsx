@@ -11,9 +11,9 @@ import { ActionError, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataS
 import { CopyCredential, CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import { CustomPayFields, currencySymbol, customPayDraft, customPayPolicy, maxPolicyMinor, percentToBp, tierPolicy, validPolicyMoney } from './CustomPayFields';
-import { MotivationPanel, PayExample, payTiming, teamPolicyForDate, useMotivation, type PayPolicy, type ShiftPolicy } from './Motivation';
+import { PayExample, payTiming, teamPolicyForDate, useMotivation, type PayPolicy, type ShiftPolicy } from './Motivation';
 import { localized, useLocale, type Language } from '../../platform/locale';
-import { SchemeEditor, usePaySchemes, type PayScheme } from './PaySchemes';
+import { PayCatalogue, SchemeEditor, usePaySchemes, type PayScheme } from './PaySchemes';
 import { ShiftReview, useOpenShifts } from './ShiftReview';
 import { AutomaticPayReview } from './AutomaticPayReview';
 import { ClosedShiftCorrection, payrollShiftTime } from './ClosedShiftCorrection';
@@ -35,15 +35,18 @@ const cardSections = [
   { id: 'login', label: 'Вход', tr: 'Giriş' },
 ] as const;
 type CardSection = (typeof cardSections)[number]['id'];
-type PayMode = 'partner' | 'fixed' | 'custom' | 'automatic';
-
 const payChoices = [
-  { id: 'partner', title: 'Общая схема', hint: 'Действуют общие условия франчайзи на дату смены.', tr: 'Vardiya tarihindeki ortak ücret koşulları uygulanır.' },
-  { id: 'fixed', title: 'Фикс + процент', hint: 'За каждый выход — ставка плюс доля выручки смены.', tr: 'Vardiya ücretine vardiya cirosundan alınan pay eklenir.' },
-  { id: 'custom', title: 'Свои ступени', hint: 'Своя гарантия, пороги выручки, проценты и премии.', tr: 'Kişisel garanti, ciro eşikleri, yüzdeler ve primler.' },
-  { id: 'automatic', title: 'Автоматический расчёт · Рекомендуется', hint: 'Процент зависит от общей кассы точки за день и числа сотрудников, которые работали в этот день.',
+  { id: 'automatic', title: 'Автоматический расчёт · Рекомендуется', titleTr: 'Otomatik hesaplama · Önerilen',
+    hint: 'Процент зависит от общей кассы точки за день и числа сотрудников, которые работали в этот день.',
     tr: 'Yüzde, mağazanın o günkü toplam cirosuna ve çalışan sayısına bağlıdır.' },
+  { id: 'fixed-only', title: 'Фикс', titleTr: 'Sabit ücret',
+    hint: 'Сотрудник получает указанную сумму один раз за рабочий день.', tr: 'Çalışan belirtilen tutarı her iş günü için bir kez alır.' },
+  { id: 'fixed', title: 'Фикс + процент', titleTr: 'Sabit ücret + yüzde',
+    hint: 'За каждый выход — ставка плюс доля выручки смены.', tr: 'Vardiya ücretine vardiya cirosundan alınan pay eklenir.' },
+  { id: 'custom', title: 'Свои ступени', titleTr: 'Özel kademeler',
+    hint: 'Своя гарантия, пороги выручки, проценты и премии.', tr: 'Kişisel garanti, ciro eşikleri, yüzdeler ve primler.' },
 ] as const;
+type PayMode = 'partner' | (typeof payChoices)[number]['id'];
 
 const positionLabels: Record<StaffPosition, string> = { sales_manager: 'Менеджер продаж', trainee: 'Стажёр', manager: 'Управляющий' };
 const accessLabels: Record<keyof StaffAccess, string> = { view_staff: 'Видеть сотрудников', create_staff: 'Добавлять сотрудников', procurement: 'Закупки', manage_pay: 'Редактировать оплату сотрудников' };
@@ -60,10 +63,10 @@ function positionOf(staff?: StaffRow): StaffPosition {
   return staff?.position ?? (staff?.is_manager ? 'manager' : staff?.employee_kind === 'trainee' ? 'trainee' : 'sales_manager');
 }
 
-function payModeOf(staff?: StaffRow): PayMode {
-  if (staff?.use_partner_motivation !== false) return 'partner';
+function payModeOf(staff: StaffRow): PayMode {
+  if (staff.use_partner_motivation !== false) return 'partner';
   if (staff.custom_pay && 'tiers' in staff.custom_pay) return staff.custom_pay.automatic ? 'automatic' : 'custom';
-  return 'fixed';
+  return (staff.custom_pay?.rate_bp ?? staff.rate_bp) === 0 ? 'fixed-only' : 'fixed';
 }
 
 function payTerms(staff: StaffRow, currency: string, language: Language) {
@@ -71,8 +74,8 @@ function payTerms(staff: StaffRow, currency: string, language: Language) {
   const t = (ru: string, tr: string) => localized(language, ru, tr);
   const current = staff.pay_current_common !== undefined ? staff.pay_policy : null;
   if (staff.pay_current_common ?? (payModeOf(staff) === 'partner')) return staff.pay_policy?.name
-    ? t('Общая схема', 'Ortak ücret planı') + ' · ' + staff.pay_policy.name
-    : t('Общая схема франчайзи', 'Ortak ücret planı');
+    ? t('Ранее назначенные условия', 'Daha önce atanmış koşullar') + ' · ' + staff.pay_policy.name
+    : t('Ранее назначенные условия', 'Daha önce atanmış koşullar');
   if (current?.name) return current.name;
   if (!current && staff.custom_pay) return staff.custom_pay.name;
   const native = current && 'mode' in current ? current : {fee_minor:staff.shift_fee_minor,rate_bp:staff.rate_bp};
@@ -80,20 +83,21 @@ function payTerms(staff: StaffRow, currency: string, language: Language) {
   const percent = (native.rate_bp / 100).toLocaleString(locale);
   return [native.fee_minor && t(`${fee} за смену`, `Vardiya başına ${fee}`),
     native.rate_bp && t(`${pctBp(native.rate_bp)} от выручки`, `Cironun %${percent}’i`)]
-    .filter(Boolean).join(' + ') || t('Фикс и процент равны нулю', 'Sabit ücret ve komisyon sıfır');
+    .filter(Boolean).join(' + ') || t('0 за смену', 'Vardiya başına 0');
 }
 
 function ScheduledPay({staff}:{staff:StaffRow}) {
   const {t,locale}=useLocale();
   return <>{staff.pay_scheduled?.map(v=>{
-    const mode = v.common===undefined ? v.label : v.common ? t('Общая схема','Ortak plan') : t('Фикс + процент','Sabit ücret + yüzde');
+    const mode = v.common===undefined ? v.label : v.common ? t('Ранее назначенные условия','Daha önce atanmış koşullar') : t('Индивидуальные условия','Kişisel koşullar');
     const label = v.name ? (v.common ? mode+' · '+v.name : v.name) : mode;
     return <div key={v.effective_from} className="faint">{t('С','Başlangıç')} {formatDate(v.effective_from,locale)} · {label}</div>;
   })}</>;
 }
 
-function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPay, initialSection = 'profile', onClose, onChangeAccess }: {
-  partnerId: string; locations: UseQueryResult<Loc[]>; staff?: StaffRow; canSetAccess: boolean; canSetCustomPay: boolean; initialSection?: CardSection;
+function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPay, canSetAutomaticPay, initialSection = 'profile', onClose, onChangeAccess }: {
+  partnerId: string; locations: UseQueryResult<Loc[]>; staff?: StaffRow; canSetAccess: boolean; canSetCustomPay: boolean;
+  canSetAutomaticPay: boolean; initialSection?: CardSection;
   onClose: () => void; onChangeAccess: (staff: StaffRow, dirty: boolean) => void;
 }) {
   const qc = useQueryClient();
@@ -116,7 +120,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const [payRevision] = useState(staff?.pay_revision);
   const [initialPayStart] = useState(() => staff?.pay_scheduled?.find(v => v.effective_from === staff.pay_effective_from)?.effective_from ?? '');
   const [payStart, setPayStart] = useState(initialPayStart);
-  const [initialPayMode] = useState(() => payModeOf(staff));
+  const [initialPayMode] = useState<PayMode>(() => staff ? payModeOf(staff) : canSetAutomaticPay ? 'automatic' : 'fixed-only');
   const [initialCustomPay] = useState(() => staff?.custom_pay);
   const initialAutomatic = initialCustomPay && 'tiers' in initialCustomPay && initialCustomPay.automatic ? initialCustomPay : null;
   const [recalculateAutomatic,setRecalculateAutomatic] = useState(false);
@@ -125,7 +129,10 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const [initialPassword] = useState(randomPassword);
   const [name, setName] = useState(staff?.full_name ?? '');
   const [payMode, setPayMode] = useState<PayMode>(initialPayMode);
-  const choice=payChoices.find(option=>option.id===payMode)!;
+  const choice = payChoices.find(option => option.id === payMode);
+  const isFixedOnly = payMode === 'fixed-only';
+  const isFixed = isFixedOnly || payMode === 'fixed';
+  const usesPersonalPolicy = payMode === 'automatic' || payMode === 'custom';
   const [position, setPosition] = useState(initialPosition);
   const [access, setAccess] = useState(initialAccess);
   const [formula, setFormula] = useState(() => customPayDraft(initialCustomPay && 'tiers' in initialCustomPay ? initialCustomPay : undefined));
@@ -140,10 +147,11 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const [sel, setSel] = useState(initialLocations);
   const [rate, setRate] = useState(staff ? String(staff.rate_bp / 100).replace('.', ',') : '');
   const [fee, setFee] = useState(staff ? String(staff.shift_fee_minor) : '');
-  const [validFee, setValidFee] = useState(true);
+  const [feeParsed, setFeeParsed] = useState(true);
   const [created, setCreated] = useState<{ phone: string; password: string } | null>(null);
   const digits = phoneLoginDigits(phone);
-  const bp = percentToBp(rate);
+  const bp = isFixedOnly ? 0 : percentToBp(rate);
+  const validFee = feeParsed && (!isFixedOnly || fee !== '');
   const selectedLocations = sel.filter((id) => availableLocs.some((l) => l.id === id));
   const automaticPoint = selectedLocations.length === 1 ? availableLocs.find(loc=>loc.id===selectedLocations[0]) : undefined;
   const previewPoints = (selectedLocations.length ? availableLocs.filter(loc => selectedLocations.includes(loc.id)) : activeLocs)
@@ -154,7 +162,8 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
     && initialAutomatic.automatic?.location_id === previewPoint.id && !recalculateAutomatic);
   const automaticQuote = useQuery({
     queryKey: ['automatic-pay-preview', previewPoint?.id],
-    enabled: payMode==='automatic' && section==='pay' && canSetCustomPay && Boolean(previewPoint) && !useExistingAutomatic,
+    enabled: payMode === 'automatic' && !chosen && canSetAutomaticPay && Boolean(previewPoint) && !useExistingAutomatic
+      && (section === 'pay' || (!staff && automaticPoint?.id === previewPoint?.id)),
     queryFn: () => command<{sample_days:number;policy:PayPolicy & {name:string} | null}>('automatic_pay_preview',
       {location:previewPoint!.id}),
   });
@@ -171,7 +180,12 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const payPreview: ShiftPolicy | null = picked ? picked.policy : payMode === 'partner' ? previewForDate && teamPolicy || null
     : payMode === 'automatic' ? automaticPreview : payMode === 'custom' ? customPolicy ?? tierPolicy(formula)
     : validFee && bp !== null && Number.isSafeInteger(Number(fee)) ? { mode: 'legacy', rate_bp: bp, fee_minor: Number(fee) } : null;
-  const formulaChanged = (payMode === 'custom' || payMode === 'automatic') && (!customPolicy || !sameJson(customPolicy, initialCustomPay));
+  const formulaChanged = usesPersonalPolicy && (!customPolicy || !sameJson(customPolicy, initialCustomPay));
+  const initialFixedPolicy = initialCustomPay && 'mode' in initialCustomPay ? initialCustomPay : null;
+  const replaceFixedPolicy = Boolean(isFixed && initialCustomPay && !picked && (
+    payMode !== initialPayMode || (initialFixedPolicy && (chosen === null || bp !== initialFixedPolicy.rate_bp ||
+      Number(fee) !== initialFixedPolicy.fee_minor))
+  ));
   const positionChanged = position !== initialPosition;
   const managerPositionChanged = positionChanged && (position === 'manager' || initialPosition === 'manager');
   const accessChanged = accessKeys.some(key => Boolean(access[key]) !== Boolean(initialAccess[key]));
@@ -180,8 +194,10 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const validProfile = Boolean(locations.data && !locations.error && name.trim() && selectedLocations.length && (staff || (digits && password.length >= 6))
     && (kind !== 'trainee' || validDates));
   const currencyReady = Boolean(common.data?.currency || locations.data?.[0]?.currency);
-  const validPay = (Boolean(picked) || ((payMode !== 'fixed' || (validFee && bp !== null)) && ((payMode !== 'custom' && payMode !== 'automatic') || Boolean(customPolicy))))
-    && (payMode !== 'automatic' || !isStarterAutomatic || useExistingAutomatic || acceptedStarterPoint === automaticPoint?.id)
+  const automaticNeedsConsent = payMode === 'automatic' && isStarterAutomatic && !useExistingAutomatic
+    && acceptedStarterPoint !== automaticPoint?.id;
+  const validPay = (Boolean(picked) || ((!isFixed || (validFee && bp !== null))
+    && (!usesPersonalPolicy || Boolean(customPolicy)) && !automaticNeedsConsent))
     && (kind !== 'trainee' || validTraineeFee);
   const dirty = name !== (staff?.full_name ?? '') || phone !== '' || password !== initialPassword
     || sel.length !== initialLocations.length || sel.some((id) => !initialLocations.includes(id))
@@ -189,10 +205,10 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
     || (kind === 'trainee' && (start !== (staff?.internship_from ?? '') || until !== (staff?.internship_until ?? '')
       || traineeFee !== String(staff?.internship_floor_minor ?? 50000) || !validTraineeFee))
     || payStart !== initialPayStart || payMode !== initialPayMode
-    || Boolean(chosen===null && initialCustomPay && 'mode' in initialCustomPay && payMode==='fixed')
+    || replaceFixedPolicy
     || Boolean(chosen && (initialPayMode === 'partner' || !sameJson(chosen.policy,initialCustomPay)))
-    || (!picked && formulaChanged)
-    || (payMode === 'fixed' && (bp !== (staff?.rate_bp ?? 0) || Number(fee) !== (staff?.shift_fee_minor ?? 0) || !validFee));
+    || (Boolean(staff) && !picked && formulaChanged)
+    || (isFixed && (bp !== (staff?.rate_bp ?? 0) || Number(fee) !== (staff?.shift_fee_minor ?? 0) || !feeParsed));
   const m = useMutation({
     mutationFn: async () => {
       if (payOnly && staff) {
@@ -204,10 +220,10 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
         }
         await staffPaySave({
           partner: partnerId, user: staff.user_id, use_partner: payMode === 'partner',
-          rate_bp: payMode === 'fixed' ? bp ?? 0 : staff.rate_bp,
-          shift_fee: payMode === 'fixed' ? fee || '0' : String(staff.shift_fee_minor),
-          custom_pay: payMode === 'custom' || payMode === 'automatic' ? customPolicy : payMode === 'partner' ? initialCustomPay ?? null :
-            initialCustomPay && 'mode' in initialCustomPay && chosen===undefined && bp===initialCustomPay.rate_bp && Number(fee)===initialCustomPay.fee_minor ? initialCustomPay : null,
+          rate_bp: isFixed ? bp ?? 0 : staff.rate_bp,
+          shift_fee: isFixed ? fee || '0' : String(staff.shift_fee_minor),
+          custom_pay: usesPersonalPolicy ? customPolicy : payMode === 'partner' ? initialCustomPay ?? null :
+            replaceFixedPolicy ? null : initialFixedPolicy,
           pay_effective_from: payStart || null, expected_pay_revision: payRevision,
           internship_floor_minor: kind === 'trainee' ? traineeFee : null,
         });
@@ -224,17 +240,16 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
         ...(canSetAccess && (!staff || managerPositionChanged || accessChanged) ? {
           access: { ...access, ...(position !== 'manager' && access.manage_pay ? { manage_pay: false } : {}) },
         } : {}),
-        ...((payMode === 'custom' || payMode === 'automatic') && (formulaChanged || payMode !== initialPayMode) ? { custom_pay: customPolicy } : {}),
-        ...(payMode === 'fixed' && (payMode !== initialPayMode || (initialCustomPay && 'mode' in initialCustomPay &&
-          (chosen===null || bp!==initialCustomPay.rate_bp || Number(fee)!==initialCustomPay.fee_minor))) ? { custom_pay: null } : {}),
+        ...(!picked && usesPersonalPolicy && (formulaChanged || payMode !== initialPayMode) ? { custom_pay: customPolicy } : {}),
+        ...(replaceFixedPolicy ? { custom_pay: null } : {}),
       };
       if (chosen) await command('staff_profile_save_scheme',{partner:partnerId,user:staff?.user_id ?? null,full_name:name.trim(),
         phone:submittedPhone,password:submittedPassword,locations:selectedLocations,scheme:chosen.id,scheme_version:chosen.version,settings});
       else await command('staff_profile_save_phone', {
         user: staff?.user_id ?? null, partner: partnerId, full_name: name.trim(), phone: submittedPhone, password: submittedPassword,
         locations: selectedLocations, use_partner: payMode === 'partner',
-        rate_bp: payMode === 'fixed' ? bp ?? 0 : staff?.rate_bp ?? 0,
-        shift_fee: payMode === 'fixed' ? fee || '0' : String(staff?.shift_fee_minor ?? 0),
+        rate_bp: isFixed ? bp ?? 0 : staff?.rate_bp ?? 0,
+        shift_fee: isFixed ? fee || '0' : String(staff?.shift_fee_minor ?? 0),
         settings,
       });
       if (!staff && submittedPhone) setCreated({ phone: formatPhone(submittedPhone), password: submittedPassword });
@@ -292,47 +307,59 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
               <Input id={id} aria-describedby={describedBy} type="date" min={start || undefined} value={until} onChange={e => setUntil(e.target.value)} />}</Field>
           </div>}
           <Checkbox label={t('Обучение включено', 'Eğitim açık')} checked={learningEnabled} onChange={setLearningEnabled} />
-          {!validPay && <p className="hint">{t('Проверьте настройки в разделе «Оплата».', '«Ücret» bölümündeki ayarları kontrol edin.')}</p>}
+          {validProfile && !validPay && (payMode === 'automatic' && automaticPoint?.id === previewPoint?.id && automaticQuote.isLoading
+            ? <p className="hint" role="status">{t('Загружаем условия оплаты…', 'Ücret koşulları yükleniyor…')}</p>
+            : <Button size="sm" onClick={() => setSection('pay')}>{t('Настроить оплату', 'Ücreti ayarla')}</Button>)}
         </div>}
         <div hidden={!editable || section !== 'pay'} className="pay-settings">
           {!payOnly && !locations.isSuccess ? <DataState query={locations} skeleton={2}>{() => null}</DataState>
             : payOnly && !currencyReady ? <DataState query={common} skeleton={2}>{() => null}</DataState> :
             <div className="pay-layout">
             <div className="pay-field-grid">
-              <Field label={kind==='trainee'?t('Схема после стажировки','Staj sonrası plan'):t('Схема оплаты','Ücret planı')}
-                help={t('Общая схема следует настройкам команды. Именованная схема сохраняет выбранные условия для сотрудника.',
-                  'Ortak plan ekip ayarlarını izler. Adlandırılmış planın seçilen koşulları çalışan için kaydedilir.')}>{id =>
+              <Field label={kind==='trainee'?t('Схема после стажировки','Staj sonrası plan'):t('Схема оплаты','Ücret planı')}>{id =>
                 <Select id={id} value={picked?.id ?? payMode} onChange={e=>{
                   const selected=catalogue.data?.find(s=>s.active && s.id===e.target.value);
-                  setChosen(selected ?? null); if(!selected)setPayMode(e.target.value as PayMode);
+                  setChosen(selected ?? null);
+                  if (!selected) {
+                    setPayMode(e.target.value as PayMode);
+                    setFeeParsed(true);
+                  }
                 }}>
-                  {payChoices.filter(choice => (choice.id !== 'custom' && choice.id !== 'automatic') || canSetCustomPay).map(choice =>
-                    <option key={choice.id} value={choice.id}>{t(choice.title,choice.id==='partner'?'Ortak plan':choice.id==='fixed'?'Sabit ücret + yüzde'
-                      :choice.id==='automatic'?'Otomatik hesaplama · Önerilen':'Özel kademeler')}</option>)}
+                  {payChoices.filter(choice => {
+                    if (choice.id === 'automatic') return canSetAutomaticPay || payMode === 'automatic';
+                    return choice.id !== 'custom' || canSetCustomPay;
+                  }).map(choice =>
+                    <option key={choice.id} value={choice.id} disabled={choice.id === 'automatic' && !canSetAutomaticPay}>
+                      {t(choice.title, choice.titleTr)}
+                    </option>)}
+                  {payMode === 'partner' && <option value="partner" disabled>{t('Ранее назначенные условия', 'Daha önce atanmış koşullar')}</option>}
                   {catalogue.data?.some(s=>s.active) && <optgroup label={t('Сохранённые схемы','Kayıtlı planlar')}>
                     {catalogue.data.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.policy.name}</option>)}
                   </optgroup>}
                 </Select>}</Field>
               {staff && <Field label={t('Новые условия действуют с','Yeni koşulların başlangıcı')} help={t('Ранее принятые смены сохраняют исходные условия.','Daha önce kaydedilen vardiyalar ilk koşullarını korur.')} hint={payStart ? undefined : t('По умолчанию — сегодня по времени точки.','Varsayılan tarih şubenin yerel saatine göre bugündür.')}>{(id, describedBy) =>
-                <Input id={id} type="date" value={payStart} aria-describedby={describedBy} onChange={e => setPayStart(e.target.value)} />}</Field>}
+                <Input id={id} type="date" value={payStart} disabled={!picked && payMode === 'partner' && kind !== 'trainee'} aria-describedby={describedBy} onChange={e => setPayStart(e.target.value)} />}</Field>}
             </div>
             {kind === 'trainee' && <Field label={t('Гарантия стажёра за смену','Stajyerin vardiya garantisi')+', '+unit}
-              help={t('На стажировке эта сумма заменяет гарантию или ставку за выход в общей схеме.','Staj sırasında bu tutar ortak plandaki garantinin veya vardiya ücretinin yerini alır.')}
+              help={t('На стажировке эта сумма применяется как гарантия или ставка за выход.','Staj sırasında bu tutar garanti veya vardiya ücreti olarak uygulanır.')}
               hint={until ? t('До ','Bitiş ')+formatDate(until,locale) : undefined}
               error={!traineeFeeParsed ? 'Введите корректную сумму' : !validTraineeFee ? `Максимальная гарантия — ${formatMoneyShort(maxPolicyMinor, currency)}` : undefined}>{(id, describedBy) =>
                 <MoneyInput id={id} describedBy={describedBy} invalid={!validTraineeFee} currency={currency} value={traineeFee} placeholder="0"
                   onChange={setTraineeFee} onValidityChange={setTraineeFeeParsed} />}</Field>}
             {canSetCustomPay && catalogue.error && <DataState query={catalogue}>{()=>null}</DataState>}
             {picked && <p className="pay-help">{'mode' in picked.policy
-              ? formatMoneyShort(picked.policy.fee_minor,currency,locale)+' + '+pctBp(picked.policy.rate_bp)
+              ? formatMoneyShort(picked.policy.fee_minor,currency,locale) + (picked.policy.rate_bp ? ' + ' + pctBp(picked.policy.rate_bp) : '')
               : t('Гарантия за смену','Vardiya garantisi')+' '+formatMoneyShort(picked.policy.floor_minor,currency,locale)+' · '+t('ступеней','kademe')+' '+picked.policy.tiers.length}</p>}
-            <div hidden={Boolean(picked) || payMode !== 'fixed'}><div className="pay-field-grid">
-              <Field label={t('Ставка за выход','Vardiya ücreti')+', '+unit} help={t('Начисляется один раз за рабочий день.','İş günü başına bir kez hesaplanır.')} error={validFee ? undefined : 'Введите корректную сумму'}>{(id, describedBy) =>
-                <MoneyInput id={id} describedBy={describedBy} value={fee} onChange={setFee} onValidityChange={setValidFee} currency={currency} placeholder="0" />}</Field>
-              <Field label={t('Доля выручки, %','Ciro payı, %')} help={t('Процент от выручки смены прибавляется к ставке.','Vardiyanın ciro yüzdesi vardiya ücretine eklenir.')} error={bp !== null ? undefined : 'Введите число от 0 до 100 с точностью до сотых'}>{(id, describedBy) =>
-                <Input id={id} aria-describedby={describedBy} aria-invalid={bp === null || undefined} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" />}</Field>
-            </div></div>
-            {canSetCustomPay && !picked && payMode === 'automatic' && <>
+            {!picked && isFixed && <div className="pay-field-grid">
+              <Field label={t('Ставка за выход','Vardiya ücreti')+', '+unit} required={isFixedOnly}
+                help={t('Начисляется один раз за рабочий день.','İş günü başına bir kez hesaplanır.')}
+                error={validFee || (!fee && feeParsed) ? undefined : t('Проверьте сумму','Tutarı kontrol edin')}>{(id, describedBy) =>
+                <MoneyInput key={payMode} id={id} describedBy={describedBy} value={fee} onChange={setFee} onValidityChange={setFeeParsed}
+                  currency={currency} placeholder="0" preserveBlank />}</Field>
+              {!isFixedOnly && <Field label={t('Доля выручки, %','Ciro payı, %')} help={t('Процент от выручки смены прибавляется к ставке.','Vardiyanın ciro yüzdesi vardiya ücretine eklenir.')} error={bp !== null ? undefined : 'Введите число от 0 до 100 с точностью до сотых'}>{(id, describedBy) =>
+                <Input id={id} aria-describedby={describedBy} aria-invalid={bp === null || undefined} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" />}</Field>}
+            </div>}
+            {!picked && payMode === 'automatic' && <>
               <div><Badge tone="info">{t('Рекомендуется', 'Önerilen')}</Badge></div>
               {automaticPoint?.currency !== 'RUB' && <p className="pay-help">{t('Чтобы сохранить автоматическую схему, назначьте сотруднику одну точку с выручкой в рублях.',
                 'Otomatik planı kaydetmek için çalışana cirosu ruble olan tek bir mağaza atayın.')}</p>}
@@ -345,8 +372,8 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
                 {useExistingAutomatic && isStarterAutomatic && <p className="pay-help">{t('Действуют стартовые ступени.',
                   'Başlangıç kademeleri geçerli.')}</p>}
                 {useExistingAutomatic
-                  ? <Button size="sm" onClick={()=>setRecalculateAutomatic(true)}>{t('Обновить расчёт по истории', 'Geçmişe göre yeniden hesapla')}</Button>
-                  : <DataState query={automaticQuote} skeleton={1}>{quote => quote.policy
+                  ? canSetAutomaticPay && <Button size="sm" onClick={()=>setRecalculateAutomatic(true)}>{t('Обновить расчёт по истории', 'Geçmişe göre yeniden hesapla')}</Button>
+                  : canSetAutomaticPay && <DataState query={automaticQuote} skeleton={1}>{quote => quote.policy
                     ? isStarterAutomatic
                       ? <>
                         <p className="pay-help">{t(`Стартовые ступени по образцу сети. Дней с отчётом: ${quote.sample_days}.`,
@@ -363,7 +390,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
             {canSetCustomPay && <div hidden={Boolean(picked) || payMode !== 'custom'}><CustomPayFields currency={currency} draft={formula} setDraft={setFormula} /></div>}
             <details className="pay-explanation"><summary>{t('Условия и пример расчёта','Koşullar ve hesaplama örneği')}</summary>
               {staff && <><p className="pay-help">{t('Сейчас','Güncel')} · {payTerms(staff, currency, language)}</p><ScheduledPay staff={staff}/></>}
-              {!picked && <p className="pay-help">{t(choice.hint,choice.tr)}</p>}
+              {!picked && choice && <p className="pay-help">{t(choice.hint,choice.tr)}</p>}
               {(payMode === 'partner' || kind === 'trainee') && canSetCustomPay && !teamPolicy &&
                 <DataState query={common} skeleton={1}>{() => null}</DataState>}
               {(picked || payMode !== 'partner' || (teamPolicy && previewForDate)) && <PayExample currency={currency} policy={payPreview}
@@ -511,7 +538,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
   const [access, setAccess] = useState<{ staff: StaffRow; dirty: boolean } | null>(null);
   const [correction, setCorrection] = useState<{ employee: string; shift: PayrollShift } | null>(null);
   const locs = useQuery({ queryKey: ['locations', partnerId], enabled: canManageEmployees || canCreateStaff || canSetEmployeePay, queryFn: () => locationsOf(partnerId) });
-  const payInfo = useMotivation(partnerId, canSetEmployeePay && !canManageEmployees && visibleSection === 'pay');
+  const payInfo = useMotivation(partnerId, visibleSection === 'pay' && (canSetAccess || (canSetEmployeePay && !canManageEmployees)));
   const q = useQuery({ queryKey: ['staff-list', partnerId, month, canManageEmployees, canSetEmployeePay], enabled: canViewStaff, queryFn: () => staffList(partnerId, month),
     refetchInterval: visibleSection === 'shifts' ? 120_000 : false });
   const openShifts = useOpenShifts(partnerId, canManageEmployees);
@@ -557,6 +584,8 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
   }, [requestedEmployee, canManageEmployees, q.isSuccess, q.data, me?.user.id, setParams]);
   const changeAccess = (staff: StaffRow, dirty = false) => { setActive.reset(); setAccess({ staff, dirty }); };
   const selectedStaff = edit && edit !== 'new' ? q.data?.find(staff => staff.user_id === edit.staff.user_id) : undefined;
+  const canSetCustomPay = canManageEmployees || (edit !== 'new' && Boolean(selectedStaff?.can_edit_pay));
+  const canSetAutomaticPay = canSetCustomPay && (canSetAccess || canSetEmployeePay);
   const canOpenEdit = edit === 'new' ? canCreateStaff : selectedStaff && edit && (
     canManageStaff(selectedStaff) || (edit.section === 'pay' && selectedStaff.active && selectedStaff.can_edit_pay)
   );
@@ -648,7 +677,9 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
       </section>}
       {(canManageEmployees || canSetEmployeePay) && <div hidden={visibleSection !== 'pay'}>
         <section className="stack" aria-label={t('Оплата', 'Ücret')}>
-          {canManageEmployees && <MotivationPanel partner={partnerId} canEdit={canSetAccess} />}
+          {visibleSection === 'pay' && canManageEmployees && canSetAccess && <DataState query={payInfo} skeleton={1}>
+            {terms => <PayCatalogue partner={partnerId} currency={terms.currency} />}
+          </DataState>}
           <DataState query={q}>{(list) => {
             const activeStaff = list.filter(staff => staff.active && (canManageEmployees || staff.can_edit_pay));
             return activeStaff.length ? <Card title={t('Условия сотрудников', 'Çalışanların ücret koşulları')}><ul className="list">
@@ -669,7 +700,8 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
       {correction && me && canManageEmployees && <ClosedShiftCorrection employee={correction.employee} shift={correction.shift}
         currency={currency} userId={me.user.id} onClose={() => setCorrection(null)} />}
       {edit && canOpenEdit && <StaffDialog key={selectedStaff?.user_id ?? 'new'} partnerId={partnerId} locations={locs} staff={selectedStaff}
-        canSetAccess={canSetAccess} canSetCustomPay={canManageEmployees || (edit !== 'new' && Boolean(selectedStaff?.can_edit_pay))} initialSection={edit === 'new' ? undefined : edit.section}
+        canSetAccess={canSetAccess} canSetCustomPay={canSetCustomPay} canSetAutomaticPay={canSetAutomaticPay}
+        initialSection={edit === 'new' ? undefined : edit.section}
         onClose={() => setEdit(null)} onChangeAccess={changeAccess} />}
       {access && canManageEmployees && <ConfirmDialog open danger={access.staff.active} title={access.staff.active ? t('Закрыть доступ?', 'Erişim kapatılsın mı?') : t('Вернуть доступ?', 'Erişim geri açılsın mı?')} confirmLabel={access.staff.active ? t('Закрыть доступ', 'Erişimi kapat') : t('Вернуть доступ', 'Erişimi geri aç')}
         busy={setActive.isPending} error={setActive.error} onClose={() => setAccess(null)} onConfirm={() => setActive.mutate({ user: access.staff.user_id, active: !access.staff.active })}>
