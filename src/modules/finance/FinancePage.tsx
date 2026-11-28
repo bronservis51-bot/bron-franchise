@@ -9,6 +9,7 @@ import { formatMoneyShort, minorToDecimal, toBigInt, type MinorInput } from '../
 import { useSession } from '../../platform/session';
 import { ActionError, Button, Card, Chips, DataState, Field, Money, PageHeader, Select, Skeleton } from '../../ui';
 import type { RoyaltyPayment, UndatedRoyalty } from '../manager/api';
+import type { RoyaltyHolidayPeriod } from './financeReport';
 import { revenueMonth, revenueOverview } from '../revenue/api';
 import { MonthNav } from '../revenue/components';
 import { revenueMonthSheet } from '../revenue/monthReport';
@@ -37,6 +38,7 @@ interface Fin {
   waived_royalty_minor?: number;
   royalty_holiday_until?: string | null;
   royalty_accrual_from?: string | null;
+  royalty_holiday_periods?: RoyaltyHolidayPeriod[];
   expenses_minor: number;
   return_minor?: number;
   net_minor: number;
@@ -265,7 +267,7 @@ export function FinancePage() {
             readOnly={readOnly || month > officeMonth} />
           {f.current.royalty_holiday_until && <Card>
             <RoyaltyHolidayNote currency={f.currency} waived={f.current.waived_royalty_minor}
-              until={f.current.royalty_holiday_until} accrualFrom={f.current.royalty_accrual_from} />
+              until={f.current.royalty_holiday_until} accrualFrom={f.current.royalty_accrual_from} periods={f.current.royalty_holiday_periods} />
           </Card>}
         </div>;
         if (section === 'payroll') return <PayrollDetails finance={f} canOpenTeam={can('staff.manage') || can('staff.view')} />;

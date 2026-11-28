@@ -52,6 +52,8 @@ describe('резервная копия и восстановление', () => 
     await src.query(`insert into app_private.lead_recontact(lead_id,received_at,name,phone,city,contact_via)
       values($1,now(),'Повторное обращение','+70000000086','Мурманск','telegram')`, [leadId]);
     await src.exec(`update public.location set closed_days='{[2026-03-02,2026-03-05)}' where code='ALPHA-1';
+      update public.partner set royalty_extra_holidays=array[daterange('2040-11-02','2040-11-06'),daterange('2041-01-01','2041-01-02')]
+      where code='ALPHA';
       insert into app_private.motivation_scheme(partner_id,policy)
       select id,app_private.motivation_default(currency) from public.partner where code='ALPHA';
       insert into app_private.team_pay_version(partner_id,effective_from,policy)
@@ -122,6 +124,8 @@ describe('резервная копия и восстановление', () => 
       last_recontact: { name: 'Повторное обращение', contact_via: 'telegram' },
     });
     expect((await dst.query(`select closed_days::text days from public.location where code='ALPHA-1'`)).rows[0].days).toBe('{[2026-03-02,2026-03-05)}');
+    expect((await dst.query(`select to_jsonb(royalty_extra_holidays) periods from public.partner where code='ALPHA'`)).rows[0].periods)
+      .toEqual(['[2040-11-02,2040-11-06)', '[2041-01-01,2041-01-02)']);
     expect(await payState(dst)).toEqual(await payState(src));
     const sourceBasis = dump.private_tables.automatic_pay_basis[0];
     const sourceEmployee = dump.users.find((user: { id: string }) => user.id === sourceBasis.employee_id);
@@ -166,7 +170,9 @@ describe('резервная копия и восстановление', () => 
     const historical = structuredClone(dump);
     for (const name of ['team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact','pay_scheme']) delete historical.private_tables[name];
     for (const shift of historical.tables.work_shift) delete shift.counts_as_exit;
+    for (const partner of historical.tables.partner) delete partner.royalty_extra_holidays;
     await restoreData(dst, historical, { wipe: true });
+    expect((await dst.query(`select cardinality(royalty_extra_holidays)::int total from public.partner where code='ALPHA'`)).rows[0].total).toBe(0);
     expect((await dst.query('select id from app_private.pay_scheme')).rows).toEqual([]);
     expect((await dst.query(`select effective_from::text,policy from app_private.team_pay_version`)).rows)
       .toEqual([{ effective_from: '-infinity', policy: historical.private_tables.motivation_scheme[0].policy }]);

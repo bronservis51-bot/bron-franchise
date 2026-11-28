@@ -1,5 +1,7 @@
-import { command, from, rows } from '../../platform/backend';
+import { captureSession, command, from, rows } from '../../platform/backend';
 import { loginEmail } from '../../platform/login';
+import { operationKey } from '../../platform/operation';
+import type { RoyaltyHolidayPeriod } from '../finance/financeReport';
 
 export interface Partner { id: string; code: string; name: string; country: string; currency: string; status: string; updated_at?: string;
   preparation_stage?: string | null;
@@ -50,12 +52,15 @@ export interface RoyaltyRow {
 export interface RoyaltySummary { month: string | null; current_month: string; rows: RoyaltyRow[];
   totals: { currency: string; accrued_minor: number; paid_minor: number; debt_minor: number }[]; debt_rub_minor: number | null }
 export interface LedgerMonth { month: string; revenue_minor: number; rate_bp: number; accrued_minor: number; manual_minor: number;
-  correction_minor?: number; past_debt_minor?: number; waived_royalty_minor?: number; paid_minor: number; debt_minor: number; is_open: boolean }
+  correction_minor?: number; past_debt_minor?: number; waived_royalty_minor?: number; paid_minor: number; debt_minor: number; is_open: boolean;
+  royalty_holiday_periods?: RoyaltyHolidayPeriod[] }
 export type UndatedRoyalty = Pick<LedgerMonth, 'manual_minor' | 'paid_minor' | 'debt_minor'>;
 export type RoyaltyPayment = { month: string | null; amount_minor: number; paid_on: string | null; note: string | null };
 export interface RoyaltyPartner { partner_id: string; partner_name: string; currency: string; rate_bp: number; months: LedgerMonth[];
   undated?: UndatedRoyalty | null;
   royalty_holiday_from?: string | null; royalty_holiday_until?: string | null; royalty_accrual_from?: string | null;
+  extra_holidays?: RoyaltyHolidayPeriod[];
+  extra_holidays_revision?: number;
   payments: (RoyaltyPayment & { id: string })[];
   manual: { id: string; month: string; amount_minor: number; note: string | null }[];
   rates: { effective_from: string; rate_bp: number }[] }
@@ -67,6 +72,15 @@ export const manualAdd = (partner: string, month: string | null, amount: string,
 export const manualDelete = (id: string) => command('royalty_manual_delete', { id });
 export const royaltyHolidayStartSet = (partner: string, startedOn: string | null, previous: string | null) =>
   command('royalty_holiday_start_set', { partner, started_on: startedOn, expected_start: previous });
+export async function royaltyExtraHolidaySet(partner: string, period: RoyaltyHolidayPeriod | null,
+  previous: RoyaltyHolidayPeriod | null, revision: number) {
+  const session = await captureSession();
+  const args = { partner, starts_on: period?.starts_on ?? null, ends_on: period?.ends_on ?? null,
+    expected_start: previous?.starts_on ?? null, expected_end: previous?.ends_on ?? null, expected_revision: revision };
+  const receipt = await operationKey(session.user.id, 'royalty_extra_holiday_set', args);
+  await command('royalty_extra_holiday_set', { ...args, operation: receipt.id }, { accessToken: session.access_token });
+  receipt.complete();
+}
 export const rateSet = (partner: string, rate_bp: number, from: string) => command('royalty_rate_set', { partner, rate_bp, from });
 
 export const pct = (bp: number) => `${(bp / 100).toLocaleString('ru-RU')} %`;

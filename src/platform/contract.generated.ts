@@ -119,6 +119,7 @@ export const CONTRACT = {
   revenue_save_checked: { args: ['location', 'day', 'cash', 'card', 'expected_revision', 'operation', 'comment', 'employee'], returns: 'scalar' },
   revenue_split_set: { args: ['location', 'day', 'cash', 'card', 'expected_version', 'operation', 'comment'], returns: 'scalar' },
   revenue_total_set: { args: ['location', 'day', 'total', 'expected_version', 'operation', 'comment'], returns: 'scalar' },
+  royalty_extra_holiday_set: { args: ['partner', 'starts_on', 'ends_on', 'expected_start', 'expected_end', 'expected_revision', 'operation'], returns: 'void' },
   royalty_holiday_start_set: { args: ['partner', 'started_on', 'expected_start'], returns: 'void' },
   royalty_manual_add: { args: ['partner', 'month', 'amount', 'note'], returns: 'scalar' },
   royalty_manual_delete: { args: ['id'], returns: 'void' },

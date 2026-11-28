@@ -5,6 +5,7 @@ import { ArrowUpRight, Check, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { command } from '../../platform/backend';
 import { RoyaltyHolidayNote } from '../finance/RoyaltyHolidayNote';
+import type { RoyaltyHolidayPeriod } from '../finance/financeReport';
 import { formatDate, monthStart } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { formatMoneyShort } from '../../platform/money';
@@ -33,14 +34,16 @@ function OpeningRoyalty() {
   const { t } = useLocale();
   const query = useQuery({
     queryKey: ['royalty', 'my'],
-    queryFn: () => command<{ currency: string; live: { waived_royalty_minor?: number; royalty_holiday_until?: string; royalty_accrual_from?: string } }>('royalty_my'),
+    queryFn: () => command<{ currency: string; live: { waived_royalty_minor?: number; royalty_holiday_until?: string;
+      royalty_accrual_from?: string; royalty_holiday_periods?: RoyaltyHolidayPeriod[] } }>('royalty_my'),
     staleTime: 120_000,
   });
   const data = query.data;
   if (!data?.live?.royalty_holiday_until) return null;
   return <Link to="/finance" className="home-royalty-note">
     <strong>{t('Роялти за месяц', 'Aylık royalty')}</strong>
-    <RoyaltyHolidayNote currency={data.currency} waived={data.live.waived_royalty_minor} until={data.live.royalty_holiday_until} accrualFrom={data.live.royalty_accrual_from} />
+    <RoyaltyHolidayNote currency={data.currency} waived={data.live.waived_royalty_minor} until={data.live.royalty_holiday_until}
+      accrualFrom={data.live.royalty_accrual_from} periods={data.live.royalty_holiday_periods} />
   </Link>;
 }
 

@@ -5,6 +5,15 @@ import { payrollDateLabel, payrollPeriodLabel, payrollPeriods } from '../staff/p
 export const FINANCE_REPORT_NOTE = 'Отчёт составлен по внесённым данным. Если выручка или расходы внесены не полностью, итог изменится после их добавления.';
 export const FINANCE_PAYROLL_NOTE = 'Зарплата начислена по закрытым сменам. Даты выплат указаны по графику.';
 
+export interface RoyaltyHolidayPeriod { starts_on: string; ends_on: string }
+
+export function royaltyHolidayDates(periods: readonly RoyaltyHolidayPeriod[], locale: string) {
+  return periods.map(period => {
+    const start = formatDate(period.starts_on, locale);
+    return period.starts_on === period.ends_on ? start : `${start}–${formatDate(period.ends_on, locale)}`;
+  }).join(', ');
+}
+
 export async function downloadFinanceFile(makeFile: () => Promise<File>, signal: AbortSignal) {
   const file = await makeFile();
   if (signal.aborted) return;
@@ -29,6 +38,7 @@ interface ReportTotals {
   waived_royalty_minor?: MinorInput;
   royalty_holiday_until?: string | null;
   royalty_accrual_from?: string | null;
+  royalty_holiday_periods?: RoyaltyHolidayPeriod[];
   expenses_minor: MinorInput;
   net_minor: MinorInput;
 }
@@ -75,6 +85,8 @@ export function financeReportRows(totals: ReportTotals, expenses: readonly Repor
   const payroll = toBigInt(totals.payroll_minor);
   const royalties = toBigInt(totals.royalty_minor);
   const holidayUntil = totals.royalty_holiday_until;
+  const dateLocale = language === 'tr' ? 'tr-TR' : 'ru-RU';
+  const holidayDates = royaltyHolidayDates(totals.royalty_holiday_periods ?? [], dateLocale);
   const recordedExpenses = toBigInt(totals.expenses_minor);
   const sales = toBigInt(totals.revenue_minor);
   const returns = toBigInt(totals.return_minor ?? 0);
@@ -114,7 +126,7 @@ export function financeReportRows(totals: ReportTotals, expenses: readonly Repor
     ...(holidayUntil ? [{
       id: 'royalty-holiday', label: t('Роялти за дни каникул · справочно', 'Muafiyet günlerinin royalty tutarı · bilgi amaçlı'),
       minor: toBigInt(totals.waived_royalty_minor), indent: 0, total: false,
-      detail: `${t('Начисление с', 'Tahakkuk başlangıcı')} ${formatDate(totals.royalty_accrual_from ?? holidayUntil, language === 'tr' ? 'tr-TR' : 'ru-RU')}`,
+      detail: holidayDates || `${t('Начисление с', 'Tahakkuk başlangıcı')} ${formatDate(totals.royalty_accrual_from ?? holidayUntil, dateLocale)}`,
     }] satisfies ReportRow[] : []),
   ];
 }
