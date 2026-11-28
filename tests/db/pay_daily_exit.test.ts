@@ -47,3 +47,20 @@ it('pays the second point its own tier percentage and bonus, without another tra
   expect(await submit(right,0)).toMatchObject({earned_minor:30000,counts_as_exit:true});
   expect(await submit(left,20000)).toMatchObject({earned_minor:3833,counts_as_exit:false});
 });
+
+it('books a plain fixed rate once for a phone account and retains the amount after correction', async () => {
+  const phone = '79995550389';
+  const worker = phone + '@staff.bron.local';
+  await db.as(owner, `select staff_profile_save_phone(null,$1,'Фикс', $2, 'test-password',
+    array[$3::uuid,$4::uuid], 0, 234567, false, $5)`,
+  [partner, phone, left, right, { employee_kind: 'employee', learning_enabled: true }]);
+  type Shift = { id: string; revision: number; earned_minor: number; rate_bp: number; counts_as_exit: boolean };
+  const submit = async (point: string, cash: number) => (await db.as<{ receipt: { shift: Shift } }>(worker,
+    'select shift_submit($1,$2,$3,0,$4) receipt', [point, today, cash, crypto.randomUUID()]))[0].receipt.shift;
+  const first = await submit(left, 0);
+  expect(first).toMatchObject({ earned_minor: 234567, rate_bp: 0, counts_as_exit: true });
+  expect(await submit(right, 990000)).toMatchObject({ earned_minor: 0, rate_bp: 0, counts_as_exit: false });
+  await db.as(owner, 'select staff_shift_correct($1,20000,0,$2,$3,$4)',
+    [first.id, first.revision, 'Изменена выручка', crypto.randomUUID()]);
+  expect(await db.admin('select earned_minor from work_shift where id=$1', [first.id])).toEqual([{ earned_minor: 234567 }]);
+});
