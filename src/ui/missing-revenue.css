@@ -23,8 +23,13 @@
 .home-disclosure[open] > summary svg { transform: rotate(180deg); }
 .home-disclosure-body { display: grid; gap: var(--space-3); border-top: 1px solid var(--border); padding: var(--space-3); }
 
-.home-disclosure.home-missing { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
-.home-disclosure.home-missing > summary { background: var(--danger-weak); color: var(--danger); }
+.home-disclosure.home-missing {
+  overflow: hidden;
+  overflow: clip;
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.home-disclosure.home-missing > summary { border-radius: 0; background: var(--danger-weak); color: var(--danger); }
+.home-disclosure.home-missing > summary:focus-visible { outline-offset: -4px; }
 .home-disclosure.home-missing > summary:hover { background: color-mix(in srgb, var(--danger) 7%, var(--danger-weak)); }
 .home-disclosure.home-missing > summary svg { color: currentColor; }
 

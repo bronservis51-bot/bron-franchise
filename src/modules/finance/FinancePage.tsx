@@ -16,10 +16,9 @@ import { revenueMonthSheet } from '../revenue/monthReport';
 import { PayrollSchedule } from '../staff/PayrollSchedule';
 import { ExpensesCard, type Expense } from './Expenses';
 import { FinanceDriveDialog } from './FinanceDriveDialog';
-import { RoyaltyHolidayNote } from './RoyaltyHolidayNote';
 import { FinanceDays } from './FinanceEditor';
 import { financeMonthLimit, financeOfficeMonth, financeSelection, type FinanceSection } from './financeNavigation';
-import { downloadFinanceFile, FINANCE_PAYROLL_NOTE, FINANCE_REPORT_NOTE, financeExpensesMinor, financeReportRows, financeRevenueMethods, payrollAccrualLabels } from './financeReport';
+import { downloadFinanceFile, FINANCE_PAYROLL_NOTE, FINANCE_REPORT_NOTE, financeExpensesMinor, financeReportRows, financeRevenueMethods, financeRoyaltyHolidayRow, payrollAccrualLabels } from './financeReport';
 import './finance.css';
 
 interface Fin {
@@ -74,18 +73,24 @@ async function financeWorkbook(f: Finance, reportOnly: boolean, language: Langua
   const t = (ru: string, tr: string) => localized(language, ru, tr);
   const locale = language === 'tr' ? 'tr-TR' : 'ru-RU';
   const scope = financeScope(f, language);
+  const reportRows = financeReportRows(f.current, f.expenses, { language });
+  const holiday = reportRows.find(entry => entry.id === 'royalty-holiday');
+  const mutedColor = '#595963';
+  // Waived amounts are displayed as text so Excel totals only add actual charges.
+  const referenceMoney = (minor: bigint) => minor > 0n ? {
+    value: formatMoneyShort(minor, f.currency, locale), align: 'right' as const,
+    textColor: mutedColor, textDecoration: { strikethrough: true },
+  } : null;
   const statement = { sheet: t('Отчёт о прибылях и убытках', 'Kâr ve zarar tablosu'), columns: [{ width: 50 }, { width: 21 }], data: [
     [head(`${f.partner_name} · ${monthLabel(f.month, true, locale)} · ${scope}`)],
     [{ value: t(FINANCE_REPORT_NOTE, 'Rapor girilen kayıtlara dayanır. Eksik gelir ve giderler eklendiğinde sonuç değişir.') }],
     ...(f.current.payroll_halves ? [[{ value: t(FINANCE_PAYROLL_NOTE, 'Maaşlar kapanan vardiyalara göre tahakkuk eder. Ödeme tarihleri planlanandır.'), wrap: true }]] : []),
     [head(t('Статья', 'Kalem')), head(t('Сумма, ', 'Tutar, ') + f.currency)],
-    ...financeReportRows(f.current, f.expenses, { language }).map((entry) => [
+    ...reportRows.map((entry) => [
       { value: entry.detail ? entry.label + ' · ' + entry.detail : entry.label,
-        indent: entry.indent, wrap: true, fontWeight: entry.total ? 'bold' as const : undefined },
-      entry.id === 'royalty-holiday' && entry.minor === 0n ? null : {
-        ...money(entry.minor), fontWeight: entry.total ? 'bold' as const : undefined,
-        textDecoration: entry.id === 'royalty-holiday' ? { strikethrough: true } : undefined,
-      },
+        indent: entry.indent, wrap: true, fontWeight: entry.total ? 'bold' as const : undefined,
+        textColor: entry === holiday ? mutedColor : undefined },
+      entry === holiday ? referenceMoney(entry.minor) : { ...money(entry.minor), fontWeight: entry.total ? 'bold' as const : undefined },
     ]),
   ] };
   if (reportOnly) return writeXlsxFile([statement]);
@@ -113,8 +118,11 @@ async function financeWorkbook(f: Finance, reportOnly: boolean, language: Langua
       money(m.payroll_minor), money(financeExpensesMinor(m)), money(m.net_minor), money(m.return_minor ?? 0),
       m.payroll_pending ? { value: m.payroll_pending, type: Number } : null];
   };
-  const expenseRows = f.expenses.map((e) => [e.category, e.location_name ?? t('все точки', 'tüm noktalar'), money(e.amount_minor), e.note ?? '']);
-  if (toBigInt(f.current.royalty_minor) !== 0n) expenseRows.push([t('Роялти по ставке', 'Orana göre royalty'), scope, money(f.current.royalty_minor), '']);
+  const expenseRows = [
+    ...f.expenses.map((e) => [e.category, e.location_name ?? t('все точки', 'tüm noktalar'), money(e.amount_minor), e.note ?? '']),
+    ...(toBigInt(f.current.royalty_minor) !== 0n ? [[t('Роялти по ставке', 'Orana göre royalty'), scope, money(f.current.royalty_minor), '']] : []),
+    ...(holiday ? [[{ value: holiday.label, wrap: true, textColor: mutedColor }, scope, referenceMoney(holiday.minor), holiday.detail ?? '']] : []),
+  ];
   const payrollLabels = f.by_staff.some(staff => staff.payroll_halves) ? payrollAccrualLabels(f.month, language) : [];
   const sheets = [
     statement,
@@ -258,18 +266,16 @@ export function FinancePage() {
         if (section === 'days') return <FinanceDays key={f.month + (f.location_id ?? '')} month={f.month}
           location={f.location_id} locations={f.locations} requestedDay={day} readOnly={readOnly}
           clearRequestedDay={() => navigate({ day: null }, true)} />;
-        if (section === 'expenses') return <div className="stack">
-          <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
+        if (section === 'expenses') {
+          const holiday = financeRoyaltyHolidayRow(f.current, language);
+          return <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
             currency={f.currency} location={f.location_id} locations={f.locations}
             expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
-            royaltyMinor={f.current.royalty_holiday_until && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
+            royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
+            royaltyHoliday={holiday}
             royaltyHistory={!f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}
             readOnly={readOnly || month > officeMonth} />
-          {f.current.royalty_holiday_until && <Card>
-            <RoyaltyHolidayNote currency={f.currency} waived={f.current.waived_royalty_minor}
-              until={f.current.royalty_holiday_until} accrualFrom={f.current.royalty_accrual_from} periods={f.current.royalty_holiday_periods} />
-          </Card>}
-        </div>;
+        }
         if (section === 'payroll') return <PayrollDetails finance={f} canOpenTeam={can('staff.manage') || can('staff.view')} />;
         return <FinanceStatement finance={f} />;
       }}

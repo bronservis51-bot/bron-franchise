@@ -183,10 +183,11 @@ function RepeatExpensesDialog({ month, currency, onClose }: { month: string; cur
   );
 }
 
-export function ExpensesCard({ month, currency, location, locations, expenses, own, prevCount, royaltyMinor, royaltyHistory, readOnly = false }: {
+export function ExpensesCard({ month, currency, location, locations, expenses, own, prevCount, royaltyMinor, royaltyHoliday, royaltyHistory, readOnly = false }: {
   month: string; currency: string; location: string | null; locations: ExpensePoint[];
   expenses: Expense[]; own: string[]; prevCount: number;
-  royaltyMinor?: MinorInput; royaltyHistory?: ReactNode; readOnly?: boolean;
+  royaltyMinor?: MinorInput; royaltyHoliday?: { label: string; detail?: string; minor: bigint };
+  royaltyHistory?: ReactNode; readOnly?: boolean;
 }) {
   const { t } = useLocale();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -222,6 +223,12 @@ export function ExpensesCard({ month, currency, location, locations, expenses, o
     })}{royaltyMinor !== undefined && <li><div className="expense-row finance-royalty-row">
       <span className="expense-main">{t('Роялти по ставке', 'Orana göre royalty')}</span>
       <Money minor={royaltyMinor} currency={currency} short />
+    </div></li>}
+    {royaltyHoliday && <li><div className="expense-row" data-row="royalty-holiday">
+      <span className="expense-main">{royaltyHoliday.label}
+        {royaltyHoliday.detail && <small className="finance-line-detail">{royaltyHoliday.detail}</small>}
+      </span>
+      {royaltyHoliday.minor > 0n && <s><Money minor={royaltyHoliday.minor} currency={currency} short /></s>}
     </div></li>}</ul>
     {royaltyHistory}
     {!readOnly && draft && <ExpenseDialog month={month} currency={currency} locations={dialogLocations}

@@ -63,6 +63,22 @@ export function financeExpensesMinor(totals: Pick<ReportTotals, 'expenses_minor'
   return toBigInt(totals.expenses_minor) + toBigInt(totals.royalty_minor);
 }
 
+export function financeRoyaltyHolidayRow(totals: Pick<ReportTotals,
+  'waived_royalty_minor' | 'royalty_holiday_until' | 'royalty_accrual_from' | 'royalty_holiday_periods'>,
+  language: 'ru' | 'tr'): ReportRow | undefined {
+  const until = totals.royalty_holiday_until;
+  if (!until) return undefined;
+  const turkish = language === 'tr';
+  const locale = turkish ? 'tr-TR' : 'ru-RU';
+  const dates = royaltyHolidayDates(totals.royalty_holiday_periods ?? [], locale);
+  return {
+    id: 'royalty-holiday',
+    label: turkish ? 'Muafiyet günlerinin royalty tutarı · bilgi amaçlı' : 'Роялти за дни каникул · справочно',
+    minor: toBigInt(totals.waived_royalty_minor), indent: 1, total: false,
+    detail: dates || `${turkish ? 'Tahakkuk başlangıcı' : 'Начисление с'} ${formatDate(totals.royalty_accrual_from ?? until, locale)}`,
+  };
+}
+
 export function financeRevenueMethods(totals: Pick<ReportTotals, 'revenue_minor' | 'cash_minor' | 'card_minor'>) {
   const sales = toBigInt(totals.revenue_minor);
   const cash = toBigInt(totals.cash_minor);
@@ -84,9 +100,7 @@ export function financeReportRows(totals: ReportTotals, expenses: readonly Repor
   }
   const payroll = toBigInt(totals.payroll_minor);
   const royalties = toBigInt(totals.royalty_minor);
-  const holidayUntil = totals.royalty_holiday_until;
-  const dateLocale = language === 'tr' ? 'tr-TR' : 'ru-RU';
-  const holidayDates = royaltyHolidayDates(totals.royalty_holiday_periods ?? [], dateLocale);
+  const holiday = financeRoyaltyHolidayRow(totals, language);
   const recordedExpenses = toBigInt(totals.expenses_minor);
   const sales = toBigInt(totals.revenue_minor);
   const returns = toBigInt(totals.return_minor ?? 0);
@@ -112,9 +126,10 @@ export function financeReportRows(totals: ReportTotals, expenses: readonly Repor
     { id: 'payroll', label: t('Начисленная зарплата', 'Tahakkuk eden maaş'), minor: -payroll, indent: 1, total: false,
       detail: pendingPayroll > 0 ? t(`Смен ждут подтверждения: ${pendingPayroll}`, `Onay bekleyen vardiya: ${pendingPayroll}`) : undefined },
     ...payrollRows,
-    ...(!holidayUntil || royalties !== 0n ? [
+    ...(!holiday || royalties !== 0n ? [
       { id: 'royalty', label: t('Роялти по ставке', 'Orana göre royalty'), minor: -royalties, indent: 1, total: false },
     ] satisfies ReportRow[] : []),
+    ...(holiday ? [holiday] : []),
     { id: 'recorded-expenses', label: t('Внесённые расходы', 'Kaydedilen giderler'), minor: -recordedExpenses, indent: 1, total: false },
     ...[...categories].sort(([a], [b]) => a.localeCompare(b, language)).map(([label, article]): ReportRow => ({
       id: 'article:' + label, label, minor: -article.minor, indent: 2, total: false,
@@ -123,10 +138,5 @@ export function financeReportRows(totals: ReportTotals, expenses: readonly Repor
     })),
     { id: 'result', label: pendingPayroll > 0 ? t('Предварительный остаток', 'Geçici sonuç') : t('Остаток по внесённым данным', 'Kayıtlara göre sonuç'),
       minor: toBigInt(totals.net_minor), indent: 0, total: true },
-    ...(holidayUntil ? [{
-      id: 'royalty-holiday', label: t('Роялти за дни каникул · справочно', 'Muafiyet günlerinin royalty tutarı · bilgi amaçlı'),
-      minor: toBigInt(totals.waived_royalty_minor), indent: 0, total: false,
-      detail: holidayDates || `${t('Начисление с', 'Tahakkuk başlangıcı')} ${formatDate(totals.royalty_accrual_from ?? holidayUntil, dateLocale)}`,
-    }] satisfies ReportRow[] : []),
   ];
 }

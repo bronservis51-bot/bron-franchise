@@ -91,6 +91,10 @@
   font-size: var(--fs-s);
 }
 
+.finance-page [data-row='royalty-holiday'] {
+  color: var(--text-2);
+}
+
 .finance-payroll-list, .finance-day-groups, .finance-day-points {
   list-style: none;
   padding: 0;
