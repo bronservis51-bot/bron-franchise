@@ -177,6 +177,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const previewForDate = !payStart || payStart === commonTerms?.today || Boolean(commonTerms?.history && commonTerms.baseline);
   const storedScheme = initialPayMode !== 'partner' && initialPayMode !== 'automatic' && initialCustomPay ? catalogue.data?.find(s=>s.active && sameJson(s.policy,initialCustomPay)) : undefined;
   const picked = chosen === undefined ? storedScheme : chosen;
+  const showAutomaticPreview = payMode === 'automatic' && !picked;
   const payPreview: ShiftPolicy | null = picked ? picked.policy : payMode === 'partner' ? previewForDate && teamPolicy || null
     : payMode === 'automatic' ? automaticPreview : payMode === 'custom' ? customPolicy ?? tierPolicy(formula)
     : validFee && bp !== null && Number.isSafeInteger(Number(fee)) ? { mode: 'legacy', rate_bp: bp, fee_minor: Number(fee) } : null;
@@ -190,6 +191,8 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const managerPositionChanged = positionChanged && (position === 'manager' || initialPosition === 'manager');
   const accessChanged = accessKeys.some(key => Boolean(access[key]) !== Boolean(initialAccess[key]));
   const kind = !positionChanged && staff?.employee_kind ? staff.employee_kind : position === 'trainee' ? 'trainee' : 'employee';
+  const traineePolicy = kind === 'trainee' ? teamPolicy && validTraineeFee && previewForDate
+    ? ('mode' in teamPolicy ? { ...teamPolicy, fee_minor: Number(traineeFee) } : { ...teamPolicy, floor_minor: Number(traineeFee) }) : null : undefined;
   const validDates = !until || !start || until >= start;
   const validProfile = Boolean(locations.data && !locations.error && name.trim() && selectedLocations.length && (staff || (digits && password.length >= 6))
     && (kind !== 'trainee' || validDates));
@@ -359,7 +362,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
               {!isFixedOnly && <Field label={t('Доля выручки, %','Ciro payı, %')} help={t('Процент от выручки смены прибавляется к ставке.','Vardiyanın ciro yüzdesi vardiya ücretine eklenir.')} error={bp !== null ? undefined : 'Введите число от 0 до 100 с точностью до сотых'}>{(id, describedBy) =>
                 <Input id={id} aria-describedby={describedBy} aria-invalid={bp === null || undefined} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" />}</Field>}
             </div>}
-            {!picked && payMode === 'automatic' && <>
+            {showAutomaticPreview && <>
               <div><Badge tone="info">{t('Рекомендуется', 'Önerilen')}</Badge></div>
               {automaticPoint?.currency !== 'RUB' && <p className="pay-help">{t('Чтобы сохранить автоматическую схему, назначьте сотруднику одну точку с выручкой в рублях.',
                 'Otomatik planı kaydetmek için çalışana cirosu ruble olan tek bir mağaza atayın.')}</p>}
@@ -375,28 +378,30 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
                   ? canSetAutomaticPay && <Button size="sm" onClick={()=>setRecalculateAutomatic(true)}>{t('Обновить расчёт по истории', 'Geçmişe göre yeniden hesapla')}</Button>
                   : canSetAutomaticPay && <DataState query={automaticQuote} skeleton={1}>{quote => quote.policy
                     ? isStarterAutomatic
-                      ? <>
-                        <p className="pay-help">{t(`Стартовые ступени по образцу сети. Дней с отчётом: ${quote.sample_days}.`,
-                          `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${quote.sample_days}.`)}</p>
-                        {automaticPolicy && automaticPoint && <Checkbox checked={acceptedStarterPoint === automaticPoint.id}
-                          onChange={checked=>setAcceptedStarterPoint(checked ? automaticPoint.id : null)}
-                          label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')} />}
-                      </>
+                      ? <p className="pay-help">{t(`Стартовые ступени по образцу сети. Дней с отчётом: ${quote.sample_days}.`,
+                        `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${quote.sample_days}.`)}</p>
                       : <p className="pay-help">{t(`Учтено рабочих дней: ${quote.sample_days}.`, `Hesaplanan iş günü: ${quote.sample_days}.`)}</p>
                     : <p className="pay-help">{t('Не удалось рассчитать пороги для этой точки.',
                       'Bu mağaza için ciro eşikleri hesaplanamadı.')}</p>}</DataState>}
               </>}
+              {choice && <p className="pay-help">{t(choice.hint, choice.tr)}</p>}
+              <PayExample currency={automaticPreview?.automatic?.currency ?? currency} policy={payPreview}
+                automaticMode loading={automaticQuote.isLoading} traineePolicy={traineePolicy} />
+              {automaticPolicy && automaticPoint && isStarterAutomatic && !useExistingAutomatic &&
+                <Checkbox checked={acceptedStarterPoint === automaticPoint.id}
+                  onChange={checked => setAcceptedStarterPoint(checked ? automaticPoint.id : null)}
+                  label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')} />}
             </>}
             {canSetCustomPay && <div hidden={Boolean(picked) || payMode !== 'custom'}><CustomPayFields currency={currency} draft={formula} setDraft={setFormula} /></div>}
-            <details className="pay-explanation"><summary>{t('Условия и пример расчёта','Koşullar ve hesaplama örneği')}</summary>
+            <details className="pay-explanation"><summary>{showAutomaticPreview
+              ? t('Когда действуют условия','Koşullar ne zaman geçerli')
+              : t('Условия и пример расчёта','Koşullar ve hesaplama örneği')}</summary>
               {staff && <><p className="pay-help">{t('Сейчас','Güncel')} · {payTerms(staff, currency, language)}</p><ScheduledPay staff={staff}/></>}
-              {!picked && choice && <p className="pay-help">{t(choice.hint,choice.tr)}</p>}
+              {!picked && choice && !showAutomaticPreview && <p className="pay-help">{t(choice.hint,choice.tr)}</p>}
               {(payMode === 'partner' || kind === 'trainee') && canSetCustomPay && !teamPolicy &&
                 <DataState query={common} skeleton={1}>{() => null}</DataState>}
-              {(picked || payMode !== 'partner' || (teamPolicy && previewForDate)) && <PayExample currency={currency} policy={payPreview}
-                automaticMode={payMode === 'automatic' && !picked} loading={payMode === 'automatic' && automaticQuote.isLoading}
-                traineePolicy={kind === 'trainee' ? teamPolicy && validTraineeFee && previewForDate
-                  ? ('mode' in teamPolicy ? { ...teamPolicy,fee_minor:Number(traineeFee) } : { ...teamPolicy,floor_minor:Number(traineeFee) }) : null : undefined} />}
+              {!showAutomaticPreview && (picked || payMode !== 'partner' || (teamPolicy && previewForDate)) &&
+                <PayExample currency={currency} policy={payPreview} traineePolicy={traineePolicy} />}
               <p className="pay-help">{t(payTiming,'Vardiya tarihindeki koşullar uygulanır. Kaydedilmiş ve daha önce açılmış vardiyaların koşulları korunur.')}</p>
             </details>
             {canSetAccess && !picked && payMode!=='partner' && payMode!=='automatic' && payPreview && <Button size="sm" onClick={()=>setCopyToCatalogue(payPreview)}>
