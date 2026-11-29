@@ -97,10 +97,19 @@ try {
       const table = rates();
       return table && table.tBodies[0].rows.length === 3 && table;
     }, 'Нет ступеней для троих');
-    const values = [...table.tBodies[0].rows].map(row => [...row.cells].map(cell => cell.textContent.replace(/\s/g, '')));
+    const values = [...table.tBodies[0].rows].map(row => [...row.cells].map(cell => cell.querySelector('.pay-preview-value').textContent.replace(/\s/g, '')));
     check(values[1][0] === '50000₽' && values[1][1] === '5,5%' &&
       values[2][0] === '90000₽' && values[2][1] === '7,5%' && values[2][2] === '600₽', 'Пороги, проценты и премии не совпадают со схемой');
     check(table.scrollWidth <= table.clientWidth + 2, 'Таблица автоматических ступеней шире экрана');
+    if (Number(frame.width) <= 320 && params.get('text') === '200') {
+      check(table.tBodies[0].querySelector('.pay-preview-label').getClientRects().length,
+        'На узком экране к сумме не выведен заголовок ступени');
+      check([...table.querySelectorAll('.pay-preview-value')].every(value => {
+        const range = doc.createRange();
+        range.selectNodeContents(value);
+        return range.getClientRects().length === 1;
+      }), 'На узком экране суммы и проценты разрываются');
+    }
     fill(field('Общая касса точки за день', dialog), '90000');
     await until(() => hasPay('7350'), 'Премия и ставка для трёх сотрудников рассчитаны неверно');
     check(save.disabled && payWrites.length === 0, 'Пример изменил условия сотрудника');

@@ -70,6 +70,7 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
   if (automaticMode && !policy && !loading && !traineePolicy) return null;
   const exampleLabel = t('Пример расчёта','Hesaplama örneği');
   const tiersLabel = t('Ступени оплаты','Ücret kademeleri');
+  const tierColumns = [t('Касса от','Ciro eşiği'), t('Доля','Pay'), t('Премия','Prim')];
   const calculator = <>
     <div hidden={!needsRevenue}><Field label={(automatic || automaticMode ? t('Общая касса точки за день','Mağazanın günlük toplam cirosu') : t('Выручка за смену','Vardiya cirosu'))+', '+currencySymbol(currency)} error={!valid ? t('Введите сумму выручки','Ciro tutarını girin') : undefined}>{(id, describedBy) =>
       <MoneyInput id={id} value={revenue} currency={currency} describedBy={describedBy} placeholder="0"
@@ -92,18 +93,19 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
     </Field>}
     {tierPolicy && <>
       <p>{t('Гарантия за смену','Vardiya garantisi')} <strong>{formatMoneyShort(tierPolicy.floor_minor, currency, locale)}</strong></p>
-      <table className="pay-preview-tiers" aria-label={tiersLabel}>
-        <thead><tr>
-          <th scope="col">{t('Касса от','Ciro eşiği')}</th>
-          <th scope="col">{t('Процент','Yüzde')}</th>
-          <th scope="col">{t('Премия','Prim')}</th>
-        </tr></thead>
-        <tbody>{tierPolicy.tiers.map(tier => <tr key={tier.from_minor}>
-          <td>{formatMoneyShort(tier.from_minor, currency, locale)}</td>
-          <td>{pctBp(tier.rate_bp)}</td>
-          <td>{formatMoneyShort(tier.bonus_minor, currency, locale)}</td>
-        </tr>)}</tbody>
-      </table>
+      <div className="pay-preview-tier-wrap">
+        <table className="pay-preview-tiers" role="table" aria-label={tiersLabel}>
+          <thead role="rowgroup"><tr role="row">{tierColumns.map(label =>
+            <th key={label} role="columnheader" scope="col">{label}</th>)}</tr></thead>
+          <tbody role="rowgroup">{tierPolicy.tiers.map(tier => {
+            const values = [formatMoneyShort(tier.from_minor, currency, locale), pctBp(tier.rate_bp), formatMoneyShort(tier.bonus_minor, currency, locale)];
+            return <tr key={tier.from_minor} role="row">{values.map((value, index) => <td key={tierColumns[index]} role="cell">
+              <span className="pay-preview-label" aria-hidden="true">{tierColumns[index]}</span>
+              <span className="pay-preview-value">{value}</span>
+            </td>)}</tr>;
+          })}</tbody>
+        </table>
+      </div>
     </>}
     {automaticMode ? <details className="pay-explanation"><summary>{exampleLabel}</summary>{calculator}</details> : calculator}
   </section>;
