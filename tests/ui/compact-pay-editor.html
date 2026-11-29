@@ -42,7 +42,10 @@ try {
       return app.Response.json({ sample_days: 75, policy: {
         name: 'Автоматический расчёт', floor_minor: 100000, tiers: [{ from_minor: 0, rate_bp: rate, bonus_minor: 0 }],
         automatic: { location_id: location, currency: 'RUB', source: 'history',
-          staffing: { 3: [{ from_minor: 0, rate_bp: 500, bonus_minor: 0 }, { from_minor: 9000000, rate_bp: 750, bonus_minor: 60000 }] } },
+          staffing: {
+            2: [{ from_minor: 0, rate_bp: 1000, bonus_minor: 0 }],
+            3: [{ from_minor: 0, rate_bp: 500, bonus_minor: 0 }, { from_minor: 5000000, rate_bp: 550, bonus_minor: 0 }, { from_minor: 9000000, rate_bp: 750, bonus_minor: 60000 }],
+          } },
       } });
     }
     const response = await original(request, init);
@@ -70,6 +73,16 @@ try {
   if (automaticPreview) {
     fill(mode, 'automatic');
     const selector = await until(() => field('Точка для примера', dialog), 'Нет выбора точки для расчёта');
+    const rates = () => {
+      const table = dialog.querySelector('table[aria-label="Ступени оплаты"]');
+      return table?.getClientRects().length ? table : undefined;
+    };
+    await until(() => rates()?.tBodies[0].textContent.includes('14'), 'Ступени первой точки не видны сразу');
+    check(dialog.innerText.includes('Гарантия за смену') && dialog.innerText.replace(/\s/g, '').includes('1000₽'), 'Гарантия оплаты не видна сразу');
+    const staffCount = await until(() => field('Сотрудников на точке', dialog), 'Нет выбора числа сотрудников');
+    fill(staffCount, '2');
+    await until(() => rates()?.tBodies[0].textContent.includes('10'), 'Нет ступеней для двоих');
+    fill(staffCount, '1');
     dialog.querySelector('.pay-explanation summary').click();
     const revenue = await until(() => field('Общая касса точки за день', dialog), 'Нет ввода общей кассы');
     const hasPay = amount => [...dialog.querySelectorAll('.pay-result strong')].some(el => el.textContent.replace(/\s/g, '').startsWith(amount));
@@ -77,8 +90,17 @@ try {
     await until(() => hasPay('14000'), 'Нет начисления по первой точке');
     fill(selector, 'qa-location-rotation');
     await until(() => hasPay('18000'), 'Нет начисления по второй точке');
+    await until(() => rates()?.tBodies[0].textContent.includes('18'), 'Ступени не обновились по второй точке');
     check(field('Общая касса точки за день', dialog).value.replace(/\s/g, '') === '100000', 'Потеряна сумма при смене точки');
     fill(field('Сотрудников на точке', dialog), '3');
+    const table = await until(() => {
+      const table = rates();
+      return table && table.tBodies[0].rows.length === 3 && table;
+    }, 'Нет ступеней для троих');
+    const values = [...table.tBodies[0].rows].map(row => [...row.cells].map(cell => cell.textContent.replace(/\s/g, '')));
+    check(values[1][0] === '50000₽' && values[1][1] === '5,5%' &&
+      values[2][0] === '90000₽' && values[2][1] === '7,5%' && values[2][2] === '600₽', 'Пороги, проценты и премии не совпадают со схемой');
+    check(table.scrollWidth <= table.clientWidth + 2, 'Таблица автоматических ступеней шире экрана');
     fill(field('Общая касса точки за день', dialog), '90000');
     await until(() => hasPay('7350'), 'Премия и ставка для трёх сотрудников рассчитаны неверно');
     check(save.disabled && payWrites.length === 0, 'Пример изменил условия сотрудника');
