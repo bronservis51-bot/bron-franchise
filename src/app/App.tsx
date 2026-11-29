@@ -70,10 +70,15 @@ function NotFound() {
 }
 
 const router = createHashRouter([
-  { path: '/login', element: <LoginPage /> },
-  { path: '/recover', element: <RecoveryRequest /> },
-  { path: '/recover/:kind/:token', element: <RecoveryLink /> },
-  { path: '/recover/done', element: <RecoveryDone /> },
+  {
+    errorElement: <RouteError />,
+    children: [
+      { path: '/login', element: <LoginPage /> },
+      { path: '/recover', element: <RecoveryRequest /> },
+      { path: '/recover/:kind/:token', element: <RecoveryLink /> },
+      { path: '/recover/done', element: <RecoveryDone /> },
+    ],
+  },
   { path: '/rating', element: <Navigate to="/" replace /> },
   {
     path: '/',

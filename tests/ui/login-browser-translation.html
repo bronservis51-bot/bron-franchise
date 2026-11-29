@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Вход после браузерного перевода</title>
+<output id="result">Проверка…</output>
+<iframe id="app" width="390" height="844" title="Кабинет на вымышленных данных"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const country = params.has('turkish-partner') ? 'TR' : 'RU';
+frame.src = '/tests/ui/responsive-app.html?role=franchisee&login=fresh#/login';
+
+async function until(read, problem) {
+  const deadline = performance.now() + 8000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(problem);
+}
+function check(value, problem) {
+  if (!value) throw new Error(problem);
+}
+
+let releaseLogin;
+try {
+  const submit = await until(() => frame.contentDocument.querySelector('button[type=submit]'), 'Нет формы входа');
+  const app = frame.contentWindow;
+  const doc = app.document;
+  const original = app.fetch;
+  const loginPending = new Promise(resolve => { releaseLogin = resolve; });
+  app.fetch = async (input, init) => {
+    const url = new URL(input instanceof app.Request ? input.url : input, app.location.href);
+    if (url.pathname.endsWith('/token') && url.searchParams.get('grant_type') === 'password') await loginPending;
+    if (url.pathname.endsWith('/rest/v1/partner') && url.searchParams.get('select') === 'country') {
+      return app.Response.json([{ country }]);
+    }
+    return original(input, init);
+  };
+  const manual = params.get('manual');
+  if (manual) {
+    const languageSelect = doc.querySelector('.language-select select');
+    languageSelect.value = manual;
+    languageSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+    await until(() => doc.documentElement.lang === manual, 'Ручной выбор языка не применился');
+  }
+  const labelBefore = submit.textContent.trim();
+  for (const [selector, value] of [
+    ['[autocomplete=username]', 'qa@example.invalid'],
+    ['[autocomplete=current-password]', 'synthetic-password'],
+  ]) {
+    const input = doc.querySelector(selector);
+    const setValue = Object.getOwnPropertyDescriptor(app.HTMLInputElement.prototype, 'value').set;
+    setValue.call(input, value);
+    input.dispatchEvent(new app.Event('input', { bubbles: true }));
+  }
+  // A browser translator can replace a React text node with a font element.
+  const label = doc.createTreeWalker(submit, app.NodeFilter.SHOW_TEXT).nextNode();
+  const translated = doc.createElement('font');
+  translated.textContent = 'Giriş yap';
+  label.replaceWith(translated);
+
+  submit.click();
+  await until(() => {
+    if (!submit.isConnected) throw new Error('Форма входа упала после замены текста кнопки');
+    return submit.querySelector('.spinner');
+  }, 'Не появился индикатор входа');
+  releaseLogin();
+  await until(() => app.location.hash === '#/' && doc.querySelector('main h1'), 'Кабинет после входа не открылся');
+
+  const turkishBrowser = /^tr(?:-|$)/i.test(app.navigator.language);
+  const loginLang = manual ?? (turkishBrowser ? 'tr' : 'ru');
+  const accountLang = manual ?? (country === 'TR' ? 'tr' : 'ru');
+  check(labelBefore === (loginLang === 'tr' ? 'Giriş yap' : 'Войти'), 'Язык формы входа выбран неверно');
+  check(doc.documentElement.lang === accountLang, 'Язык кабинета после входа выбран неверно');
+  const entry = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
+  check(entry.documentElement.getAttribute('translate') === 'no' &&
+    entry.querySelector('meta[name=google][content=notranslate]'), 'Точка входа разрешает браузерный перевод');
+  result.textContent = 'PASS';
+} catch (error) {
+  result.textContent = 'FAIL ' + error.message;
+} finally {
+  releaseLogin?.();
+}
+</script>
+</html>

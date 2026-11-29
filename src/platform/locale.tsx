@@ -67,7 +67,8 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
       return data?.country ?? null;
     },
   });
-  const language = savedChoice ?? languageForCountry(country.data);
+  const browserLanguage = typeof navigator !== 'undefined' && /^tr(?:-|$)/i.test(navigator.language) ? 'tr' : 'ru';
+  const language = savedChoice ?? (userId ? languageForCountry(country.data) : browserLanguage);
   const locale = language === 'tr' ? 'tr-TR' : 'ru-RU';
   const t = useCallback((ru: string, tr: string) => localized(language, ru, tr), [language]);
   const initializingAccount = status === 'signed-in' && country.isLoading && readyAccount !== userId;
