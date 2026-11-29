@@ -82,7 +82,9 @@ export function LoginPage() {
               <Checkbox label={t('Запомнить это устройство', 'Bu cihazı hatırla')} checked={remember} onChange={setRemember} />
               {error && <ErrorBox e={loginErrorText(error.cause, language)} />}
               <div className="login-submit">
-                <Button type="submit" variant="primary" block loading={busy} disabled={!email || !password}>{t('Войти', 'Giriş yap')}</Button>
+                <Button type="submit" variant="primary" block loading={busy} disabled={!email || !password}>
+                  <span>{t('Войти', 'Giriş yap')}</span>
+                </Button>
               </div>
               <ForgotPassword login={email} />
             </form>
