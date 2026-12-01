@@ -276,11 +276,15 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
         void qc.invalidateQueries({ queryKey: ['staff-list', partnerId] }); void qc.invalidateQueries({queryKey:['pay-schemes',partnerId]});
       }
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['staff-list', partnerId] });
+    onSuccess: async () => {
+      const staffRefresh = qc.invalidateQueries({ queryKey: ['staff-list', partnerId] });
       void qc.invalidateQueries({ queryKey: ['team', partnerId] });
       void qc.invalidateQueries({ queryKey: ['staff-access-history', partnerId] });
-      if (staff) { toast(payOnly ? t('Условия оплаты сохранены', 'Ücret koşulları kaydedildi') : t('Карточка сотрудника сохранена', 'Çalışan kartı kaydedildi')); onClose(); }
+      if (staff) {
+        await staffRefresh;
+        toast(payOnly ? t('Условия оплаты сохранены', 'Ücret koşulları kaydedildi') : t('Карточка сотрудника сохранена', 'Çalışan kartı kaydedildi'));
+        onClose();
+      }
     },
   });
   if (created) return <NewAccountCredentials title={t('Сотрудник добавлен', 'Çalışan eklendi')} {...created} onClose={onClose} />;
