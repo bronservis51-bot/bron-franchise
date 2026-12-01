@@ -73,10 +73,21 @@ describe('резервная копия и восстановление', () => 
       'team',(select jsonb_agg(to_jsonb(v) order by partner_id,effective_from) from app_private.team_pay_version v),
       'employee',(select jsonb_agg(to_jsonb(v)-'employee_id'||jsonb_build_object('email',u.email) order by u.email,effective_from)
         from app_private.employee_pay_version v join public.app_user u on u.id=v.employee_id),
+      'point_terms',(select jsonb_agg(to_jsonb(v) order by location_id,effective_from) from app_private.location_pay_policy_version v),
+      'point_mode',(select jsonb_agg(to_jsonb(v)-'employee_id'||jsonb_build_object('email',u.email) order by u.email,effective_from)
+        from app_private.staff_location_pay_version v join public.app_user u on u.id=v.employee_id),
       'exits',(select jsonb_agg(to_jsonb(v)-'employee_id'||jsonb_build_object('email',u.email) order by u.email,day)
         from app_private.employee_daily_exit v join public.app_user u on u.id=v.employee_id)) as facts`)).rows[0].facts;
     const catalogue = { name: 'Шаблон из архива', mode: 'legacy', fee_minor: 29000, rate_bp: 725 };
     await src.query("insert into app_private.pay_scheme(partner_id,policy,version,active) select id,$1,3,false from partner where code='ALPHA'", [JSON.stringify(catalogue)]);
+    await src.exec(`insert into app_private.location_pay_policy_version(location_id,effective_from,revision,scheme_id,scheme_version,policy)
+      select l.id,current_date,1,s.id,s.version,s.policy from public.location l
+      join app_private.pay_scheme s on s.partner_id=l.partner_id where l.code='ALPHA-1';
+      insert into app_private.location_pay_policy_version(location_id,effective_from,revision)
+      select id,current_date+30,2 from public.location where code='ALPHA-1';
+      insert into app_private.staff_location_pay_version(employee_id,effective_from,revision,enabled)
+      select s.user_id,current_date+days,revision,enabled from (select user_id from public.staff_member order by user_id limit 1) s
+      cross join (values (0,1,true),(30,2,false)) v(days,revision,enabled);`);
     const dump = await exportData(src);
     // Older private-table backups must receive defaults for columns added later.
     for (const key of ['for_trainees','for_franchisees','stage','position','pass_percent','quiz_size']) delete dump.private_tables.learning_config[0][key];
@@ -91,6 +102,8 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.team_pay_version).toHaveLength(2);
     expect(dump.private_tables.employee_pay_version.length).toBeGreaterThan(1);
     expect(dump.private_tables.employee_daily_exit.length).toBeGreaterThan(1);
+    expect(dump.private_tables.location_pay_policy_version).toHaveLength(2);
+    expect(dump.private_tables.staff_location_pay_version).toHaveLength(2);
     expect(dump.private_tables.automatic_pay_basis).toHaveLength(1);
     expect(dump.private_tables.expense_repeat_schedule).toHaveLength(1);
     expect(dump.private_tables.expense_repeat_omission).toHaveLength(1);
@@ -168,12 +181,15 @@ describe('резервная копия и восстановление', () => 
     await dst.exec('reset role');
 
     const historical = structuredClone(dump);
-    for (const name of ['team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact','pay_scheme']) delete historical.private_tables[name];
+    for (const name of ['team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact','pay_scheme',
+      'location_pay_policy_version','staff_location_pay_version']) delete historical.private_tables[name];
     for (const shift of historical.tables.work_shift) delete shift.counts_as_exit;
     for (const partner of historical.tables.partner) delete partner.royalty_extra_holidays;
     await restoreData(dst, historical, { wipe: true });
     expect((await dst.query(`select cardinality(royalty_extra_holidays)::int total from public.partner where code='ALPHA'`)).rows[0].total).toBe(0);
     expect((await dst.query('select id from app_private.pay_scheme')).rows).toEqual([]);
+    expect((await dst.query('select location_id from app_private.location_pay_policy_version')).rows).toEqual([]);
+    expect((await dst.query('select employee_id from app_private.staff_location_pay_version')).rows).toEqual([]);
     expect((await dst.query(`select effective_from::text,policy from app_private.team_pay_version`)).rows)
       .toEqual([{ effective_from: '-infinity', policy: historical.private_tables.motivation_scheme[0].policy }]);
     expect((await dst.query(`select count(*)::int n from public.staff_member s left join app_private.employee_pay_version v

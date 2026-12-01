@@ -11,7 +11,7 @@ create table app_private.location_pay_policy_version (
 );
 
 create table app_private.staff_location_pay_version (
-  employee_id uuid not null references public.staff_member(user_id) on delete cascade,
+  employee_id uuid not null references public.app_user(id) on delete cascade,
   effective_from date not null check (isfinite(effective_from)),
   revision int not null check (revision>0),
   enabled boolean not null,
