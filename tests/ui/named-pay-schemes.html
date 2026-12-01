@@ -4,6 +4,7 @@
 const frame = document.querySelector('#app'), result = document.querySelector('#result');
 const params = new URLSearchParams(location.search);
 const manager = params.get('role') === 'manager';
+const tiered = params.has('tiered');
 
 frame.width = String(Number(params.get('width')) || 390);
 frame.src = '/tests/ui/responsive-app.html?access-refresh&role=' + (manager ? 'team&staff-view=allow' : 'franchisee') +
@@ -28,9 +29,13 @@ try {
     input.dispatchEvent(new app.Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   }
   const id='cda6441e-b1dc-4794-bfcb-b933168e3929';
-  let schemes=manager?[{id,version:1,active:true,policy:{name:'Дежурная смена',mode:'legacy',fee_minor:12300,rate_bp:750}}]:[];
+  const expectedRates = [{from_minor:0,rate_bp:0},{from_minor:1000000,rate_bp:725}];
+  const samplePolicy = {name:'Дежурная смена',mode:'legacy',fee_minor:12300,rate_bp:tiered?0:750,
+    ...(tiered?{rate_tiers:expectedRates}:{})};
+  let schemes=manager?[{id,version:1,active:true,policy:samplePolicy}]:[];
   let personalPolicy;
   const assignments=[];
+  const customSaves=[];
   app.fetch=async(request,init)=>{
     const url=new URL(request instanceof app.Request?request.url:request,app.location.href);
     const rpc=url.pathname.split('/').at(-1);
@@ -45,11 +50,20 @@ try {
       if(body.p_user)personalPolicy=schemes[0].policy;
       return app.Response.json(null);
     }
+    if(rpc==='staff_pay_save'){
+      const body=JSON.parse(init.body);customSaves.push(body);
+      personalPolicy=body.p_custom_pay;
+      return app.Response.json(null);
+    }
     const response=await original(request,init);
     if(rpc==='staff_list'){
       const [sample]=await response.json();
-      return app.Response.json([{...sample,can_manage:!manager,can_edit_pay:true,employee_kind:'employee',pay_revision:7,
-        ...(personalPolicy?{custom_pay:personalPolicy,use_partner_motivation:false,rate_bp:750,shift_fee_minor:12300}:{})}]);
+      // Exercise reopening before a slow refresh could otherwise replace the old card data.
+      if(tiered && personalPolicy && !customSaves.length) await new Promise(resolve=>setTimeout(resolve,400));
+      return app.Response.json([{...sample,can_manage:!manager,can_edit_pay:true,employee_kind:'employee',
+        pay_revision:7+assignments.length+customSaves.length,
+        ...(personalPolicy?{custom_pay:personalPolicy,use_partner_motivation:false,
+          rate_bp:personalPolicy.rate_bp,shift_fee_minor:personalPolicy.fee_minor}:{})}]);
     }
     return response;
   };
@@ -63,11 +77,28 @@ try {
     fill(field('Способ расчёта',dialog),'fixed');
     await until(()=>field('Ставка за выход',dialog),'Нет фиксированной ставки');
     fill(field('Ставка за выход',dialog),'123');
-    fill(field('Доля выручки',dialog),'7,5');
+    fill(field('Доля выручки',dialog),tiered?'0':'7,5');
     check(dialog.scrollWidth<=dialog.clientWidth+2,'Редактор шире экрана');
+    if(tiered){
+      button('Добавить ступень',dialog).click();
+      const threshold=await until(()=>field('Ступень 2. Выручка от',dialog),'Нет порога новой ступени');
+      check(button('Сохранить схему',dialog).disabled,'Схему с одинаковыми порогами можно сохранить');
+      fill(threshold,'10000');
+      fill(field('Ступень 2. Доля выручки',dialog),'7,25');
+    }
     button('Сохранить схему',dialog).click();
     await until(()=>!doc.querySelector('dialog[open]'),'Схема не сохранилась');
-    check(schemes[0].policy.fee_minor===12300 && schemes[0].policy.rate_bp===750,'Изменилась сумма или точность процента');
+    check(schemes[0].policy.fee_minor===12300 && schemes[0].policy.rate_bp===samplePolicy.rate_bp,'Изменилась сумма или точность процента');
+    if(tiered){
+      check(JSON.stringify(schemes[0].policy.rate_tiers)===JSON.stringify(expectedRates),'Потеряны ступени каталога');
+      (await until(()=>button('Изменить схему'),'Нет кнопки редактирования')).click();
+      const editor=await until(()=>doc.querySelector('dialog[open]'),'Нет редактора сохранённой схемы');
+      check(field('Способ расчёта',editor).value==='fixed','Нулевой базовый процент определён как чистый фикс');
+      check(field('Ступень 2. Доля выручки',editor).value==='7,25','Процент ступени потерян при открытии');
+      check(editor.scrollWidth<=editor.clientWidth+2,'Таблица ступеней шире редактора');
+      button('Отмена',editor).click();
+      await until(()=>!doc.querySelector('dialog[open]'),'Повторно открытая схема отмечена как изменённая');
+    }
     check(!button('Назначить по умолчанию'),'Схему можно назначить всей команде');
   }else check(!button('Создать схему'),'Для управляющего открыт редактор каталога');
   (await until(()=>button('Изменить'),'Нет редактирования личной оплаты')).click();
@@ -75,10 +106,28 @@ try {
   const select=await until(()=>{const el=field('Схема оплаты',dialog);return el?.querySelector('optgroup option')&&el},'Нет сохранённых схем');
   fill(select,id);
   fill(field('Новые условия действуют с',dialog),'2026-12-03');
+  if(tiered) {
+    const example=await until(()=>dialog.querySelector('.pay-example'),'Нет примера оплаты');
+    check(example.querySelector('.pay-result strong').textContent.replace(/\s/g,'')==='848₽','В примере выбран неверный процент');
+  }
   button('Сохранить',dialog).click();
   await until(()=>!doc.querySelector('dialog[open]'),'Не назначена личная схема');
   const sent=assignments.at(-1);
   check(sent.p_user && sent.p_scheme===id && sent.p_scheme_version===1 && sent.p_expected_version===7 && sent.p_effective_from==='2026-12-03','Потеряны сотрудник, дата или версия');
+  if(tiered){
+    (await until(()=>button('Изменить'),'Нет редактирования назначенной оплаты')).click();
+    const editor=await until(()=>doc.querySelector('dialog[open]'),'Нет карточки повторного редактирования');
+    const picker=await until(()=>{const el=field('Схема оплаты',editor);return el?.value===id&&el},'Назначенная схема потеряна при повторном открытии');
+    fill(picker,'fixed');
+    const rate=await until(()=>field('Ступень 2. Доля выручки',editor),'Нет назначенных ступеней в ручном редакторе');
+    check(rate.value==='7,25','Ставка не перенесена в ручной редактор');
+    fill(rate,'12,5');
+    button('Сохранить',editor).click();
+    await until(()=>!doc.querySelector('dialog[open]'),'Личные ступени не сохранились');
+    const custom=customSaves.at(-1);
+    check(custom.p_expected_pay_revision===8 && custom.p_rate_bp===0 && Number(custom.p_shift_fee)===12300 && custom.p_custom_pay.rate_tiers[1].rate_bp===1250,
+      'Потеряна базовая ставка или новая ступень личной схемы');
+  }
   check(doc.documentElement.scrollWidth<=doc.documentElement.clientWidth+2,'Страница шире экрана');
   result.textContent='PASS';
 }catch(error){result.textContent='FAIL '+error.message;}

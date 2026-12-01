@@ -8,10 +8,12 @@ import { pctBp } from './api';
 import { useLocale } from '../../platform/locale';
 import './pay-settings.css';
 
-type PayTier = { from_minor: number; rate_bp: number; bonus_minor: number };
+type RateTier = { from_minor: number; rate_bp: number };
+type PayTier = RateTier & { bonus_minor: number };
 export type AutomaticPaySettings = { location_id: string; currency: 'RUB'; source?: 'history' | 'starter'; staffing: Partial<Record<2 | 3, PayTier[]>> };
 export type PayPolicy = { floor_minor: number; tiers: PayTier[]; automatic?: AutomaticPaySettings };
-export type ShiftPolicy = (PayPolicy | { mode: 'legacy'; rate_bp: number; fee_minor: number }) & { additional_point?: boolean; name?:string };
+export type FixedPayPolicy = { mode: 'legacy'; rate_bp: number; fee_minor: number; rate_tiers?: RateTier[] };
+export type ShiftPolicy = (PayPolicy | FixedPayPolicy) & { additional_point?: boolean; name?:string };
 type DatedPolicy<P = ShiftPolicy> = { effective_from: string; policy: P };
 type Motivation = { version: number; policy: ShiftPolicy; currency: string; today?: string;
   baseline?: ShiftPolicy; history?: DatedPolicy[]; scheduled?: DatedPolicy[] };
@@ -22,14 +24,22 @@ export function teamPolicyForDate<P extends ShiftPolicy>(terms: {policy:P;baseli
   return versions.reverse().find(v => v.effective_from <= date)?.policy ?? terms.baseline ?? terms.policy;
 }
 
-function reachedTier(policy: PayPolicy, total: bigint) {
-  return [...policy.tiers].reverse().find(t => BigInt(t.from_minor) <= total);
+function reachedTier<T extends RateTier>(tiers: T[], total: bigint) {
+  return [...tiers].reverse().find(t => BigInt(t.from_minor) <= total);
+}
+
+function fixedRate(policy: FixedPayPolicy, total: bigint) {
+  return (policy.rate_tiers && reachedTier(policy.rate_tiers, total)?.rate_bp) ?? policy.rate_bp;
+}
+
+export function fixedPayHasPercent(policy: FixedPayPolicy) {
+  return Boolean(policy.rate_bp || policy.rate_tiers?.length);
 }
 
 export function calculatePay(total: bigint, rate: number, fee: number, policy?: ShiftPolicy | null): bigint {
   if (!policy) return BigInt(fee) + (total * BigInt(rate) + 5000n) / 10000n;
-  if ('mode' in policy) return BigInt(policy.fee_minor) + (total * BigInt(policy.rate_bp) + 5000n) / 10000n;
-  const tier = reachedTier(policy, total);
+  if ('mode' in policy) return BigInt(policy.fee_minor) + (total * BigInt(fixedRate(policy, total)) + 5000n) / 10000n;
+  const tier = reachedTier(policy.tiers, total);
   if (!tier) return 0n;
   const percentage = (total * BigInt(tier.rate_bp) + 5000n) / 10000n;
   return (percentage > BigInt(policy.floor_minor) ? percentage : BigInt(policy.floor_minor)) + BigInt(tier.bonus_minor);
@@ -41,10 +51,11 @@ export function useMotivation(partner: string, enabled = true) {
 
 function ExampleResult({ policy, total, currency, label }: { policy: ShiftPolicy; total: bigint; currency: string; label: string }) {
   const {t,locale}=useLocale();
-  const tier = 'tiers' in policy ? reachedTier(policy, total) : null;
+  const tier = 'tiers' in policy ? reachedTier(policy.tiers, total) : null;
+  const rate = 'mode' in policy ? fixedRate(policy, total) : 0;
   const terms = 'mode' in policy
     ? `${formatMoneyShort(policy.fee_minor, currency,locale)} ${t('за выход','vardiya ücreti')}`
-      + (policy.rate_bp ? ` + ${pctBp(policy.rate_bp)} ${t('от выручки','ciro payı')}` : '')
+      + (rate || policy.rate_tiers?.length ? ` + ${pctBp(rate)} ${t('от выручки','ciro payı')}` : '')
     : tier && `${pctBp(tier.rate_bp)} ${t('от выручки, гарантия','ciro payı, garanti')} ${formatMoneyShort(policy.floor_minor, currency,locale)}, ${t('премия','prim')} ${formatMoneyShort(tier.bonus_minor, currency,locale)}`;
   return <div className="pay-result">
     <span>{label}</span>
@@ -65,7 +76,7 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
   const examplePolicy = staffTiers && policy && 'tiers' in policy ? { ...policy, tiers: staffTiers } : policy;
   const tierPolicy = automatic && examplePolicy && 'tiers' in examplePolicy ? examplePolicy : null;
   const needsRevenue = loading || !policy || [policy, traineePolicy].some(terms =>
-    terms && ('tiers' in terms || terms.rate_bp !== 0));
+    terms && ('tiers' in terms || fixedPayHasPercent(terms)));
   const canCalculate = !needsRevenue || valid;
   if (automaticMode && !policy && !loading && !traineePolicy) return null;
   const exampleLabel = t('Пример расчёта','Hesaplama örneği');
