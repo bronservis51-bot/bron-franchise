@@ -132,7 +132,7 @@ function LocationMonthBlock({ l, month }: { l: Location; month: string }) {
             <DayList m={m} readOnly={!mayEnter} onPick={(day, row) => setEdit({ day, row })} />
           </section>
           {plan && mayPlan && <PlanDialog location={l} month={month} currency={l.currency} current={m.plan_minor} onClose={() => setPlan(false)} />}
-          {edit && <RevenueDialog location={l.id} locationName={l.name} currency={l.currency} day={edit.day} existing={edit.row}
+          {edit && <RevenueDialog location={l.id} locationName={l.name} currency={l.currency} day={edit.day} existing={edit.row} calendar={m}
             readOnly={!mayEnter} dayOff={m.days_off?.includes(edit.day)} canMarkOff={l.status === 'active' && (!m.opened_on || edit.day >= m.opened_on)} onClose={() => setEdit(null)} />}
         </div>
       )}
