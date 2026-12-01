@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Напоминания о выручке за два календарных месяца</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет с вымышленными данными" height="850"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+frame.width = String(Number(params.get('width')) || 390);
+
+const october = '2026-10-01';
+const november = '2026-11-01';
+const december = '2026-12-01';
+const january = '2027-01-01';
+const pointA = { id: 'qa-location', name: 'Торговый центр с очень длинным названием' };
+const pointB = { id: 'qa-location-rotation', name: 'Вторая точка для подмен и ротации с очень длинным названием' };
+const points = [pointA, pointB];
+const gaps = {
+  [october]: [['2026-10-28'], ['2026-10-27']],
+  [november]: [['2026-11-30'], ['2026-11-28']],
+  [december]: [['2026-12-01', '2026-12-02', '2026-12-08', '2026-12-10', '2026-12-12', '2026-12-14', '2026-12-18', '2026-12-19'],
+    ['2026-12-13', '2026-12-17']],
+};
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message, timeout = 10000) {
+  const deadline = performance.now() + timeout;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+async function load(today, todayAtSecondPoint = today) {
+  const previous = frame.contentDocument;
+  const query = new URLSearchParams({ role: 'franchisee', access: 'filled', text: params.get('text') === '200' ? '200' : '100', today, todayAtSecondPoint });
+  frame.src = `/tests/ui/responsive-app.html?${query}#/staff`;
+  await until(() => frame.contentDocument !== previous && frame.contentDocument.querySelector('a[href="#/"]'), 'Кабинет не открылся');
+  const app = frame.contentWindow;
+  app.localStorage.removeItem('bron.location');
+  const original = app.fetch;
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    if (!['revenue_month', 'revenue_overview'].includes(name)) return original(request, init);
+    const { p_month: month, p_location: location } = JSON.parse(init.body);
+    const rows = points.map((point, index) => ({
+      location_id: point.id, location_name: point.name, partner_id: 'qa-partner', partner_name: 'Вымышленный партнёр',
+      city: 'Вымышленный город', status: 'active', currency: 'RUB', month, today: index === 0 ? today : todayAtSecondPoint,
+      plan_minor: null, fact_minor: 0, cash_minor: 0, card_minor: 0, pct: null, days_in_month: month === november ? 30 : 31,
+      days_left: 0, need_per_day_minor: null, last_day: null, fx_rub: 1, editable_from: october,
+      missing_days: gaps[month]?.[index] ?? [],
+      days_off: month === november && index === 0 ? ['2026-11-27'] : [],
+      days: month === november && index === 0 ? [{ day: '2026-11-29', total_minor: 0, cash_minor: 0, card_minor: 0, entries: [] }] : [],
+      prev_month_total_minor: 0, prev_same_period_minor: 0, same_period_minor: 0, weekday_avg: [], staff: [],
+    }));
+    return app.Response.json(name === 'revenue_month' ? rows.find(row => row.location_id === location)
+      : { month, rows, fact_rub_minor: 0, plan_rub_minor: null, missing_fx: [] });
+  };
+  app.location.hash = '#/';
+  return app.document;
+}
+
+const routeParams = link => new URLSearchParams(link?.hash?.split('?')[1]);
+const links = doc => [...doc.querySelectorAll('.home-missing-dates a')].map(link => ({ label: link.textContent.trim(), route: routeParams(link) }));
+const found = (doc, point, day) => links(doc).find(link => link.route.get('location') === point.id && link.route.get('day') === day);
+
+function checkDates(doc, eligibleMonths) {
+  const visibleDates = links(doc);
+  assert(visibleDates.length, 'Нет видимых ссылок на пропуски');
+  assert(visibleDates.every(({ route }) => eligibleMonths.includes(route.get('month'))), 'В напоминании появился более старый месяц');
+  for (const { route } of visibleDates) {
+    const day = route.get('day');
+    assert(route.get('section') === 'days' && (!day || route.get('month') === `${day.slice(0, 7)}-01`),
+      'Ссылка на пропуск открывает другой месяц или раздел');
+  }
+  assert(!found(doc, pointA, '2026-11-27') && !found(doc, pointA, '2026-11-29'), 'Нулевой отчёт или выходной попал в пропуски');
+}
+
+try {
+  const doc = await load('2026-12-20');
+  await until(() => found(doc, pointA, '2026-12-19') && found(doc, pointB, '2026-12-17'), 'Не появились текущие пропуски по обеим точкам');
+  assert(doc.querySelector('.home-missing summary')?.textContent.includes('Заполните выручку'), 'Изменилось название напоминания');
+  await until(() => found(doc, pointA, '2026-11-30') && found(doc, pointB, '2026-11-28'),
+    'В декабре нет ноябрьских пропусков рядом с текущими');
+  assert(links(doc).some(({ label, route }) => /^Ещё/.test(label) && route.get('location') === pointA.id && route.get('month') === december),
+    'После пяти дат не показана ссылка на оставшиеся декабрьские пропуски');
+  checkDates(doc, [november, december]);
+
+  const pointChip = [...doc.querySelectorAll('.point-chips button')].find(button => button.textContent.trim() === pointA.name);
+  pointChip.click();
+  await until(() => pointChip.getAttribute('aria-pressed') === 'true' && found(doc, pointA, '2026-11-30') &&
+    links(doc).every(({ route }) => route.get('location') === pointA.id), 'Остались пропуски другой точки');
+
+  const reportMonth = () => routeParams(doc.querySelector('.home-finance-link')).get('month');
+  const previous = doc.querySelector('button[aria-label="Предыдущий месяц"]');
+  previous.click();
+  await until(() => reportMonth() === november, 'Отчёт не переключился на ноябрь');
+  previous.click();
+  await until(() => reportMonth() === october, 'Не удалось открыть октябрьский отчёт');
+  await until(() => found(doc, pointA, '2026-11-30') && found(doc, pointA, '2026-12-19'), 'Выбор октября поменял период напоминаний');
+  checkDates(doc, [november, december]);
+
+  for (const reminder of doc.querySelectorAll('.home-missing')) {
+    if (!reminder.open) reminder.querySelector('summary').click();
+    assert(reminder.scrollWidth <= reminder.clientWidth + 1, 'Напоминание выходит за ширину карточки');
+  }
+  assert(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1, 'Главная выходит за ширину экрана');
+
+  const afterNewYear = await load('2027-01-01');
+  await until(() => found(afterNewYear, pointA, '2026-12-19') && found(afterNewYear, pointB, '2026-12-17'),
+    'В январе не показаны пропуски декабря');
+  checkDates(afterNewYear, [december, january]);
+  assert(!found(afterNewYear, pointA, '2026-11-30'), 'В январе по-прежнему показан ноябрь');
+
+  const differentDates = await load('2027-01-01', '2026-12-31');
+  await until(() => found(differentDates, pointA, '2026-12-19') && found(differentDates, pointB, '2026-11-28'),
+    'Напоминания не учитывают разные местные даты точек');
+  assert(!found(differentDates, pointA, '2026-11-30'), 'Ноябрь остался у точки, где уже наступил январь');
+  result.dataset.status = 'passed';
+  result.textContent = 'Напоминания охватывают текущий и предыдущий календарные месяцы выбранных точек.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>

@@ -56,3 +56,12 @@ export const revenueSplitSet = async (userId: string, location: string, day: str
   receipt.complete();
   return result;
 };
+
+/** Исторический итог без разбивки можно добавить только в пустой день. */
+export const revenueHistoricalTotalSet = async (userId: string, location: string, day: string, total: string, comment: string | null) => {
+  const args = { location, day, total, expected_version: 'empty', comment };
+  const receipt = await operationKey(userId, 'revenue_total_set', args);
+  const result = await sendOrQueue(userId, 'revenue_total_set', { ...args, operation: receipt.id });
+  receipt.complete();
+  return result;
+};

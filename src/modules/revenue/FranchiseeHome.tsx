@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Plus } from 'lucide-react';
 import { Link } from 'react-router';
-import { formatDate, monthStart } from '../../platform/dates';
+import { formatDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { formatMoneyShort } from '../../platform/money';
 import { useSession } from '../../platform/session';
@@ -28,19 +28,49 @@ function financeDays(month: string, location?: string, day?: string) {
 }
 
 function RevenueReminders({ points, month, showLocation }: {
-  points: Pick<LocationMonth, 'location_id' | 'location_name' | 'missing_days'>[];
+  points: LocationMonth[];
   month: string;
   showLocation: boolean;
 }) {
   const { t, locale } = useLocale();
-  return <MissingRevenue points={points.map(point => {
-    const count = point.missing_days.length;
-    const dates = point.missing_days.slice(-5).reverse().map(day => ({
-      label: formatDate(day, locale).slice(0, 5), to: financeDays(month, point.location_id, day),
-    }));
-    if (count > 5) dates.push({ label: t(`Ещё ${count - 5}`, `${count - 5} gün daha`), to: financeDays(month, point.location_id) });
+  const pointPeriods = points.map(point => {
+    const currentMonth = monthOf(point.today);
+    return { point, periods: [currentMonth, shiftMonth(currentMonth, -1)] };
+  });
+  const otherMonths = [...new Set(pointPeriods.flatMap(({ periods }) => periods))].filter(period => period !== month);
+  const otherReports = useQueries({ queries: otherMonths.map(period => ({
+    queryKey: ['revenue', 'overview', period], queryFn: () => revenueOverview(period),
+  })) });
+  const rowsByMonth = new Map(otherMonths.map((period, index) => {
+    const report = otherReports[index];
+    return [period, report.isError ? undefined : report.data?.rows];
+  }));
+  const failedReports = otherReports.filter(report => report.isError);
+
+  const reminders = pointPeriods.map(({ point, periods }) => {
+    let count = 0;
+    const dates = periods.flatMap(period => {
+      const report = period === month ? point : rowsByMonth.get(period)?.find(row => row.location_id === point.location_id);
+      const missing = (report?.missing_days ?? []).filter(day => monthOf(day) === period);
+      count += missing.length;
+      const links = missing.slice(-5).reverse().map(day => ({
+        label: formatDate(day, locale).slice(0, 5), to: financeDays(period, point.location_id, day),
+      }));
+      if (missing.length > 5) {
+        const rest = missing.length - 5;
+        const name = monthLabel(period, false, locale);
+        links.push({ label: t(`Ещё ${rest} за ${name}`, `${name} için ${rest} gün daha`), to: financeDays(period, point.location_id) });
+      }
+      return links;
+    });
     return { id: point.location_id, name: showLocation ? point.location_name : undefined, count, dates };
-  })} />;
+  });
+
+  return <>
+    <MissingRevenue points={reminders} />
+    {failedReports.length > 0 && <Alert tone="warning" title={t('Не удалось обновить пропуски выручки', 'Eksik ciro günleri güncellenemedi')}
+      action={<Button size="sm" onClick={() => failedReports.forEach(report => void report.refetch())}>{t('Повторить', 'Tekrar dene')}</Button>} />}
+  </>;
 }
 
 function AllPoints({ points, month, readOnly, onPick, onEnter }: {
@@ -90,7 +120,6 @@ function AllPoints({ points, month, readOnly, onPick, onEnter }: {
           })}
         </ul>
       </section>
-      {!readOnly && <RevenueReminders points={points} month={month} showLocation />}
     </>
   );
 }
@@ -202,11 +231,11 @@ export function FranchiseeHome() {
                       : todayOff ? <Button block className="btn-lg" onClick={() => setEdit({ day: d.today, dayOff: true })}>{t('Сегодня выходной', 'Bugün kapalı')}</Button>
                       : <Button variant="primary" block className="btn-lg" data-tour-target="revenue-entry" onClick={() => setEdit({ day: d.today })}><Plus size={20} aria-hidden />{t('Внести выручку за сегодня', 'Bugünün gelirini gir')}</Button>
                   )}
-                  {!readOnly && current && <RevenueReminders points={[{ ...current, missing_days: d.missing_days }]} month={month} showLocation={false} />}
                 </>
               )}
             </DataState>
             )}
+            {!readOnly && <RevenueReminders points={current ? [current] : points} month={month} showLocation={all} />}
             <Link className="home-finance-link" to={financeDays(month, current?.location_id)}>
               {t('Выручка по дням', 'Günlük satış geliri')}<ArrowUpRight size={16} aria-hidden />
             </Link>
@@ -214,11 +243,11 @@ export function FranchiseeHome() {
         )}
       </DataState>
       {enter && <RevenueDialog location={enter.point.location_id} locationName={enter.point.location_name} currency={enter.point.currency}
-        day={enter.day} existing={enter.row} dayOff={enter.detail.days_off?.includes(enter.day)}
+        day={enter.day} existing={enter.row} calendar={enter.detail} dayOff={enter.detail.days_off?.includes(enter.day)}
         readOnly={readOnly || !canEditRevenueDay(enter.detail, enter.day)}
         canMarkOff={enter.point.status === 'active' && (!enter.detail.opened_on || enter.day >= enter.detail.opened_on)} onClose={() => setEnter(null)} />}
       {edit && current && <RevenueDialog location={current.location_id} locationName={current.location_name} currency={current.currency}
-        day={edit.day} existing={edit.row} dayOff={edit.dayOff}
+        day={edit.day} existing={edit.row} calendar={m} dayOff={edit.dayOff}
         readOnly={readOnly || !m || !canEditRevenueDay(m, edit.day)}
         canMarkOff={current.status === 'active' && (!m?.opened_on || edit.day >= m.opened_on)} onClose={() => setEdit(null)} />}
     </div>

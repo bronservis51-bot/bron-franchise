@@ -78,7 +78,7 @@ export function FinanceDays({ month, location, locations, requestedDay, readOnly
       ? <DayHistory day={open.day} entry={entry} onClose={close} />
       : <RevenueDialog key={open.point + open.day}
           location={entry.point.location_id} locationName={entry.point.location_name} currency={entry.point.currency}
-          day={open.day} existing={entry.row} dayOff={entry.off}
+          day={open.day} existing={entry.row} calendar={entry.point} dayOff={entry.off}
           canMarkOff={Boolean(entry.point.editable_days) || entry.point.status === 'active'} onClose={close} />)}
   </Card>;
 }

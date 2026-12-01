@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Историческая выручка без разбивки</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет с вымышленными данными" height="850"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+frame.width = String(Number(params.get('width')) || 390);
+frame.src = `/tests/ui/responsive-app.html?role=franchisee&text=${params.get('text') === '200' ? '200' : '100'}#/`;
+
+const month = '2026-10-01';
+const today = '2026-11-04';
+const emptyDay = '2026-10-26';
+const raceDay = '2026-10-25';
+const filledDay = '2026-10-24';
+const dayOff = '2026-10-23';
+const lockedDay = '2026-10-22';
+const currentMonthDay = '2026-11-03';
+const point = { id: 'qa-location', name: 'Торговый центр с очень длинным названием', status: 'active' };
+const visible = node => node.getClientRects().length > 0;
+const buttons = root => [...root.querySelectorAll('button')].filter(visible);
+const button = (root, label) => buttons(root).find(item => item.textContent.trim() === label);
+const noSplitControl = root => buttons(root).find(item => /без разбивки/i.test(item.textContent))
+  ?? [...root.querySelectorAll('label')].find(label => label.control && visible(label.control) && /без разбивки/i.test(label.textContent))?.control;
+const inputs = root => [...root.querySelectorAll('input[inputmode=decimal]')].filter(visible);
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message) {
+  const deadline = performance.now() + 10000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+function record(day, total, version, withSplit = false) {
+  return { day, day_version: version, total_minor: total, reported_total_minor: total,
+    cash_minor: withSplit ? total : 0, card_minor: 0, unallocated_minor: withSplit ? 0 : total,
+    reported_cash_minor: withSplit ? total : null, reported_card_minor: withSplit ? 0 : null,
+    entries: [], comment: null, updated_at: '2026-11-04T10:00:00Z' };
+}
+
+try {
+  const app = frame.contentWindow;
+  await until(() => app.document.querySelector('a[href="#/finance"]'), 'Кабинет не открылся');
+  const doc = app.document;
+  const original = app.fetch;
+  const rows = new Map([[filledDay, record(filledDay, 5000, 'existing', true)]]);
+  const writes = [];
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    if (!url.pathname.includes('/rpc/')) return original(request, init);
+    const args = JSON.parse(init.body);
+    const name = url.pathname.split('/').pop();
+    if (name === 'finance_my') return app.Response.json({ month: args.p_month, location_id: args.p_location,
+      partner_status: 'active', locations: [point], currency: 'RUB' });
+    if (name === 'revenue_month') {
+      const historical = args.p_month === month;
+      const missing = historical ? [emptyDay, raceDay, lockedDay].filter(day => !rows.has(day)) : [currentMonthDay];
+      return app.Response.json({ month: args.p_month, location_id: point.id, location_name: point.name,
+        status: 'active', currency: 'RUB', today, days_in_month: historical ? 31 : 30,
+        days: historical ? [...rows.values()] : [], days_off: historical ? [dayOff] : [],
+        missing_days: missing,
+        editable_days: historical ? [emptyDay, raceDay, filledDay, dayOff] : [currentMonthDay, today] });
+    }
+    if (name === 'revenue_total_set' || name === 'revenue_split_set') {
+      writes.push({ name, args });
+      if (args.p_day === raceDay) {
+        if (!rows.has(raceDay)) rows.set(raceDay, record(raceDay, 76500, 'concurrent-write'));
+        return app.Response.json({ message: 'version-conflict', details: 'Выручка уже внесена.' }, { status: 409 });
+      }
+      const saved = record(args.p_day, Number(args.p_total), 'saved-total');
+      rows.set(args.p_day, saved);
+      return app.Response.json(saved);
+    }
+    return original(request, init);
+  };
+
+  const currentDialog = () => doc.querySelector('dialog[open]');
+  async function openDay(day) {
+    app.location.hash = `#/finance?section=days&month=${day.slice(0, 7)}-01&day=${day}`;
+    return until(currentDialog, `Не открылась форма за ${day}`);
+  }
+  async function useTotal(dialog) {
+    const control = noSplitControl(dialog);
+    assert(control, 'В пустом дне прошлого месяца нет действия «Без разбивки»');
+    control.click();
+    return until(() => inputs(dialog).length === 1 && inputs(dialog)[0], 'В режиме без разбивки нужны только итоговые продажи');
+  }
+  function fill(input, value) {
+    Object.getOwnPropertyDescriptor(app.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new app.Event('input', { bubbles: true }));
+  }
+  async function submit(dialog) {
+    const save = await until(() => {
+      const action = button(dialog, 'Сохранить');
+      return action && !action.disabled && action;
+    }, 'Итог без разбивки нельзя сохранить');
+    save.click();
+  }
+  async function close(dialog) {
+    (button(dialog, 'Отмена') ?? button(dialog, 'Закрыть')).click();
+    await until(() => {
+      const discard = button(dialog, 'Отбросить изменения');
+      if (discard) discard.click();
+      return !currentDialog();
+    }, 'Не удалось закрыть форму');
+  }
+
+  const first = await openDay(emptyDay);
+  const total = await useTotal(first);
+  assert(button(first, 'Сохранить').disabled, 'Пустой итог можно сохранить');
+  fill(total, '1234,56');
+  await until(() => !button(first, 'Сохранить').disabled, 'Корректный итог не принят');
+  fill(total, '1234,56x');
+  await until(() => button(first, 'Сохранить').disabled, 'Сохранение осталось доступно после ошибки в сумме');
+  button(first, 'По способам оплаты').click();
+  await until(() => inputs(first).length === 2, 'Поля наличных и карты не вернулись');
+  const restoredInvalid = await useTotal(first);
+  assert(restoredInvalid.value === '1234,56x' && restoredInvalid.getAttribute('aria-invalid') === 'true' && button(first, 'Сохранить').disabled,
+    'При смене режима потерялся некорректный черновик итога');
+  fill(restoredInvalid, '1234,56');
+  const markOff = [...first.querySelectorAll('label')].find(label => label.textContent.includes('Точка не работала'))?.control;
+  assert(markOff, 'В пустом дне пропала отметка «Выходной»');
+  markOff.click();
+  await until(() => !inputs(first).length, 'При выборе выходного осталось поле суммы');
+  markOff.click();
+  const restored = await until(() => inputs(first)[0], 'После снятия отметки не вернулось поле суммы');
+  assert(restored.value.replace(/\s/g, '') === '1234,56' && writes.length === 0, 'Выходной изменил или отправил черновик итога');
+  const page = doc.documentElement;
+  assert(page.scrollWidth <= page.clientWidth + 1 && first.scrollWidth <= first.clientWidth + 1,
+    'Страница или форма выходят за ширину экрана');
+  await submit(first);
+  await until(() => !currentDialog() && doc.querySelector('.toasts')?.textContent.includes('Выручка сохранена'),
+    'Нет подтверждения серверного сохранения');
+  const write = writes[0];
+  assert(writes.length === 1 && write.name === 'revenue_total_set' && write.args.p_location === point.id &&
+    write.args.p_day === emptyDay && String(write.args.p_total) === '123456' && write.args.p_expected_version === 'empty' &&
+    /^[0-9a-f-]{36}$/.test(write.args.p_operation) && !('p_cash' in write.args) && !('p_card' in write.args),
+    'Итог отправлен с неверной точкой, датой, версией, суммой или искусственной разбивкой');
+  await until(() => doc.querySelector('.finance-days')?.textContent.includes('Без разбивки'), 'Не обновился календарь выручки');
+
+  for (const [day, expectedInputs] of [[emptyDay, 2], [filledDay, 2], [currentMonthDay, 2], [dayOff, 0], [lockedDay, 0]]) {
+    const dialog = await openDay(day);
+    assert(!noSplitControl(dialog) && inputs(dialog).length === expectedInputs, `Режим без разбивки появился в недопустимой дате ${day}`);
+    if (day === currentMonthDay) {
+      fill(inputs(dialog)[0], '150');
+      await new Promise(resolve => app.requestAnimationFrame(resolve));
+      assert(button(dialog, 'Сохранить').disabled, 'Пустое поле «Карта» принято в текущем месяце');
+    }
+    await close(dialog);
+  }
+
+  const conflict = await openDay(raceDay);
+  fill(await useTotal(conflict), '900,00');
+  await submit(conflict);
+  await until(() => conflict.textContent.includes('Выручка учтена'), 'После конфликта не показана запись с сервера');
+  assert(!noSplitControl(conflict) && !button(conflict, 'Сохранить')?.matches(':enabled'), 'После конфликта доступна повторная запись прежнего итога');
+  assert(/^900([,.]00)?$/.test(inputs(conflict)[0]?.value), 'Набранный итог потерялся после конфликта');
+  assert(writes.length === 2 && writes[1].args.p_expected_version === 'empty', 'Конфликт привёл к повторной отправке итога');
+  result.dataset.status = 'passed';
+  result.textContent = 'Итог за пустой день сохранён без разбивки. Заполненные, текущие, выходные и закрытые даты защищены.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>
