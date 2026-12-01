@@ -61,8 +61,14 @@ function availableDates(point: ShiftPoint, history: Shift[], blocked: (key: stri
     !blocked(targetKey(point.location_id, day)));
 }
 
-function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, readOnly, blocked, currency: homeCurrency, rate, fee, policy, onClose, onDone }: {
+function defaultShiftDay(point?: ClosePoint) {
+  if (!point) return '';
+  return shiftDateRestriction(point, point.today) ? point.dates[0] ?? '' : point.today;
+}
+
+function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, lastSaved, readOnly, blocked, correctionBlocked, currency: homeCurrency, rate, fee, policy, onClose, onCorrect, onDone }: {
   userId: string; shift?: Shift; points: ClosePoint[]; initialPoint?: string; initialDay?: string; home: StaffHomeData; readOnly: boolean; blocked: (key: string) => boolean;
+  lastSaved?: Shift; correctionBlocked: (shift: Shift) => boolean; onCorrect: (shift: Shift) => void;
   currency: string; rate: number; fee: number; policy?: ShiftPolicy | null; onClose: () => void;
   onDone: (submission: ShiftSubmission) => void;
 }) {
@@ -73,9 +79,11 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, re
   const initialCard = editing ? String(shift.card_minor) : '';
   const onlyPoint = points.length === 1 ? points[0] : undefined;
   const [locationId, setLocationId] = useState(initialPoint ?? onlyPoint?.location_id ?? '');
-  const [selectedDay, setSelectedDay] = useState(initialDay ?? onlyPoint?.dates[0] ?? '');
+  const [selectedDay, setSelectedDay] = useState(() => initialDay ?? defaultShiftDay(onlyPoint));
+  const dateWasChosen = useRef(initialDay !== undefined);
   const [cash, setCash] = useState(initialCash);
   const [card, setCard] = useState(initialCard);
+  const [confirmCorrection, setConfirmCorrection] = useState(false);
   const initialReturn = shift?.return_minor ? String(shift.return_minor) : null;
   const [returned, setReturned] = useState<string | null>(initialReturn);
   const [returnValid, setReturnValid] = useState(true);
@@ -98,11 +106,23 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, re
   });
   const monthData = targetMonth === home.month ? home : history.data;
   const datePoint = monthData?.locations.find(item => item.location_id === locationId) ?? point;
-  const dayTaken = point && (day === point.today ? point.my_today : day === addDays(point.today, -1) ? point.my_yesterday : null);
+  const matchesSelection = (item: Shift) => item.status === 'closed' && item.day === day && item.location_id === locationId;
+  const closedShift = !shift && [
+    point?.my_today, point?.my_yesterday, point?.recent_corrections?.find(matchesSelection),
+    datePoint?.my_today, datePoint?.my_yesterday,
+    datePoint?.recent_corrections?.find(matchesSelection),
+    monthData?.shifts.find(matchesSelection), lastSaved,
+  ].reduce<Shift | undefined>((latest, item) =>
+    item && matchesSelection(item) && (!latest || item.revision > latest.revision) ? item : latest, undefined);
   const key = shift?.id ?? (point && day ? targetKey(point.location_id, day) : '');
-  const restriction = !shift && datePoint && day && (shiftDateRestriction(datePoint, day, language) ||
-    ((dayTaken || monthData?.shifts.some(item => item.day === day && item.location_id === locationId)) && t('Ваша смена за эту дату уже сдана.', 'Bu tarihteki vardiyanız zaten kaydedildi.')) ||
+  const restriction = !shift && datePoint && day && (
+    (closedShift && t('Ваша смена на этой точке за эту дату уже сдана.', 'Bu mağazadaki vardiyanız bu tarih için zaten kaydedildi.')) ||
+    shiftDateRestriction(datePoint, day, language) ||
     (blocked(key) && t('Проверяем статус отправки смены.', 'Vardiyanın gönderim durumu kontrol ediliyor.')));
+  const correctionExpired = editing && !canCorrect(shift);
+  const selectedCorrectionAvailable = closedShift && !readOnly && canCorrect(closedShift) && !correctionBlocked(closedShift);
+  const contactSupervisor = t('Обратитесь к руководителю за исправлением. Выручку может изменить франчайзи или менеджер по франшизе.',
+    'Düzeltme için yöneticinize başvurun. İşletme sahibi veya franchise yöneticisi ciroyu düzeltebilir.');
   const currency = point?.currency ?? homeCurrency;
   const pointTerms = point && (day === point.today ? point.pay_today ?? policy :
     day === addDays(point.today, -1) ? point.pay_yesterday : undefined);
@@ -125,28 +145,44 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, re
     onSuccess: onDone,
     onError:()=>void qc.invalidateQueries({queryKey:['staff']}),
   });
-  const canSave = !readOnly && Boolean(key) && !restriction && !blocked(key) && hasSalesInput && cashValid && cardValid
+  const queued = editing ? correctionBlocked(shift) : blocked(key);
+  const canSave = !readOnly && Boolean(key) && !restriction && !correctionExpired && !queued && hasSalesInput && cashValid && cardValid
     && !exceedsLimit && validShiftReturn(returned, returnValid) && (total !== 0n || zero);
-  const submit = () => { if (canSave && !m.isPending) m.mutate(); };
+  const submit = () => { if (canSave && !m.isPending && (!editing || canCorrect(shift))) m.mutate(); };
   const dirty = cash !== initialCash || card !== initialCard || !cashValid || !cardValid || returnChanged || !returnValid || zero || comment !== (shift?.comment ?? '');
-  return (
+  const openCorrection = () => {
+    if (closedShift && selectedCorrectionAvailable && !m.isPending && canCorrect(closedShift)) {
+      onCorrect({ ...closedShift, location_name: point?.location_name ?? closedShift.location_name });
+    }
+  };
+  return (<>
     <ConfirmDialog open className="staff-close-dialog" title={editing ? t('Исправить смену', 'Vardiyayı düzelt') : t('Закрыть смену', 'Vardiyayı kapat')} confirmLabel={editing ? t('Сохранить', 'Kaydet') : t('Закрыть смену', 'Vardiyayı kapat')} busy={m.isPending} error={m.error}
       disabled={!canSave} dirty={dirty} onClose={onClose} onConfirm={submit}>
       {readOnly && <p role="status">{t('Кабинет доступен для просмотра. Отправка смен приостановлена.', 'Hesap görüntülemeye açık. Vardiya gönderimi durduruldu.')}</p>}
       {shift ? <p className="muted">{dayLabel(shift.day, locale)}{shift.location_name ? `, ${shift.location_name}` : ''}</p> : <>
         {(points.length > 1 || (!point && points.length > 0)) ? <Field label={t('Торговая точка', 'Mağaza')} required>{id => (
           <Select id={id} value={point ? locationId : ''} disabled={m.isPending} onChange={event => {
-            setLocationId(event.target.value);
-            setSelectedDay(points.find(item => item.location_id === event.target.value)?.dates[0] ?? '');
+            const id = event.target.value;
+            setLocationId(id);
+            if (!dateWasChosen.current) setSelectedDay(defaultShiftDay(points.find(item => item.location_id === id)));
           }}>
             <option value="">{t('Выберите точку', 'Mağaza seçin')}</option>
             {points.map(item => <option key={item.location_id} value={item.location_id}>{item.location_name}</option>)}
           </Select>
         )}</Field> : point && <p className="muted">{point.location_name}</p>}
         {point && <Field label={t('Дата смены', 'Vardiya tarihi')} required error={restriction || undefined}>{(id, describedBy) => (
-          <Input id={id} type="date" aria-describedby={describedBy} value={selectedDay} min={point.opened_on ?? undefined}
-            max={point.today} disabled={m.isPending} onChange={event => setSelectedDay(event.target.value)} />
+          <Input id={id} type="date" aria-describedby={describedBy} value={day} min={point.opened_on ?? undefined}
+            max={point.today} disabled={m.isPending} onChange={event => {
+              dateWasChosen.current = true;
+              setSelectedDay(event.target.value);
+            }} />
         )}</Field>}
+        {closedShift && (canCorrect(closedShift)
+          ? <Button size="sm" disabled={!selectedCorrectionAvailable || m.isPending}
+              onClick={() => { if (dirty) setConfirmCorrection(true); else openCorrection(); }}>
+              {t('Исправить смену', 'Vardiyayı düzelt')}
+            </Button>
+          : <p className="faint" role="status">{contactSupervisor}</p>)}
         {points.length === 0 && <p className="muted">{t('Доступных дат для сдачи смены больше нет. Проверьте статус точки.', 'Vardiya girebileceğiniz tarih kalmadı. Mağazanın durumunu kontrol edin.')}</p>}
       </>}
       <div className="staff-payments">
@@ -160,7 +196,8 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, re
       <ShiftReturnField currency={currency} value={returned} onChange={setReturned} valid={returnValid}
         onValidityChange={setReturnValid} busy={m.isPending || readOnly} />
       {hasSalesInput && cashValid && cardValid && total === 0n && <Checkbox label={t('Продаж за смену не было', 'Bu vardiyada satış yapılmadı')} checked={zero} onChange={setZero} />}
-      {editing && <p className="faint">{t('Выручку можно исправить в течение 5 минут после первой сдачи. Позже обратитесь к руководителю.', 'Ciroyu ilk kayıttan sonraki 5 dakika içinde düzeltebilirsiniz. Bu süreden sonra yöneticinizle görüşün.')}</p>}
+      {editing && <p className="faint">{correctionExpired ? contactSupervisor
+        : t('Выручку можно исправить в течение 5 минут после первой сдачи. Позже обратитесь к руководителю.', 'Ciroyu ilk kayıttan sonraki 5 dakika içinde düzeltebilirsiniz. Bu süreden sonra yöneticinizle görüşün.')}</p>}
       {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
         <div className="day-total-line"><span>{t('Выручка смены', 'Vardiya cirosu')}</span><Money minor={total} currency={currency} strong /></div>}
       {(shift?.counts_as_exit === false || terms?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
@@ -168,7 +205,14 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, re
       {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
       <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
     </ConfirmDialog>
-  );
+    {confirmCorrection && <ConfirmDialog open
+      title={t('Перейти к исправлению?', 'Düzeltmeye geçilsin mi?')}
+      confirmLabel={t('Перейти к исправлению', 'Düzeltmeye geç')}
+      cancelLabel={t('Вернуться', 'Geri dön')}
+      disabled={!selectedCorrectionAvailable} onClose={() => setConfirmCorrection(false)} onConfirm={openCorrection}>
+      <p>{t('Введённые суммы и комментарий в новой форме не сохранятся.', 'Yeni formdaki tutarlar ve not kaydedilmeyecek.')}</p>
+    </ConfirmDialog>}
+  </>);
 }
 
 type PointRevenue = (month: string) => ReactNode;
@@ -355,6 +399,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
   const saved = result?.saved;
   const shiftBlocked = (key: string) => !pending.isSuccess || Boolean(queuedShift(key)) || (queuedResult?.key === key && !shiftRefreshed);
   const dateBlocked = (key: string) => shiftBlocked(key) || Boolean(saved && key === targetKey(saved.shift.location_id, saved.shift.day));
+  const correctionBlocked = (shift: Shift) => shiftBlocked(shift.id) || shiftBlocked(targetKey(shift.location_id, shift.day));
   const available = q.data?.locations.map(point => ({ ...point, dates: availableDates(point, q.data.shifts, dateBlocked) }))
     .filter(point => !point.awaiting_opening_date && (!point.opened_on || point.opened_on <= point.today)) ?? [];
   const cancel = useMutation({ mutationFn: shiftCancel, onSuccess: () => {setCancelling(null);void qc.invalidateQueries({ queryKey: ['staff'] });} });
@@ -375,11 +420,16 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
             const queuedReceipt = queuedConfirmed ? undefined : shownQueued;
             const primaryReceipt = queuedReceipt ? undefined : receipts.find(({ shift }) => shift.id === saved?.shift.id) ?? receipts[0];
             const otherReceipts = receipts.filter(receipt => receipt !== primaryReceipt);
+            const submittedToday = receipts.some(({ shift }) =>
+              d.locations.some(point => point.location_id === shift.location_id && point.today === shift.day));
+            const canSubmitAnotherToday = submittedToday && available.some(point => point.dates.includes(point.today));
             const renderReceipt = ({ shift, currency, pointName }: SavedShift) => (
               <ShiftReceipt key={shift.id} day={shift.day} pointName={pointName} amount={shift.earned_minor}
                 currency={currency} announce={saved?.shift.id === shift.id}>
-                {canCorrect(shift) && <Button size="sm" disabled={shiftBlocked(shift.id) || shiftBlocked(targetKey(shift.location_id, shift.day))}
-                  onClick={() => setClosing({ shift: { ...shift, location_name: pointName } })}>{t('Исправить смену', 'Vardiyayı düzelt')}</Button>}
+                {canCorrect(shift) && <Button size="sm" disabled={correctionBlocked(shift)}
+                  onClick={() => {
+                    if (canCorrect(shift) && !correctionBlocked(shift)) setClosing({ shift: { ...shift, location_name: pointName } });
+                  }}>{t('Исправить смену', 'Vardiyayı düzelt')}</Button>}
                 {shift.earned_minor === null && shift.pay_policy && 'tiers' in shift.pay_policy && shift.pay_policy.automatic
                   && <p className="faint">{t('Начисление появится после подтверждения общей кассы и состава.', 'Kazanç toplam ciro ve çalışanlar onaylandıktan sonra görünür.')}</p>}
               </ShiftReceipt>
@@ -404,7 +454,9 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                   </section>
                 ) : d.locations.length ? (
                   <section className="stack" aria-label={t('Смены сегодня', 'Bugünkü vardiyalar')}>
-                    {available.length > 0 && <Button disabled={!pending.isSuccess} variant="primary" block className="btn-lg" data-tour-target="shift-close" onClick={() => setClosing({})}>{t('Закрыть смену', 'Vardiyayı kapat')}</Button>}
+                    {available.length > 0 && <Button disabled={!pending.isSuccess} variant="primary" block className="btn-lg" data-tour-target="shift-close" onClick={() => setClosing({})}>
+                      {canSubmitAnotherToday ? t('Закрыть смену на другой точке', 'Başka mağazada vardiyayı kapat') : t('Закрыть смену', 'Vardiyayı kapat')}
+                    </Button>}
                     {d.locations.map(point => {
                       if (available.some(item => item.location_id === point.location_id)) return null;
                       const restriction = shiftDateRestriction(point, point.today, language) ?? shiftDateRestriction(point, addDays(point.today, -1), language);
@@ -453,10 +505,12 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
         <p>{t('Можно отменить пустую открытую смену. Учтённая выручка сохранится.', 'Yalnızca boş ve açık bir vardiya iptal edilebilir. Kayıtlı ciro korunur.')}</p>
       </ConfirmDialog>}
       {closing && q.data && (
-        <CloseDialog userId={userId} shift={closing.shift} initialPoint={closing.locationId} initialDay={closing.day} home={q.data} readOnly={readOnly} points={closing.shift ? [] : available} blocked={dateBlocked}
+        <CloseDialog key={closing.shift?.id ?? 'new'} userId={userId} shift={closing.shift} initialPoint={closing.locationId} initialDay={closing.day}
+          home={q.data} lastSaved={saved?.shift} readOnly={readOnly} points={closing.shift ? [] : available} blocked={dateBlocked} correctionBlocked={correctionBlocked}
           currency={q.data.locations.find(point => point.location_id === closing.shift?.location_id)?.currency ?? q.data.currency}
           policy={q.data.pay_policy} rate={closing.shift?.rate_bp ?? q.data.rate_bp} fee={closing.shift?.shift_fee_minor ?? q.data.shift_fee_minor}
           onClose={() => setClosing(null)}
+          onCorrect={shift => setClosing({ shift })}
           onDone={({ response, ...submitted }) => {
             setClosing(null);
             setResult('queued' in response

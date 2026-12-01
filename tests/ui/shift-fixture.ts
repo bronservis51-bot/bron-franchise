@@ -1,7 +1,87 @@
 // UI fixture: fictional shifts only. Every RPC stays inside the fixture.
 const day='2026-11-09';
 const shiftId='00000000-0000-4000-8000-000000000045';
+
+type FixturePoint = { id: string; name: string; currency: string };
+
+function multiPointFixture(params: URLSearchParams, location: FixturePoint, partner: { id: string; name: string }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+  const points = [
+    { ...location, name: 'Вымышленная точка А' },
+    { ...location, id: 'qa-location-b', name: 'Вымышленная точка Б' },
+  ];
+  const pay = { mode: 'legacy', fee_minor: 50000, rate_bp: 1000 };
+  const key = (point: string, date: string) => `${point}:${date}`;
+
+  function makeShift(point: FixturePoint, date: string, cash: number, card: number, firstExit: boolean, closedAt: string) {
+    return {
+      id: crypto.randomUUID(), revision: 1, employee_id: 'qa-worker', partner_id: partner.id,
+      location_id: point.id, location_name: point.name, day: date, currency: point.currency,
+      status: 'closed', opened_at: closedAt, closed_at: closedAt, comment: null as string | null,
+      cash_minor: cash, card_minor: card, total_minor: cash + card,
+      counts_as_exit: firstExit, rate_bp: pay.rate_bp, shift_fee_minor: firstExit ? pay.fee_minor : 0,
+      pay_policy: { ...pay, fee_minor: firstExit ? pay.fee_minor : 0 },
+      earned_minor: (firstExit ? pay.fee_minor : 0) + Math.round((cash + card) / 10),
+    };
+  }
+
+  const shifts = new Map<string, ReturnType<typeof makeShift>>();
+  if (params.get('multi-point') === 'expired') {
+    const closedAt = new Date(Date.now() - 6 * 60_000).toISOString();
+    shifts.set(key(points[0].id, today), makeShift(points[0], today, 12500, 7500, true, closedAt));
+  }
+
+  function totals() {
+    const all = [...shifts.values()];
+    return {
+      month_earned_minor: all.reduce((sum, shift) => sum + shift.earned_minor, 0),
+      month_revenue_minor: all.reduce((sum, shift) => sum + shift.total_minor, 0),
+      month_shifts: all.filter(shift => shift.counts_as_exit).length,
+    };
+  }
+
+  return (name: string | undefined, args: Record<string, unknown>): Response | null => {
+    if (name === 'staff_home') return Response.json({
+      month: `${today.slice(0, 7)}-01`, today, currency: location.currency, partner_name: partner.name,
+      rate_bp: pay.rate_bp, shift_fee_minor: pay.fee_minor, pay_policy: pay, use_partner_motivation: false,
+      open_shift: null, employee_kind: 'employee', ...totals(), shifts: [...shifts.values()],
+      locations: points.map(point => ({
+        location_id: point.id, location_name: point.name, currency: point.currency, today,
+        my_today: shifts.get(key(point.id, today)) ?? null, my_yesterday: shifts.get(key(point.id, yesterday)) ?? null,
+        pay_today: { ...pay, fee_minor: shifts.size ? 0 : pay.fee_minor, additional_point: shifts.size > 0 },
+      })),
+    });
+    const conflict = (details: string) => Response.json({ message: 'version-conflict', details }, { status: 409 });
+    if (name === 'shift_submit') {
+      const point = points.find(item => item.id === args.p_location);
+      const date = String(args.p_day);
+      if (!point || (date !== today && date !== yesterday)) return conflict('Недоступная точка или дата.');
+      const shiftKey = key(point.id, date);
+      if (shifts.has(shiftKey)) return conflict('Ваша смена за эту дату уже сдана.');
+      const firstExit = ![...shifts.values()].some(shift => shift.day === date);
+      const shift = makeShift(point, date, Number(args.p_cash), Number(args.p_card), firstExit, new Date().toISOString());
+      shifts.set(shiftKey, shift);
+      return Response.json({ shift, currency: location.currency, ...totals() });
+    }
+    if (name === 'shift_close_versioned') {
+      const shift = [...shifts.values()].find(item => item.id === args.p_shift);
+      if (!shift || shift.revision !== args.p_expected_revision) return conflict('Смена уже изменена. Обновите данные.');
+      if (Date.now() >= Date.parse(shift.closed_at) + 5 * 60_000) return conflict('Срок исправления истёк.');
+      const cash = Number(args.p_cash);
+      const card = Number(args.p_card);
+      Object.assign(shift, {
+        revision: shift.revision + 1, cash_minor: cash, card_minor: card, total_minor: cash + card,
+        comment: args.p_comment ?? null, earned_minor: shift.shift_fee_minor + Math.round((cash + card) / 10),
+      });
+      return Response.json({ shift, currency: location.currency, ...totals() });
+    }
+    return null;
+  };
+}
+
 export function createShiftFixture(params:URLSearchParams,location:{id:string;name:string;currency:string},partner:{id:string;name:string},policy:unknown){
+ if (params.has('multi-point')) return multiPointFixture(params, location, partner);
  let shift:any=params.get('shift')==='open'||params.get('shift')==='stale'?{id:shiftId,revision:0,employee_id:'qa-worker',location_id:location.id,partner_id:partner.id,location_name:location.name,currency:'RUB',day:params.get('shift')==='stale'?'2026-10-21':day,status:'open',opened_at:'2026-11-09T07:00:00Z',closed_at:null,cash_minor:0,card_minor:0,total_minor:0,pay_policy:policy,earned_minor:null,comment:null}:null;
  const closed=()=>shift?.status==='closed';
  const trainee=params.get('employee')==='trainee';

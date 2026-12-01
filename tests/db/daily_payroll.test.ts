@@ -86,7 +86,9 @@ it('missing report stays absent, explicit zero is recorded, and previous months 
  const historical=(await t.admin<{id:string}>(`insert into work_shift(partner_id,location_id,employee_id,day,status,closed_at,cash_minor,card_minor,pay_policy)
   values($1,$2,$3,$4,'closed',now()-interval '1 month',500000,0,'{"mode":"legacy","rate_bp":1000,"fee_minor":50000}') returning id`,[partner,location,user,previousMonth]))[0];
  const history=await result(STAFF,'select staff_home($1::date)',[previousMonth]);
- expect(history.month_shifts).toBe(1);expect(Number(history.month_earned_minor)).toBe(100000);
- expect(history.shifts.map((row:any)=>row.id)).toEqual([historical.id]);
+ const previousShiftIds = yesterday.startsWith(previousMonth.slice(0, 7)) ? [historical.id, zero.shift.id] : [historical.id];
+ expect(history.month_shifts).toBe(previousShiftIds.length);
+ expect(Number(history.month_earned_minor)).toBe(100000 * previousShiftIds.length);
+ expect(history.shifts.map((row:any)=>row.id).sort()).toEqual(previousShiftIds.sort());
  expect((await result(STAFF,'select staff_home(null)')).shifts.map((row:any)=>row.id)).not.toContain(historical.id);
 });
