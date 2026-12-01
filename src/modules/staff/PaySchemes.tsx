@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { command, toAppError } from '../../platform/backend';
 import { sameJson } from '../../platform/offline';
 import { formatMoneyShort } from '../../platform/money';
-import { useLocale } from '../../platform/locale';
-import { Button, Card, ConfirmDialog, DataState, Field, Input, MoneyInput, Select } from '../../ui';
-import { CustomPayFields, currencySymbol, customPayDraft, percentToBp, tierPolicy, validPolicyMoney } from './CustomPayFields';
+import { useLocale, type UiLocale } from '../../platform/locale';
+import { Button, Card, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
+import { CustomPayFields, FixedPayFields, customPayDraft, fixedPayDraft, fixedPayPolicy, tierPolicy } from './CustomPayFields';
 import { pctBp } from './api';
-import type { ShiftPolicy } from './Motivation';
+import { fixedPayHasPercent, type FixedPayPolicy, type ShiftPolicy } from './Motivation';
 
 export type NamedPay = ShiftPolicy & {name:string};
 export type PayScheme = { id:string; version:number; active:boolean; policy:NamedPay };
@@ -18,16 +18,11 @@ export function usePaySchemes(partner:string, enabled=true) {
 
 function usePayDraft(initial?:ShiftPolicy) {
   const fixed = initial && 'mode' in initial ? initial : null;
-  const [mode,setMode] = useState<'fixed-only'|'fixed'|'tiers'>(fixed ? fixed.rate_bp ? 'fixed' : 'fixed-only' : 'tiers');
+  const [mode,setMode] = useState<'fixed-only'|'fixed'|'tiers'>(fixed ? fixedPayHasPercent(fixed) ? 'fixed' : 'fixed-only' : 'tiers');
   const [tiers,setTiers] = useState(()=>customPayDraft(initial && 'tiers' in initial ? initial : undefined));
-  const [fee,setFee] = useState(fixed ? String(fixed.fee_minor) : '');
-  const [valid,setValid] = useState(true);
-  const [rate,setRate] = useState(String((fixed?.rate_bp ?? 0)/100));
-  const bp = mode === 'fixed-only' ? 0 : percentToBp(rate);
-  const validFee = validPolicyMoney({ minor: fee, valid }) && (mode !== 'fixed-only' || fee !== '');
-  const policy:ShiftPolicy|null = mode==='tiers' ? tierPolicy(tiers) :
-    validFee && bp!==null ? { mode:'legacy',rate_bp:bp,fee_minor:Number(fee) } : null;
-  return { mode,setMode,tiers,setTiers,fee,setFee,valid,validFee,setValid,rate,setRate,bp,policy };
+  const [fixedDraft,setFixedDraft] = useState(() => fixedPayDraft(fixed ?? undefined));
+  const policy = mode === 'tiers' ? tierPolicy(tiers) : fixedPayPolicy(fixedDraft, mode === 'fixed-only');
+  return { mode,setMode,tiers,setTiers,fixedDraft,setFixedDraft,policy };
 }
 
 function PayDraftFields({draft,currency}:{draft:ReturnType<typeof usePayDraft>;currency:string}) {
@@ -36,25 +31,22 @@ function PayDraftFields({draft,currency}:{draft:ReturnType<typeof usePayDraft>;c
     <Field label={t('Способ расчёта','Hesaplama yöntemi')}>{id=>
       <Select id={id} value={draft.mode} onChange={e => {
         draft.setMode(e.target.value as typeof draft.mode);
-        draft.setValid(true);
+        draft.setFixedDraft(current => ({ ...current, fee: { ...current.fee, valid: true } }));
       }}>
         <option value="tiers">{t('По ступеням выручки','Ciro kademelerine göre')}</option>
         <option value="fixed-only">{t('Фикс','Sabit ücret')}</option>
         <option value="fixed">{t('Фикс + процент','Sabit ücret + yüzde')}</option>
       </Select>}</Field>
     {draft.mode==='tiers' ? <CustomPayFields named={false} currency={currency} draft={draft.tiers} setDraft={draft.setTiers} />
-      : <div className="pay-field-grid">
-        <Field label={t('Ставка за выход','Vardiya ücreti')+', '+currencySymbol(currency)} required={draft.mode === 'fixed-only'}
-          help={t('Начисляется один раз за рабочий день сотрудника.','Çalışanın her iş günü için bir kez hesaplanır.')}
-          error={draft.validFee || (!draft.fee && draft.valid) ? undefined : t('Проверьте сумму','Tutarı kontrol edin')}>{(id,help)=>
-          <MoneyInput key={draft.mode} id={id} currency={currency} value={draft.fee} onChange={draft.setFee} onValidityChange={draft.setValid}
-            describedBy={help} placeholder="0" preserveBlank />}</Field>
-        {draft.mode === 'fixed' && <Field label={t('Доля выручки, %','Ciro payı, %')}
-          help={t('Процент от выручки этой смены прибавляется к ставке.','Bu vardiyanın ciro yüzdesi sabit ücrete eklenir.')}
-          error={draft.bp===null ? t('Введите процент от 0 до 100','0 ile 100 arasında bir yüzde girin') : undefined}>{(id,help)=>
-          <Input id={id} inputMode="decimal" aria-describedby={help} value={draft.rate} onChange={e=>draft.setRate(e.target.value)} />}</Field>}
-      </div>}
+      : <FixedPayFields currency={currency} draft={draft.fixedDraft} setDraft={draft.setFixedDraft} fixedOnly={draft.mode === 'fixed-only'} />}
   </>;
+}
+
+export function fixedSchemeTerms(policy: FixedPayPolicy, currency: string, locale: UiLocale) {
+  const fee = formatMoneyShort(policy.fee_minor, currency, locale);
+  if (policy.rate_tiers?.length) return locale === 'tr-TR'
+    ? `${fee} + ciro kademelerine göre yüzde` : `${fee} + процент по ступеням выручки`;
+  return fee + (policy.rate_bp ? ' + ' + pctBp(policy.rate_bp) : '');
 }
 
 export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:string;scheme?:PayScheme;currency:string;initial?:ShiftPolicy;onClose:()=>void}) {
@@ -100,7 +92,7 @@ export function PayCatalogue({partner,currency}:{partner:string;currency:string}
         {list.map(s=><li key={s.id} className="pay-scheme-item">
           <div><strong>{s.policy.name}</strong>{!s.active && <span className="faint"> · {t('В архиве','Arşivde')}</span>}
             <div className="faint">{'mode' in s.policy
-              ? formatMoneyShort(s.policy.fee_minor,currency,locale) + (s.policy.rate_bp ? ' + ' + pctBp(s.policy.rate_bp) : '')
+              ? fixedSchemeTerms(s.policy,currency,locale)
               : t('Гарантия','Garanti')+' '+formatMoneyShort(s.policy.floor_minor,currency,locale)+' · '+t('ступеней','kademe')+' '+s.policy.tiers.length}</div></div>
           <Button size="sm" onClick={()=>setEditing(s)}>{t('Изменить схему','Planı düzenle')}</Button>
         </li>)}</ul> : <p className="pay-help">{t('Сохранённых схем пока нет.','Henüz kayıtlı plan yok.')}</p>}</DataState>

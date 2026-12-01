@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown } from 'lucide-react';
-import { calculatePay, type ShiftPolicy } from './Motivation';
+import { calculatePay, type FixedPayPolicy, type ShiftPolicy } from './Motivation';
 import { addDays, dayLabel, formatDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
 import { localized, useLocale, type Language, type UiLocale } from '../../platform/locale';
 import { formatMoneyShort, sumMinor, type MinorInput } from '../../platform/money';
@@ -37,12 +37,14 @@ type ShiftSubmission = {
 const maxShiftTotal = 100_000_000_000n;
 const targetKey = (location: string, day: string) => `${location}:${day}`;
 
-function fixedTerms(terms: { fee_minor: number; rate_bp: number }, currency: string, locale: UiLocale) {
+function fixedTerms(terms: Omit<FixedPayPolicy, 'mode'>, currency: string, locale: UiLocale) {
   const fee = formatMoneyShort(terms.fee_minor, currency, locale);
   const pct = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(terms.rate_bp / 10_000);
   const tr = locale === 'tr-TR';
+  const share = terms.rate_tiers?.length ? (tr ? 'ciro kademelerine göre yüzde' : 'процент по ступеням выручки')
+    : terms.rate_bp ? (tr ? `ciro payı ${pct}` : `${pct} от выручки`) : '';
   return [terms.fee_minor ? (tr ? `Vardiya başına ${fee}` : `${fee} за выход`) : '',
-    terms.rate_bp ? (tr ? `ciro payı ${pct}` : `${pct} от выручки`) : ''].filter(Boolean).join(' + ');
+    share].filter(Boolean).join(' + ');
 }
 
 function shiftDateRestriction(point: ShiftPoint, day: string, language: Language = 'ru') {

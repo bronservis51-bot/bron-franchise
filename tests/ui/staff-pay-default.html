@@ -4,7 +4,8 @@
 const frame = document.querySelector('#app');
 const result = document.querySelector('#result');
 const params = new URLSearchParams(location.search);
-const fixed = params.has('fixed');
+const tiered = params.has('tiered');
+const fixed = params.has('fixed') || tiered;
 const starter = params.has('starter');
 const multiplePoints = params.has('multiple-points');
 const foreignCurrency = params.has('foreign-currency');
@@ -114,15 +115,25 @@ try {
       else {
         check(mode.options[1].textContent === 'Фикс', 'Чистый фикс отсутствует');
         fill(mode, 'fixed');
-        fill(field('Доля выручки', dialog), '12,5');
-        fill(mode, mode.options[1].value);
+        fill(field('Доля выручки', dialog), tiered ? '0' : '12,5');
+        if (tiered) {
+          button('Добавить ступень', dialog).click();
+          const threshold = await until(() => field('Ступень 2. Выручка от', dialog), 'Нет поля порога');
+          fill(threshold, '10000');
+          fill(field('Ступень 2. Доля выручки', dialog), '7,25');
+        } else fill(mode, mode.options[1].value);
       }
-      check(!field('Доля выручки', dialog), 'В чистом фиксе показан процент');
-      check(submit.disabled, 'Пустую ставку можно сохранить');
+      if (!tiered) {
+        check(!field('Доля выручки', dialog), 'В чистом фиксе показан процент');
+        check(submit.disabled, 'Пустую ставку можно сохранить');
+      }
       fill(field('Ставка за выход', dialog), '2345,67');
       dialog.querySelector('.pay-explanation summary').click();
       const amount = await until(() => dialog.querySelector('.pay-result strong'), 'Не показан фикс в примере');
-      check(amount.textContent.replace(/\s/g, '').startsWith('2345,67') && !field('Выручка за смену', dialog), 'Фикс в примере зависит от выручки');
+      check(tiered
+        ? amount.textContent.replace(/\s/g, '').startsWith('3070,67') && field('Выручка за смену', dialog)
+        : amount.textContent.replace(/\s/g, '').startsWith('2345,67') && !field('Выручка за смену', dialog),
+        'В примере неверно применены фиксированная ставка или процент');
     } else if (starter) {
       const confirm = await until(() => field('Применить стартовые ступени', dialog), 'Нет подтверждения стартовых ступеней');
       check(submit.disabled, 'Стартовые ступени применяются без подтверждения');
@@ -135,7 +146,11 @@ try {
     const sent = writes[0];
     check(writes.length === 1 && sent.p_phone === '79001234567' && sent.p_use_partner === false, 'Неверно переданы телефон или режим оплаты');
     if (multiplePoints) check(sent.p_locations.join(',') === 'qa-location,qa-location-rotation', 'После настройки оплаты изменился выбор точек');
-    if (fixed || delegate || needsManualPay) {
+    if (tiered) {
+      check(sent.p_rate_bp === 0 && String(sent.p_shift_fee) === '234567' &&
+        JSON.stringify(sent.p_settings.custom_pay?.rate_tiers) === JSON.stringify([{ from_minor: 0, rate_bp: 0 }, { from_minor: 1000000, rate_bp: 725 }]),
+        'Личные ступени не переданы при создании сотрудника');
+    } else if (fixed || delegate || needsManualPay) {
       check(sent.p_rate_bp === 0 && String(sent.p_shift_fee) === '234567' && !sent.p_settings.custom_pay, 'Фикс отправлен с процентом или неверной суммой');
     } else {
       check(sent.p_settings.custom_pay?.automatic.location_id === sent.p_locations[0], 'Не сохранена автоматическая схема точки');
