@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Download, Plus } from 'lucide-react';
 import { command, from, rows, toAppError } from '../../platform/backend';
@@ -103,6 +103,15 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const qc = useQueryClient();
   const toast = useToast();
   const [section, setSection] = useState(initialSection);
+  const paySchemeField = useRef<HTMLSelectElement>(null);
+  const focusPayScheme = useRef(false);
+  useLayoutEffect(() => {
+    const field = paySchemeField.current;
+    if (section !== 'pay' || !focusPayScheme.current || !field) return;
+    focusPayScheme.current = false;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'nearest' });
+  }, [section]);
   const { t, locale, language } = useLocale();
   const payOnly = Boolean(staff && initialSection === 'pay');
   const [loginAction, setLoginAction] = useState<'phone' | 'password' | null>(null);
@@ -272,11 +281,31 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   if (created) return <NewAccountCredentials title={t('Сотрудник добавлен', 'Çalışan eklendi')} {...created} onClose={onClose} />;
   const editable = !staff || staff.active;
   const showSave = editable && (section !== 'login' || (canSetAccess && (!staff || dirty)));
+  const loadingAutomaticPay = payMode === 'automatic' && automaticPoint?.id === previewPoint?.id && automaticQuote.isLoading;
+  const continueToPay = !staff && section !== 'pay' && validProfile && !validPay && !loadingAutomaticPay;
+  const saveLabel = staff ? t('Сохранить', 'Kaydet') : t('Добавить сотрудника', 'Çalışan ekle');
+  const confirmLabel = continueToPay ? t('Перейти к оплате', 'Ücret ayarlarına geç') : showSave ? saveLabel : undefined;
+  const openPaySetup = () => {
+    focusPayScheme.current = true;
+    setSection('pay');
+  };
+  const saveDisabled = !editable || (payOnly ? !dirty || payRevision === undefined || !currencyReady : !validProfile) || !validPay;
+  const paySetupHint = payMode !== 'automatic' || picked || (kind === 'trainee' && !validTraineeFee)
+    ? t('Укажите условия оплаты сотрудника.', 'Çalışanın ücret koşullarını girin.')
+    : automaticPoint?.currency !== 'RUB'
+    ? t('Для автоматического расчёта нужна одна точка с выручкой в рублях. Для выбранных точек укажите другую схему оплаты.',
+      'Otomatik hesaplama için cirosu ruble olan tek bir mağaza gerekir. Seçilen mağazalar için başka bir ücret planı belirleyin.')
+    : automaticNeedsConsent
+    ? t('Для этой точки нужно подтвердить стартовые ступени на вкладке «Оплата».',
+      'Bu mağazanın başlangıç kademelerini «Ücret» sekmesinde onaylayın.')
+    : t('Условия автоматического расчёта не загрузились. Проверьте раздел «Оплата».',
+      'Otomatik hesaplama koşulları yüklenmedi. «Ücret» sekmesini kontrol edin.');
   return (
     <>
       <ConfirmDialog open title={payOnly ? t('Условия оплаты', 'Ücret koşulları') : staff ? t('Карточка', 'Çalışan kartı') : t('Новый сотрудник', 'Yeni çalışan')} cancelLabel={staff ? t('Закрыть', 'Kapat') : undefined}
-        confirmLabel={showSave ? (staff ? t('Сохранить', 'Kaydet') : t('Добавить сотрудника', 'Çalışan ekle')) : undefined} busy={m.isPending} error={m.error}
-        disabled={!editable || (payOnly ? !dirty || payRevision === undefined || !currencyReady : !validProfile) || !validPay} dirty={editable && dirty} onClose={onClose} onConfirm={() => m.mutate()}>
+        confirmLabel={confirmLabel} busy={m.isPending} error={m.error}
+        disabled={!continueToPay && saveDisabled} dirty={editable && dirty} onClose={onClose}
+        onConfirm={continueToPay ? openPaySetup : () => m.mutate()}>
         {staff && <p style={{ marginBottom: 'var(--space-3)', overflowWrap: 'anywhere' }}><strong>{staff.full_name}</strong></p>}
         {!payOnly && <Chips options={cardSections.filter(item => item.id !== 'login' || staff || canSetAccess).map(item => ({ id: item.id, label: t(item.label, item.tr) }))} value={section} onChange={setSection} label={t('Настройки сотрудника', 'Çalışan ayarları')} />}
         {!payOnly && <div hidden={!editable || section !== 'profile'}>
@@ -310,9 +339,11 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
               <Input id={id} aria-describedby={describedBy} type="date" min={start || undefined} value={until} onChange={e => setUntil(e.target.value)} />}</Field>
           </div>}
           <Checkbox label={t('Обучение включено', 'Eğitim açık')} checked={learningEnabled} onChange={setLearningEnabled} />
-          {validProfile && !validPay && (payMode === 'automatic' && automaticPoint?.id === previewPoint?.id && automaticQuote.isLoading
+          {validProfile && !validPay && (loadingAutomaticPay
             ? <p className="hint" role="status">{t('Загружаем условия оплаты…', 'Ücret koşulları yükleniyor…')}</p>
-            : <Button size="sm" onClick={() => setSection('pay')}>{t('Настроить оплату', 'Ücreti ayarla')}</Button>)}
+            : staff
+            ? <Button size="sm" onClick={() => setSection('pay')}>{t('Настроить оплату', 'Ücreti ayarla')}</Button>
+            : <p className="hint" role="status">{paySetupHint}</p>)}
         </div>}
         <div hidden={!editable || section !== 'pay'} className="pay-settings">
           {!payOnly && !locations.isSuccess ? <DataState query={locations} skeleton={2}>{() => null}</DataState>
@@ -320,7 +351,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
             <div className="pay-layout">
             <div className="pay-field-grid">
               <Field label={kind==='trainee'?t('Схема после стажировки','Staj sonrası plan'):t('Схема оплаты','Ücret planı')}>{id =>
-                <Select id={id} value={picked?.id ?? payMode} onChange={e=>{
+                <Select ref={paySchemeField} id={id} value={picked?.id ?? payMode} onChange={e=>{
                   const selected=catalogue.data?.find(s=>s.active && s.id===e.target.value);
                   setChosen(selected ?? null);
                   if (!selected) {

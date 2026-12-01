@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Сдача смен в двух точках за день</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет с вымышленными сменами" height="900"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+frame.width = String(Number(params.get('width')) || 390);
+
+const firstPoint = 'qa-location';
+const secondPoint = 'qa-location-b';
+const pointA = 'Вымышленная точка А';
+const pointB = 'Вымышленная точка Б';
+const originalActionLabels = ['Закрыть смену', 'Закрыть смену на другой точке'];
+const read = selector => frame.contentDocument.querySelector(selector);
+const button = (root, label) => [...root.querySelectorAll('button')].find(item => item.textContent.trim() === label);
+const form = () => read('dialog[open]');
+const dateField = () => form()?.querySelector('input[type="date"]');
+const receipts = () => [...frame.contentDocument.querySelectorAll('.shift-receipt[data-state="closed"]')];
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(readState, failure, timeout = 10000) {
+  const deadline = performance.now() + timeout;
+  while (performance.now() < deadline) {
+    const state = readState();
+    if (state) return state;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  throw new Error(failure);
+}
+
+async function load(scenario) {
+  const previous = frame.contentDocument;
+  const query = new URLSearchParams({ role: 'staff', 'multi-point': scenario, text: params.get('text') === '200' ? '200' : '100' });
+  frame.src = `/tests/ui/responsive-app.html?${query}#/`;
+  await until(() => frame.contentDocument !== previous && read('.staff-home'), 'Кабинет не открылся', 20000);
+}
+
+async function openForm() {
+  const open = await until(() => {
+    const action = read('button[data-tour-target="shift-close"]');
+    return action && !action.disabled && originalActionLabels.includes(action.textContent.trim()) && action;
+  }, 'Форма сдачи смены стала недоступна');
+  open.click();
+  return until(form, 'Форма сдачи смены не открылась');
+}
+
+function fill(input, value) {
+  const app = frame.contentWindow;
+  Object.getOwnPropertyDescriptor(app.HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new app.Event('input', { bubbles: true }));
+}
+
+async function choosePoint(point) {
+  const app = frame.contentWindow;
+  const select = form()?.querySelector('select');
+  assert(select && [...select.options].some(option => option.value === point), 'Нужная точка отсутствует в списке');
+  select.value = point;
+  select.dispatchEvent(new app.Event('change', { bubbles: true }));
+  await new Promise(resolve => app.requestAnimationFrame(resolve));
+  return until(dateField, 'После выбора точки исчезла дата смены');
+}
+
+async function submit(label, cash, card) {
+  const [cashField, cardField] = form().querySelectorAll('.staff-payments input');
+  fill(cashField, cash);
+  fill(cardField, card);
+  const save = await until(() => {
+    const action = button(form(), label);
+    return action && !action.disabled && action;
+  }, 'Сохранение смены недоступно');
+  save.click();
+  await until(() => !form(), 'Форма не закрылась после сохранения смены');
+}
+
+function traceWrites() {
+  const app = frame.contentWindow;
+  const original = app.fetch;
+  const calls = [];
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    const response = await original(request, init);
+    if (name === 'shift_submit' || name === 'shift_close_versioned') {
+      calls.push({ name, args: JSON.parse(init.body), response: await response.clone().json() });
+    }
+    return response;
+  };
+  return calls;
+}
+
+try {
+  await load('fresh');
+  const calls = traceWrites();
+  await openForm();
+  const sameDay = (await choosePoint(firstPoint)).value;
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(sameDay), 'Для новой смены не выбрана дата');
+  await submit('Закрыть смену', '125', '75');
+  await until(() => receipts().some(receipt => receipt.textContent.includes(pointA)), 'Нет подтверждения по первой точке');
+  const first = calls[0];
+  assert(first?.name === 'shift_submit' && first.args.p_location === firstPoint && first.args.p_day === sameDay,
+    'Первая смена отправлена за другую точку или дату');
+
+  await openForm();
+  const duplicateDate = await choosePoint(firstPoint);
+  if (duplicateDate.value !== sameDay) fill(duplicateDate, sameDay);
+  const edit = await until(() => button(form(), 'Исправить смену'), 'Для уже сданной смены нет действия «Исправить смену»', 2000);
+  assert(!edit.disabled && calls.length === 1, 'Предлагается новая запись вместо исправления первой');
+  fill(form().querySelector('.staff-payments input'), '500');
+  edit.click();
+  const discard = await until(() => [...frame.contentDocument.querySelectorAll('dialog[open]')]
+    .find(dialog => dialog.querySelector('h2')?.textContent === 'Перейти к исправлению?'), 'Черновик исчез без подтверждения', 2000);
+  button(discard, 'Вернуться').click();
+  await until(() => !discard.isConnected, 'Отмена перехода не закрыла подтверждение');
+  assert(form().querySelector('.staff-payments input').value === '500', 'После отмены перехода потерян черновик');
+  edit.click();
+  const discardAgain = await until(() => [...frame.contentDocument.querySelectorAll('dialog[open]')]
+    .find(dialog => dialog.querySelector('h2')?.textContent === 'Перейти к исправлению?'), 'Не предложен повторный переход');
+  button(discardAgain, 'Перейти к исправлению').click();
+  const correction = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
+    'Исправление не открыло форму сданной смены');
+  const [cashBefore, cardBefore] = correction.querySelectorAll('.staff-payments input');
+  assert(cashBefore.value === '125' && cardBefore.value === '75', 'В исправление не подставились суммы первой смены');
+  await submit('Сохранить', '150', '75');
+  const corrected = calls[1];
+  assert(corrected?.name === 'shift_close_versioned' && corrected.args.p_shift === first.response.shift.id &&
+    corrected.args.p_expected_revision === 1 && corrected.args.p_cash === '15000' && corrected.args.p_card === '7500',
+    'Исправление не обновило исходную запись с её версией и суммами');
+  assert(corrected.response.shift.revision === 2 && corrected.response.shift.closed_at === first.response.shift.closed_at,
+    'После исправления изменилась дата сдачи или не обновилась версия');
+
+  assert(read('button[data-tour-target="shift-close"]')?.textContent.trim() === 'Закрыть смену на другой точке',
+    'После сдачи не предложено закрыть смену на другой точке');
+  await openForm();
+  assert((await choosePoint(firstPoint)).value === sameDay, 'Сданная дата подменяется при выборе первой точки');
+  assert((await choosePoint(secondPoint)).value === sameDay, 'Дата сбрасывается при переходе на вторую точку');
+  await submit('Закрыть смену', '250', '60');
+  await until(() => receipts().length === 2 && receipts().some(receipt => receipt.textContent.includes(pointB)),
+    'Вторая точка не получила отдельное подтверждение');
+  const second = calls[2];
+  assert(calls.length === 3 && second.name === 'shift_submit' && second.args.p_location === secondPoint && second.args.p_day === sameDay &&
+    second.response.shift.id !== first.response.shift.id && second.response.month_shifts === 1,
+    'Вторая запись задублировала первую либо добавила второй оплачиваемый выход');
+  assert(receipts().every(receipt => receipt.querySelector('time')?.dateTime === sameDay), 'Подтверждения получены за разные даты');
+
+  await load('expired');
+  await openForm();
+  const expiredDate = await choosePoint(firstPoint);
+  assert(expiredDate.value === sameDay, 'Старая сдача подменила выбранную дату');
+  await until(() => /руководител|франчайзи/i.test(form()?.textContent ?? ''), 'Не объяснено, к кому обратиться после истечения срока');
+  assert(!button(form(), 'Исправить смену') && button(form(), 'Закрыть смену')?.disabled, 'Просроченная смена доступна для редактирования или повторной сдачи');
+  const root = frame.contentDocument.documentElement;
+  assert(root.scrollWidth <= root.clientWidth + 1 && form().scrollWidth <= form().clientWidth + 1,
+    'Диалог или страница выходят за ширину экрана');
+  result.textContent = 'PASS. Две точки за одну дату, версия исправления и истечение срока.';
+} catch (error) {
+  result.textContent = `FAIL. ${error.message}`;
+}
+</script>
+</html>

@@ -6,11 +6,17 @@ const result = document.querySelector('#result');
 const params = new URLSearchParams(location.search);
 const fixed = params.has('fixed');
 const starter = params.has('starter');
+const multiplePoints = params.has('multiple-points');
+const foreignCurrency = params.has('foreign-currency');
+const unavailableQuote = params.has('unavailable-quote');
+const needsManualPay = multiplePoints || foreignCurrency || unavailableQuote;
 const delegate = params.has('delegate') || params.has('legacy-manager');
 const existing = params.has('existing');
 frame.width = String(Number(params.get('width')) || 390);
+frame.height = String(Number(params.get('height')) || 950);
 const role = params.has('legacy-manager') ? 'team' : delegate ? 'team&staff-create=allow' : 'franchisee';
 frame.src = '/tests/ui/responsive-app.html?role=' + role
+  + (multiplePoints ? '&access=filled' : '')
   + '&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
 
 async function until(read, message) {
@@ -38,6 +44,7 @@ try {
   app.fetch = async (request, init) => {
     const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
     if (url.pathname.endsWith('/rpc/automatic_pay_preview')) {
+      if (unavailableQuote) return app.Response.json({ sample_days: 0, policy: null });
       const location = JSON.parse(init.body).p_location;
       return app.Response.json({ sample_days: starter ? 20 : 75, policy: {
         name: 'Автоматический расчёт', floor_minor: 100000, tiers: [{ from_minor: 0, rate_bp: 1400, bonus_minor: 0 }],
@@ -46,6 +53,9 @@ try {
     }
     if (url.pathname.endsWith('/rpc/staff_profile_save_phone')) writes.push(JSON.parse(init.body));
     const response = await original(request, init);
+    if (foreignCurrency && url.pathname.endsWith('/rest/v1/location')) {
+      return app.Response.json((await response.json()).map(point => ({ ...point, currency: 'TRY' })));
+    }
     if (existing && url.pathname.endsWith('/rpc/staff_list')) {
       return app.Response.json((await response.json()).map(staff => ({ ...staff, can_manage: true, pay_revision: 7 })));
     }
@@ -69,20 +79,37 @@ try {
       'Правка профиля поменяла ранее назначенную схему');
     result.textContent = 'PASS';
   } else {
-    const point = dialog.querySelector('[role="group"] input[type="checkbox"]');
-    if (!point.checked) point.click();
+    const points = [...dialog.querySelectorAll('[role="group"] input[type="checkbox"]')];
+    check(points.length === (multiplePoints ? 2 : 1), 'Неверное число точек в карточке');
+    for (const point of points) if (!point.checked) point.click();
     fill(field('Телефон для входа', dialog), '+7 (900) 123-45-67');
 
-    if (!fixed && !starter && !delegate) {
+    if (!fixed && !starter && !delegate && !needsManualPay) {
       await until(() => !submit.disabled, 'Схема по умолчанию не загрузилась на вкладке «Основное»');
     }
-    button('Оплата', dialog).click();
+    if (starter || needsManualPay) {
+      const next = await until(() => {
+        const action = button('Перейти к оплате', dialog.querySelector('.dialog-foot'));
+        return action && !action.disabled && action;
+      }, 'Внизу карточки нет доступного перехода к настройке оплаты');
+      check(writes.length === 0, 'Профиль сохранён до настройки оплаты');
+      const body = dialog.querySelector('.dialog-body');
+      body.scrollTop = body.scrollHeight;
+      next.focus({ preventScroll: true });
+      next.click();
+    } else button('Оплата', dialog).click();
     const mode = await until(() => field('Схема оплаты', dialog), 'Нет выбора схемы оплаты');
+    if (starter || needsManualPay) {
+      const bodyBounds = dialog.querySelector('.dialog-body').getBoundingClientRect();
+      const modeBounds = mode.getBoundingClientRect();
+      check(doc.activeElement === mode && modeBounds.top >= Math.max(bodyBounds.top, 0)
+        && modeBounds.bottom <= Math.min(bodyBounds.bottom, app.innerHeight), 'После перехода схема оплаты вне видимой области или без фокуса');
+    }
     if (!delegate) {
       check(mode.value === 'automatic' && mode.options[0].value === 'automatic', 'Автоматический расчёт не выбран первым по умолчанию');
       check(!mode.querySelector('option[value="partner"]'), 'Общая схема доступна новому сотруднику');
     }
-    if (fixed || delegate) {
+    if (fixed || delegate || needsManualPay) {
       if (delegate) check(mode.selectedOptions[0].textContent === 'Фикс', 'У делегата нет доступной схемы по умолчанию');
       else {
         check(mode.options[1].textContent === 'Фикс', 'Чистый фикс отсутствует');
@@ -107,7 +134,8 @@ try {
     await until(() => doc.querySelector('dialog[open]')?.textContent.includes('Сотрудник добавлен'), 'Сотрудник не добавлен');
     const sent = writes[0];
     check(writes.length === 1 && sent.p_phone === '79001234567' && sent.p_use_partner === false, 'Неверно переданы телефон или режим оплаты');
-    if (fixed || delegate) {
+    if (multiplePoints) check(sent.p_locations.join(',') === 'qa-location,qa-location-rotation', 'После настройки оплаты изменился выбор точек');
+    if (fixed || delegate || needsManualPay) {
       check(sent.p_rate_bp === 0 && String(sent.p_shift_fee) === '234567' && !sent.p_settings.custom_pay, 'Фикс отправлен с процентом или неверной суммой');
     } else {
       check(sent.p_settings.custom_pay?.automatic.location_id === sent.p_locations[0], 'Не сохранена автоматическая схема точки');
