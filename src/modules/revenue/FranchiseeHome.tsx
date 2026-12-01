@@ -214,11 +214,11 @@ export function FranchiseeHome() {
         )}
       </DataState>
       {enter && <RevenueDialog location={enter.point.location_id} locationName={enter.point.location_name} currency={enter.point.currency}
-        day={enter.day} existing={enter.row} dayOff={enter.detail.days_off?.includes(enter.day)}
+        day={enter.day} existing={enter.row} calendar={enter.detail} dayOff={enter.detail.days_off?.includes(enter.day)}
         readOnly={readOnly || !canEditRevenueDay(enter.detail, enter.day)}
         canMarkOff={enter.point.status === 'active' && (!enter.detail.opened_on || enter.day >= enter.detail.opened_on)} onClose={() => setEnter(null)} />}
       {edit && current && <RevenueDialog location={current.location_id} locationName={current.location_name} currency={current.currency}
-        day={edit.day} existing={edit.row} dayOff={edit.dayOff}
+        day={edit.day} existing={edit.row} calendar={m} dayOff={edit.dayOff}
         readOnly={readOnly || !m || !canEditRevenueDay(m, edit.day)}
         canMarkOff={current.status === 'active' && (!m?.opened_on || edit.day >= m.opened_on)} onClose={() => setEdit(null)} />}
     </div>
