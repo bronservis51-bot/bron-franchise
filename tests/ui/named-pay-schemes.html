@@ -58,7 +58,10 @@ try {
     const response=await original(request,init);
     if(rpc==='staff_list'){
       const [sample]=await response.json();
-      return app.Response.json([{...sample,can_manage:!manager,can_edit_pay:true,employee_kind:'employee',pay_revision:7,
+      // Exercise reopening before a slow refresh could otherwise replace the old card data.
+      if(tiered && personalPolicy && !customSaves.length) await new Promise(resolve=>setTimeout(resolve,400));
+      return app.Response.json([{...sample,can_manage:!manager,can_edit_pay:true,employee_kind:'employee',
+        pay_revision:7+assignments.length+customSaves.length,
         ...(personalPolicy?{custom_pay:personalPolicy,use_partner_motivation:false,
           rate_bp:personalPolicy.rate_bp,shift_fee_minor:personalPolicy.fee_minor}:{})}]);
     }
@@ -122,7 +125,7 @@ try {
     button('Сохранить',editor).click();
     await until(()=>!doc.querySelector('dialog[open]'),'Личные ступени не сохранились');
     const custom=customSaves.at(-1);
-    check(custom.p_rate_bp===0 && Number(custom.p_shift_fee)===12300 && custom.p_custom_pay.rate_tiers[1].rate_bp===1250,
+    check(custom.p_expected_pay_revision===8 && custom.p_rate_bp===0 && Number(custom.p_shift_fee)===12300 && custom.p_custom_pay.rate_tiers[1].rate_bp===1250,
       'Потеряна базовая ставка или новая ступень личной схемы');
   }
   check(doc.documentElement.scrollWidth<=doc.documentElement.clientWidth+2,'Страница шире экрана');
