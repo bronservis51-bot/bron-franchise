@@ -14,6 +14,7 @@ import { CustomPayFields, currencySymbol, customPayDraft, customPayPolicy, maxPo
 import { PayExample, payTiming, teamPolicyForDate, useMotivation, type PayPolicy, type ShiftPolicy } from './Motivation';
 import { localized, useLocale, type Language } from '../../platform/locale';
 import { PayCatalogue, SchemeEditor, usePaySchemes, type PayScheme } from './PaySchemes';
+import { LocationPayPanel, StaffLocationPayEditor, StaffLocationPaySummary } from './LocationPay';
 import { ShiftReview, useOpenShifts } from './ShiftReview';
 import { AutomaticPayReview } from './AutomaticPayReview';
 import { ClosedShiftCorrection, payrollShiftTime } from './ClosedShiftCorrection';
@@ -177,8 +178,9 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
       {location:previewPoint!.id}),
   });
   const automaticPreview = useExistingAutomatic ? initialAutomatic : automaticQuote.error ? null : automaticQuote.data?.policy ?? null;
-  const automaticPolicy = automaticPoint?.currency==='RUB'
-    ? automaticPreview : null;
+  const keepExistingAutomatic = Boolean(initialAutomatic && payMode === 'automatic' && !chosen
+    && !recalculateAutomatic && payStart === initialPayStart);
+  const automaticPolicy = keepExistingAutomatic ? initialAutomatic : automaticPoint?.currency === 'RUB' ? automaticPreview : null;
   const isStarterAutomatic = automaticPreview?.automatic?.source === 'starter';
   const customPolicy = payMode === 'automatic' ? automaticPolicy : payMode === 'custom' ? customPayPolicy(formula) : null;
   const commonTerms = canSetCustomPay && !common.error ? common.data : undefined;
@@ -206,7 +208,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
   const validProfile = Boolean(locations.data && !locations.error && name.trim() && selectedLocations.length && (staff || (digits && password.length >= 6))
     && (kind !== 'trainee' || validDates));
   const currencyReady = Boolean(common.data?.currency || locations.data?.[0]?.currency);
-  const automaticNeedsConsent = payMode === 'automatic' && isStarterAutomatic && !useExistingAutomatic
+  const automaticNeedsConsent = payMode === 'automatic' && isStarterAutomatic && !keepExistingAutomatic && !useExistingAutomatic
     && acceptedStarterPoint !== automaticPoint?.id;
   const validPay = (Boolean(picked) || ((!isFixed || (validFee && bp !== null))
     && (!usesPersonalPolicy || Boolean(customPolicy)) && !automaticNeedsConsent))
@@ -395,8 +397,8 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
             </div>}
             {showAutomaticPreview && <>
               <div><Badge tone="info">{t('Рекомендуется', 'Önerilen')}</Badge></div>
-              {automaticPoint?.currency !== 'RUB' && <p className="pay-help">{t('Чтобы сохранить автоматическую схему, назначьте сотруднику одну точку с выручкой в рублях.',
-                'Otomatik planı kaydetmek için çalışana cirosu ruble olan tek bir mağaza atayın.')}</p>}
+              {automaticPoint?.currency !== 'RUB' && <p className="pay-help">{t('Для новой автоматической схемы нужна одна точка с выручкой в рублях.',
+                'Yeni bir otomatik plan için cirosu ruble olan tek bir mağaza gerekir.')}</p>}
               {previewPoint && <>
                 {automaticPoint?.currency !== 'RUB' && <Field label={t('Точка для примера', 'Örnek hesaplama mağazası')}>{id =>
                   <Select id={id} value={previewPoint.id} onChange={event => setPreviewPointId(event.target.value)}>
@@ -418,7 +420,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
               {choice && <p className="pay-help">{t(choice.hint, choice.tr)}</p>}
               <PayExample currency={automaticPreview?.automatic?.currency ?? currency} policy={payPreview}
                 automaticMode loading={automaticQuote.isLoading} traineePolicy={traineePolicy} />
-              {automaticPolicy && automaticPoint && isStarterAutomatic && !useExistingAutomatic &&
+              {automaticPolicy && automaticPoint && isStarterAutomatic && !keepExistingAutomatic && !useExistingAutomatic &&
                 <Checkbox checked={acceptedStarterPoint === automaticPoint.id}
                   onChange={checked => setAcceptedStarterPoint(checked ? automaticPoint.id : null)}
                   label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')} />}
@@ -571,6 +573,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
     return monthStart(today.getDate() === 1 ? -1 : 0, today);
   });
   const [edit, setEdit] = useState<{ staff: StaffRow; section: CardSection } | 'new' | null>(null);
+  const [paySource, setPaySource] = useState<StaffRow | null>(null);
   const [access, setAccess] = useState<{ staff: StaffRow; dirty: boolean } | null>(null);
   const [correction, setCorrection] = useState<{ employee: string; shift: PayrollShift } | null>(null);
   const locs = useQuery({ queryKey: ['locations', partnerId], enabled: canManageEmployees || canCreateStaff || canSetEmployeePay, queryFn: () => locationsOf(partnerId) });
@@ -716,18 +719,25 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
           {visibleSection === 'pay' && canManageEmployees && canSetAccess && <DataState query={payInfo} skeleton={1}>
             {terms => <PayCatalogue partner={partnerId} currency={terms.currency} />}
           </DataState>}
+          {visibleSection === 'pay' && canSetAccess && <LocationPayPanel partner={partnerId} />}
           <DataState query={q}>{(list) => {
             const activeStaff = list.filter(staff => staff.active && (canManageEmployees || staff.can_edit_pay));
             return activeStaff.length ? <Card title={t('Условия сотрудников', 'Çalışanların ücret koşulları')}><ul className="list">
               {activeStaff.map((staff) => <li key={staff.user_id} className="row between access-row">
                 <div style={{ minWidth: 0 }}>
                   <strong>{staff.full_name}</strong>
-                  {payrollCurrency && <><div className="faint">{payTerms(staff, payrollCurrency, language)}</div><ScheduledPay staff={staff}/></>}
+                  {staff.location_pay && <StaffLocationPaySummary mode={staff.location_pay} />}
+                  {payrollCurrency && <><div className="faint">
+                    {staff.location_pay?.enabled && t('Личные условия · ', 'Kişisel koşullar · ')}
+                    {payTerms(staff, payrollCurrency, language)}</div><ScheduledPay staff={staff}/></>}
                   {payrollCurrency && staff.pay_current_trainee_floor != null && <div className="faint">
                     {t('Минимум за смену на стажировке', 'Stajyer vardiya garantisi')}: {formatMoneyShort(staff.pay_current_trainee_floor, currency, locale)}
                   </div>}
                 </div>
-                {(canManageStaff(staff) || staff.can_edit_pay) && <Button size="sm" onClick={() => setEdit({ staff, section: 'pay' })}>{t('Изменить', 'Düzenle')}</Button>}
+                <div className="row wrap">
+                  {(canManageStaff(staff) || staff.can_edit_pay) && <Button size="sm" onClick={() => setEdit({ staff, section: 'pay' })}>{t('Изменить', 'Düzenle')}</Button>}
+                  {staff.can_edit_pay && staff.location_pay && <Button size="sm" onClick={() => setPaySource(staff)}>{t('Источник оплаты', 'Ücret kaynağı')}</Button>}
+                </div>
               </li>)}
             </ul></Card> : <EmptyState title={canManageEmployees ? t('Нет сотрудников с открытым доступом', 'Erişimi açık çalışan yok') : t('Нет сотрудников для настройки оплаты', 'Ücreti düzenlenebilecek çalışan yok')} />;
           }}</DataState>
@@ -735,6 +745,8 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
       </div>}
       {correction && me && canManageEmployees && <ClosedShiftCorrection employee={correction.employee} shift={correction.shift}
         currency={currency} userId={me.user.id} onClose={() => setCorrection(null)} />}
+      {paySource?.location_pay && <StaffLocationPayEditor partner={partnerId} user={paySource.user_id} name={paySource.full_name}
+        mode={paySource.location_pay} onClose={() => setPaySource(null)} />}
       {edit && canOpenEdit && <StaffDialog key={selectedStaff?.user_id ?? 'new'} partnerId={partnerId} locations={locs} staff={selectedStaff}
         canSetAccess={canSetAccess} canSetCustomPay={canSetCustomPay} canSetAutomaticPay={canSetAutomaticPay}
         initialSection={edit === 'new' ? undefined : edit.section}

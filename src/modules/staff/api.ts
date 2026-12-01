@@ -4,8 +4,13 @@ import { captureSession, command } from '../../platform/backend';
 import { operationKey } from '../../platform/operation';
 import { sendOrQueue } from '../../platform/outbox';
 
+type PointShiftPolicy = ShiftPolicy & {
+  point_pay?: { location_id: string; effective_from: string; scheme_id: string; scheme_version: number };
+  point_pay_error?: 'automatic_fallback_mismatch';
+};
+
 export interface Shift { counts_as_exit?: boolean; revision: number; id: string; location_id: string; location_name?: string; day: string; status: 'open' | 'closed'; opened_at: string; closed_at: string | null;
-  pay_policy?: ShiftPolicy | null; cash_minor: number; card_minor: number; total_minor: number; return_minor?: number; comment: string | null; rate_bp: number | null; shift_fee_minor: number | null; earned_minor: number | null }
+  pay_policy?: PointShiftPolicy | null; cash_minor: number; card_minor: number; total_minor: number; return_minor?: number; comment: string | null; rate_bp: number | null; shift_fee_minor: number | null; earned_minor: number | null }
 export interface StaffHomeData {
   pay_policy?: ShiftPolicy | null; use_partner_motivation?: boolean; month: string; rate_bp: number; shift_fee_minor: number; partner_name: string; currency: string;
   today?: string;
@@ -13,13 +18,37 @@ export interface StaffHomeData {
   locations: { location_id: string; location_name: string; currency: string; today: string;
     missing_count?: number; missing_periods?: { from: string; until: string }[]; recent_corrections?: Shift[];
     opened_on?: string | null; awaiting_opening_date?: boolean; days_off?: string[];
-    my_today: Shift | null; my_yesterday?: Shift | null; pay_today?: ShiftPolicy; pay_yesterday?: ShiftPolicy }[];
+    my_today: Shift | null; my_yesterday?: Shift | null; pay_today?: PointShiftPolicy; pay_yesterday?: PointShiftPolicy }[];
   month_earned_minor: number; month_revenue_minor: number; month_shifts: number;
   shifts: Shift[];
 }
 export type StaffPosition = 'trainee' | 'sales_manager' | 'manager';
 export interface StaffAccess { view_staff: boolean; create_staff: boolean; procurement: boolean; manage_pay?: boolean }
 export type CustomShiftPay = PayPolicy & { name: string };
+
+export interface StaffLocationPay {
+  enabled: boolean;
+  revision: number;
+  today: string;
+  effective_from: string | null;
+  scheduled: { effective_from: string; enabled: boolean }[];
+}
+
+interface LocationPayAssignment {
+  policy: NamedPay | null;
+  scheme_id: string | null;
+  scheme_version: number | null;
+}
+
+export interface LocationPayPolicy extends LocationPayAssignment {
+  location_id: string;
+  location_name: string;
+  currency: string;
+  today: string;
+  revision: number;
+  effective_from: string | null;
+  scheduled: (LocationPayAssignment & { effective_from: string })[];
+}
 
 export interface PayrollShift {
   counts_as_exit?: boolean;
@@ -30,6 +59,7 @@ export interface PayrollShift {
 
 export interface StaffRow {
   pay_revision?: number; pay_effective_from?: string | null;
+  location_pay?: StaffLocationPay;
   pay_current_common?: boolean; pay_current_trainee_floor?: number | null;
   pay_scheduled?: { effective_from: string; label: string; name?:string|null; common?:boolean }[]; pay_policy?: ShiftPolicy | null;
   can_manage?: boolean; can_edit_pay?: boolean; is_manager?: boolean;
@@ -71,6 +101,11 @@ export async function staffShiftCorrect(userId: string, shift: PayrollShift, cas
 export const shiftCancel = (shift: string) => command('shift_cancel', { shift });
 
 export const staffList = (partner: string, month: string) => command<StaffRow[]>('staff_list', { partner, month });
+export const locationPayPolicies = (partner: string) => command<LocationPayPolicy[]>('location_pay_policy_list', { partner });
+export const locationPaySet = (args: { location: string; scheme: string | null; scheme_version: number | null;
+  effective_from: string | null; expected_revision: number }) => command('location_pay_policy_set', args);
+export const staffLocationPaySet = (args: { partner: string; user: string; enabled: boolean;
+  effective_from: string | null; expected_revision: number }) => command('staff_location_pay_set', args);
 export const staffPaySave = (a: { partner: string; user: string; rate_bp: number; shift_fee: number | string;
   use_partner: boolean; custom_pay: NamedPay | null; pay_effective_from: string | null;
   expected_pay_revision: number; internship_floor_minor: number | string | null }) =>

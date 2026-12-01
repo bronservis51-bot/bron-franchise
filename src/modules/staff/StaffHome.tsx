@@ -124,10 +124,11 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const contactSupervisor = t('Обратитесь к руководителю за исправлением. Выручку может изменить франчайзи или менеджер по франшизе.',
     'Düzeltme için yöneticinize başvurun. İşletme sahibi veya franchise yöneticisi ciroyu düzeltebilir.');
   const currency = point?.currency ?? homeCurrency;
-  const pointTerms = point && (day === point.today ? point.pay_today ?? policy :
-    day === addDays(point.today, -1) ? point.pay_yesterday : undefined);
-  const terms = shift ? shift.pay_policy ?? policy : pointTerms;
-  const showEstimate = Boolean(shift || pointTerms || (point && day === point.today));
+  const pointTerms = datePoint && (day === datePoint.today ? datePoint.pay_today :
+    day === addDays(datePoint.today, -1) ? datePoint.pay_yesterday : undefined);
+  const terms = shift ? shift.pay_policy ?? policy : pointTerms ?? (point && day === point.today ? policy : undefined);
+  const payMismatch = !shift && !closedShift && pointTerms?.point_pay_error === 'automatic_fallback_mismatch';
+  const showEstimate = !payMismatch && Boolean(shift || pointTerms || (point && day === point.today));
   const automatic = terms && 'tiers' in terms && Boolean(terms.automatic);
   const earned = showEstimate && !exceedsLimit && !automatic ? calculatePay(total, rate, fee, terms) : null;
   const m = useMutation({
@@ -201,7 +202,9 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
       {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
         <div className="day-total-line"><span>{t('Выручка смены', 'Vardiya cirosu')}</span><Money minor={total} currency={currency} strong /></div>}
       {(shift?.counts_as_exit === false || terms?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
-      {automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
+      {payMismatch ? <p className="danger-text" role="alert">{t('Личный автоматический расчёт настроен для другой точки. Попросите руководителя назначить схему этой точки или обновить личные условия.',
+        'Kişisel otomatik hesaplama başka bir mağaza için ayarlı. Yöneticinizden bu mağazaya bir plan atamasını veya kişisel koşulları güncellemesini isteyin.')}</p>
+        : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
       {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
       <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
     </ConfirmDialog>
@@ -320,7 +323,8 @@ function ShiftMonth({ data: d, current, compact }: { data: StaffHomeData; curren
   const revenue = formatMoneyShort(d.month_revenue_minor, d.currency, locale);
   const activity = t(`${shiftCount}, выручка смен ${revenue}`, `${d.month_shifts} vardiya, ciro ${revenue}`);
   const fixed = d.pay_policy && 'mode' in d.pay_policy ? d.pay_policy : { fee_minor: d.shift_fee_minor, rate_bp: d.rate_bp };
-  const terms = current && (d.pay_policy && !('mode' in d.pay_policy)
+  const usesPointPay = d.locations.some(point => point.pay_today?.point_pay);
+  const terms = current && (usesPointPay ? t('По точке смены', 'Vardiyanın mağazasına göre') : d.pay_policy && !('mode' in d.pay_policy)
     ? t('По ступеням кассы: минимум или процент, плюс премия', 'Ciro kademesine göre: asgari tutar veya ciro yüzdesi, artı bonus')
     : fixedTerms(fixed, d.currency, locale));
   const shifts = d.shifts.length ? (
