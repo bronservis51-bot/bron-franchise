@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown } from 'lucide-react';
-import { calculatePay, type FixedPayPolicy, type ShiftPolicy } from './Motivation';
+import { calculatePay } from './Motivation';
 import { addDays, dayLabel, formatDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
-import { localized, useLocale, type Language, type UiLocale } from '../../platform/locale';
+import { localized, useLocale, type Language } from '../../platform/locale';
 import { formatMoneyShort, sumMinor, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
 import { ActionError, Alert, Button, ConfirmDialog, DataState, EmptyState, Field, Input, Money, MoneyInput, Checkbox, Select } from '../../ui';
@@ -37,16 +37,6 @@ type ShiftSubmission = {
 const maxShiftTotal = 100_000_000_000n;
 const targetKey = (location: string, day: string) => `${location}:${day}`;
 
-function fixedTerms(terms: Omit<FixedPayPolicy, 'mode'>, currency: string, locale: UiLocale) {
-  const fee = formatMoneyShort(terms.fee_minor, currency, locale);
-  const pct = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(terms.rate_bp / 10_000);
-  const tr = locale === 'tr-TR';
-  const share = terms.rate_tiers?.length ? (tr ? 'ciro kademelerine göre yüzde' : 'процент по ступеням выручки')
-    : terms.rate_bp ? (tr ? `ciro payı ${pct}` : `${pct} от выручки`) : '';
-  return [terms.fee_minor ? (tr ? `Vardiya başına ${fee}` : `${fee} за выход`) : '',
-    share].filter(Boolean).join(' + ');
-}
-
 function shiftDateRestriction(point: ShiftPoint, day: string, language: Language = 'ru') {
   if (day > point.today) return localized(language, 'Нельзя сдать смену за будущий день.', 'İleri bir tarih için vardiya girilemez.');
   if (point.awaiting_opening_date) return localized(language, 'Дата открытия ещё не указана. Обратитесь к руководителю.', 'Açılış tarihi henüz belirtilmedi. Yöneticinizle görüşün.');
@@ -68,10 +58,10 @@ function defaultShiftDay(point?: ClosePoint) {
   return shiftDateRestriction(point, point.today) ? point.dates[0] ?? '' : point.today;
 }
 
-function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, lastSaved, readOnly, blocked, correctionBlocked, currency: homeCurrency, rate, fee, policy, onClose, onCorrect, onDone }: {
+function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, lastSaved, readOnly, blocked, correctionBlocked, currency: homeCurrency, onClose, onCorrect, onDone }: {
   userId: string; shift?: Shift; points: ClosePoint[]; initialPoint?: string; initialDay?: string; home: StaffHomeData; readOnly: boolean; blocked: (key: string) => boolean;
   lastSaved?: Shift; correctionBlocked: (shift: Shift) => boolean; onCorrect: (shift: Shift) => void;
-  currency: string; rate: number; fee: number; policy?: ShiftPolicy | null; onClose: () => void;
+  currency: string; onClose: () => void;
   onDone: (submission: ShiftSubmission) => void;
 }) {
   const qc = useQueryClient();
@@ -128,11 +118,15 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const currency = point?.currency ?? homeCurrency;
   const pointTerms = datePoint && (day === datePoint.today ? datePoint.pay_today :
     day === addDays(datePoint.today, -1) ? datePoint.pay_yesterday : undefined);
-  const terms = shift ? shift.pay_policy ?? policy : pointTerms ?? (point && day === point.today ? policy : undefined);
-  const payMismatch = !shift && !closedShift && pointTerms?.point_pay_error === 'automatic_fallback_mismatch';
-  const showEstimate = !payMismatch && Boolean(shift || pointTerms || (point && day === point.today));
+  const snapshot = shift ? shift.pay_policy : !closedShift ? pointTerms : undefined;
+  const missingScheme = snapshot?.point_pay_error === 'missing_scheme'
+    || (!shift && snapshot?.point_pay_error === 'automatic_fallback_mismatch');
+  const terms = snapshot && !snapshot.point_pay_error && (shift || snapshot.point_pay?.location_id === locationId) ? snapshot : null;
+  const rate = shift?.rate_bp;
+  const fee = shift?.shift_fee_minor;
+  const showEstimate = Boolean(terms) || (!snapshot && rate != null && fee != null);
   const automatic = terms && 'tiers' in terms && Boolean(terms.automatic);
-  const earned = showEstimate && !exceedsLimit && !automatic ? calculatePay(total, rate, fee, terms) : null;
+  const earned = showEstimate && !exceedsLimit && !automatic ? calculatePay(total, rate ?? 0, fee ?? 0, terms) : null;
   const m = useMutation({
     networkMode: 'always',
     mutationFn: async () => {
@@ -203,9 +197,9 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
         : t('Выручку можно исправить в течение 5 минут после первой сдачи. Позже обратитесь к руководителю.', 'Ciroyu ilk kayıttan sonraki 5 dakika içinde düzeltebilirsiniz. Bu süreden sonra yöneticinizle görüşün.')}</p>}
       {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
         <div className="day-total-line"><span>{t('Выручка смены', 'Vardiya cirosu')}</span><Money minor={total} currency={currency} strong /></div>}
-      {(shift?.counts_as_exit === false || terms?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
-      {payMismatch ? <p className="danger-text" role="alert">{t('Личный автоматический расчёт настроен для другой точки. Попросите руководителя назначить схему этой точки или обновить личные условия.',
-        'Kişisel otomatik hesaplama başka bir mağaza için ayarlı. Yöneticinizden bu mağazaya bir plan atamasını veya kişisel koşulları güncellemesini isteyin.')}</p>
+      {(shift?.counts_as_exit === false || snapshot?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
+      {missingScheme ? <p className="faint" role="status">{t('Схема оплаты точки не назначена. Выручку можно сдать.',
+        'Mağazanın ücret planı henüz atanmamış. Ciroyu gönderebilirsiniz.')}</p>
         : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
       {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
       <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
@@ -232,8 +226,8 @@ type SavedShift = { shift: Shift; currency: string; pointName?: string };
 type QueuedShift = Omit<ShiftSubmission, 'response'> & { previousQueue: QueueSnapshot | undefined };
 type ShiftResult = { saved: SavedShift; queued?: never } | { saved?: never; queued: QueuedShift };
 
-function ShiftReceipt({ day, pointName, amount, currency, queued = false, announce = false, children }: {
-  day: string; pointName?: string; amount: MinorInput | null; currency: string; queued?: boolean; announce?: boolean; children?: ReactNode;
+function ShiftReceipt({ day, pointName, amount, currency, queued = false, missingScheme = false, announce = false, children }: {
+  day: string; pointName?: string; amount: MinorInput | null; currency: string; queued?: boolean; missingScheme?: boolean; announce?: boolean; children?: ReactNode;
 }) {
   const { t, locale } = useLocale();
   const receipt = useRef<HTMLElement>(null);
@@ -245,7 +239,8 @@ function ShiftReceipt({ day, pointName, amount, currency, queued = false, announ
   return <article ref={receipt} tabIndex={announce ? -1 : undefined} className="shift-receipt" data-state={queued ? 'queued' : 'closed'}>
     <div className="shift-receipt-summary" role={announce ? 'status' : undefined}>
       <div className="shift-receipt-identity">
-        <strong>{!queued && <Check size={16} aria-hidden />}{queued ? t('Итог сохранён на телефоне', 'Vardiya bu cihazda kaydedildi') : t('Смена закрыта', 'Vardiya kapatıldı')}</strong>
+        <strong>{!queued && <Check size={16} aria-hidden />}{queued ? t('Итог сохранён на телефоне', 'Vardiya bu cihazda kaydedildi')
+          : missingScheme ? t('Смена принята', 'Vardiya kaydedildi') : t('Смена закрыта', 'Vardiya kapatıldı')}</strong>
         <time dateTime={day}>{dayLabel(day, locale)}</time>
         {pointName && <span>{pointName}</span>}
       </div>
@@ -254,6 +249,8 @@ function ShiftReceipt({ day, pointName, amount, currency, queued = false, announ
         <Money minor={amount} currency={currency} short strong />
       </div>}
       {queued && <p className="faint">{t('Отправится при подключении к интернету.', 'İnternet bağlantısı kurulunca gönderilecek.')}</p>}
+      {missingScheme && <p className="faint">{t('Начисление появится после назначения схемы точки.',
+        'Kazanç, mağazanın ücret planı atandıktan sonra görünür.')}</p>}
     </div>
     {children}
   </article>;
@@ -324,11 +321,7 @@ function ShiftMonth({ data: d, current, compact }: { data: StaffHomeData; curren
   const shiftCount = `${d.month_shifts} ${d.month_shifts % 10 === 1 && d.month_shifts % 100 !== 11 ? 'смена' : [2, 3, 4].includes(d.month_shifts % 10) && ![12, 13, 14].includes(d.month_shifts % 100) ? 'смены' : 'смен'}`;
   const revenue = formatMoneyShort(d.month_revenue_minor, d.currency, locale);
   const activity = t(`${shiftCount}, выручка смен ${revenue}`, `${d.month_shifts} vardiya, ciro ${revenue}`);
-  const fixed = d.pay_policy && 'mode' in d.pay_policy ? d.pay_policy : { fee_minor: d.shift_fee_minor, rate_bp: d.rate_bp };
-  const usesPointPay = d.locations.some(point => point.pay_today?.point_pay);
-  const terms = current && (usesPointPay ? t('По точке смены', 'Vardiyanın mağazasına göre') : d.pay_policy && !('mode' in d.pay_policy)
-    ? t('По ступеням кассы: минимум или процент, плюс премия', 'Ciro kademesine göre: asgari tutar veya ciro yüzdesi, artı bonus')
-    : fixedTerms(fixed, d.currency, locale));
+  const terms = current && d.locations.length > 0 && t('По точке смены', 'Vardiyanın mağazasına göre');
   const shifts = d.shifts.length ? (
     <ul className="staff-history-list">
       {d.shifts.map((s) => (
@@ -340,7 +333,9 @@ function ShiftMonth({ data: d, current, compact }: { data: StaffHomeData; curren
             {s.counts_as_exit === false && <span>{t('Дополнительная точка', 'Ek mağaza')}</span>}
             {s.return_minor ? <span>{t('Возврат', 'İade')} <Money minor={s.return_minor} currency={d.currency} short /></span> : null}
           </div>
-          {s.earned_minor === null ? <span>{t('Ожидает расчёта', 'Hesaplama bekleniyor')}</span>
+          {s.earned_minor === null ? <span>{s.pay_policy?.point_pay_error === 'missing_scheme'
+            ? t('Схема оплаты точки не назначена', 'Mağazanın ücret planı henüz atanmamış')
+            : t('Ожидает расчёта', 'Hesaplama bekleniyor')}</span>
             : <Money minor={s.earned_minor} currency={d.currency} short strong />}
         </li>
       ))}
@@ -431,7 +426,8 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
             const canSubmitAnotherToday = submittedToday && available.some(point => point.dates.includes(point.today));
             const renderReceipt = ({ shift, currency, pointName }: SavedShift) => (
               <ShiftReceipt key={shift.id} day={shift.day} pointName={pointName} amount={shift.earned_minor}
-                currency={currency} announce={saved?.shift.id === shift.id}>
+                currency={currency} announce={saved?.shift.id === shift.id}
+                missingScheme={shift.earned_minor === null && shift.pay_policy?.point_pay_error === 'missing_scheme'}>
                 {canCorrect(shift) && <Button size="sm" disabled={correctionBlocked(shift)}
                   onClick={() => {
                     if (canCorrect(shift) && !correctionBlocked(shift)) setClosing({ shift: { ...shift, location_name: pointName } });
@@ -514,7 +510,6 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
         <CloseDialog key={closing.shift?.id ?? 'new'} userId={userId} shift={closing.shift} initialPoint={closing.locationId} initialDay={closing.day}
           home={q.data} lastSaved={saved?.shift} readOnly={readOnly} points={closing.shift ? [] : available} blocked={dateBlocked} correctionBlocked={correctionBlocked}
           currency={q.data.locations.find(point => point.location_id === closing.shift?.location_id)?.currency ?? q.data.currency}
-          policy={q.data.pay_policy} rate={closing.shift?.rate_bp ?? q.data.rate_bp} fee={closing.shift?.shift_fee_minor ?? q.data.shift_fee_minor}
           onClose={() => setClosing(null)}
           onCorrect={shift => setClosing({ shift })}
           onDone={({ response, ...submitted }) => {

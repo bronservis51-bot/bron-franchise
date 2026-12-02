@@ -4,7 +4,7 @@ import { createTestDb, type TestDb } from './harness';
 const owner = 'alpha.owner@demo.example.com';
 let db: TestDb, partner: string, point: string, employee: string, today: string, tomorrow: string, yesterday: string;
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb({ prePointPayroll: true });
   [ { id: partner } ] = await db.admin<{ id: string }>("select id from partner where code='ALPHA'");
   [ { id: point } ] = await db.admin<{ id: string }>("select id from location where partner_id=$1 and status='active' order by id limit 1", [partner]);
   [ { today, tomorrow, yesterday } ] = await db.admin<{ today: string; tomorrow: string; yesterday: string }>(

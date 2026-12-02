@@ -19,7 +19,7 @@ async function payroll(login: string) {
 }
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb({ prePointPayroll: true });
   [{ id: partner }] = await db.admin<{ id: string }>("select id from partner where code='ALPHA'");
   [{ id: point }, { id: otherPoint }] = await db.admin<{ id: string }>("select id from location where partner_id=$1 order by id limit 2", [partner]);
   [{ today, tomorrow }] = await db.admin<{ today: string; tomorrow: string }>("select d::text today,(d+1)::text tomorrow from app_private.local_today($1) d", [point]);

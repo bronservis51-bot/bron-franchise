@@ -3,7 +3,7 @@ import { createTestDb, type TestDb } from './harness';
 
 const OWNER = 'alpha.owner@demo.example.com';
 const STAFF = '79000000011@staff.bron.local';
-const SAVE = 'select public.staff_profile_save_phone($1,$2,$3,$4,$5,$6,0,0,true,$7) as id';
+const SAVE = 'select public.staff_roster_save_phone($1,$2,$3,$4,$5,$6,$7) as id';
 let db: TestDb;
 let partner: string;
 let assigned: string;
@@ -61,7 +61,7 @@ it('a configured manager with view-only permission cannot change staff, pay, pas
   await db.expectError(STAFF, SAVE, 'forbidden', profile(target, [assigned], access()));
   await db.expectError(STAFF, 'select public.user_set_password($1,$2)', 'forbidden', [target, 'test-only-updated-password']);
   await db.expectError(STAFF, 'select public.staff_access_set($1,$2,true,array[$3::uuid])', 'forbidden', [partner, target, assigned]);
-  await db.expectError(STAFF, 'select public.staff_motivation_set($1,true)', 'forbidden', [target]);
+  await expect(db.as(STAFF, 'select public.staff_motivation_set($1,true)', [target])).rejects.toThrow('permission denied');
 });
 
 it('withdraws procurement independently and retains the manager position', async () => {
@@ -131,19 +131,11 @@ it('2.4 identifies closing and restoring a manager’s access in the history', a
   ]);
 });
 
-it('stores a validated custom pay choice atomically and keeps it for older profile callers', async () => {
+it('keeps archived employee pay terms during normal roster edits', async () => {
   const settings = { employee_kind: 'employee', learning_enabled: true };
-  const custom = { name: 'Индивидуальная схема', floor_minor: 20000, tiers: [{ from_minor: 0, rate_bp: 1000, bonus_minor: 0 }] };
-  const sql = 'select public.staff_profile_save_phone($1,$2,$3,$4,$5,$6,0,0,false,$7) as id';
-  const args = [employee, partner, 'Сотрудник проверки', '', '', [assigned]];
-  await db.as(OWNER, sql, [...args, JSON.stringify({ ...settings, custom_pay: custom })]);
-  await db.as(OWNER, sql, [...args, JSON.stringify(settings)]);
-  const fetch = async () => (await db.as<{ roster: Record<string, unknown>[] }>(OWNER,
-    'select public.staff_list($1,current_date) roster', [partner]))[0].roster.find(row => row.user_id === employee);
-  expect(await fetch()).toMatchObject({ custom_pay: custom, pay_policy: custom });
-
-  await db.expectError(OWNER, sql, 'validation', [...args, JSON.stringify({ ...settings, custom_pay: { ...custom, name: '' } })]);
-  expect(await fetch()).toMatchObject({ custom_pay: custom, pay_policy: custom });
-  await db.as(OWNER, sql, [...args, JSON.stringify({ ...settings, custom_pay: null })]);
-  expect(await fetch()).toMatchObject({ custom_pay: null, pay_policy: { mode: 'legacy', fee_minor: 0 } });
+  const custom = { name: 'Архивная схема', floor_minor: 20000, tiers: [{ from_minor: 0, rate_bp: 1000, bonus_minor: 0 }] };
+  await db.admin('update public.staff_member set custom_pay=$2,use_partner_motivation=false where user_id=$1', [employee, custom]);
+  await db.as(OWNER, SAVE, [employee, partner, 'Сотрудник проверки', '', '', [assigned], settings]);
+  expect(await db.admin('select custom_pay,use_partner_motivation from public.staff_member where user_id=$1', [employee]))
+    .toMatchObject([{ custom_pay: custom, use_partner_motivation: false }]);
 });

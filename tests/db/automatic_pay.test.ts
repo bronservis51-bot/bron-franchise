@@ -14,7 +14,7 @@ let month: string;
 let ids: string[];
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb({ prePointPayroll: true });
   [{ id: point, partner_id: partner, day, month }] = await db.admin(
     `select id, partner_id, app_private.local_today(id)::text as day,
       date_trunc('month', app_private.local_today(id))::date::text as month

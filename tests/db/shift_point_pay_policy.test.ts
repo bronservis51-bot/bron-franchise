@@ -33,7 +33,6 @@ beforeAll(async () => {
   const [{ id: manager }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Управляющий','point-pay-supervisor',
     'test-password',array[$2::uuid],true) id`, [partner, left]);
   await db.admin(`update public.staff_member set checked_access='{"view_staff":false,"create_staff":false,"procurement":false,"manage_pay":true}' where user_id=$1`, [manager]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,300,12000,false,null,$3,0,null)', [partner, employee, yesterday]);
   [{ id: leftScheme }] = await db.as<{ id: string }>(owner, saveScheme, [partner, null, 0, leftPolicy, true]);
   [{ id: rightScheme }] = await db.as<{ id: string }>(owner, saveScheme, [partner, null, 0, rightPolicy, true]);
 }, 180000);
@@ -49,12 +48,13 @@ async function submit(email: string, location: string, day: string, sales: numbe
 it('3.4 applies dated terms automatically at both actual points and pays one exit', async () => {
   await db.as(owner, assignPoint, [left, leftScheme, 1, today, 0]);
   await db.as(owner, assignPoint, [right, rightScheme, 1, today, 0]);
-  await db.as(owner, assignPoint, [right, null, null, tomorrow, 1]);
+  await db.admin('insert into app_private.location_pay_policy_version(location_id,effective_from,revision) values($1,$2,2)', [right, tomorrow]);
 
   const [{ data }] = await db.as<{ data: { location_id: string }[] }>(owner, listPoints, [partner]);
   expect(data.find(point => point.location_id === right)).toMatchObject({ revision: 2, today, effective_from: today,
     policy: rightPolicy, scheduled: [{ effective_from: tomorrow, policy: null }] });
-  expect(await submit(worker, left, yesterday, 20000)).toMatchObject({ earned_minor: 12600, rate_bp: 300, counts_as_exit: true });
+  expect(await submit(worker, left, yesterday, 20000)).toMatchObject({ earned_minor: null, rate_bp: null, counts_as_exit: true,
+    pay_policy: { point_pay_error: 'missing_scheme' } });
 
   await db.as(owner, saveScheme, [partner, rightScheme, 1, { ...rightPolicy, fee_minor: 1 }, false]);
   const first = await submit(worker, left, today, 20000);
@@ -77,41 +77,42 @@ it('3.4 applies dated terms automatically at both actual points and pays one exi
     earned_minor: 77500, rate_bp: 1250, counts_as_exit: true,
   });
 
-  await db.as(owner, assignPoint, [left, null, null, today, 1]);
-  const [{ data: fallbackHome }] = await db.as<{ data: { locations: { location_id: string; pay_today: unknown }[] } }>(worker,
+  const updatedPolicy = { ...leftPolicy, name: 'Новые условия точки', fee_minor: 70000, rate_bp: 800 };
+  const [{ id: updatedScheme }] = await db.as<{ id: string }>(owner, saveScheme, [partner, null, 0, updatedPolicy, true]);
+  await db.as(owner, assignPoint, [left, updatedScheme, 1, today, 1]);
+  const [{ data: updatedHome }] = await db.as<{ data: { locations: { location_id: string; pay_today: unknown }[] } }>(worker,
     'select public.staff_home(null) data');
-  expect(fallbackHome.locations.find(point => point.location_id === left)?.pay_today).toEqual({ mode: 'legacy', fee_minor: 12000, rate_bp: 300 });
+  expect(updatedHome.locations.find(point => point.location_id === left)?.pay_today).toMatchObject(updatedPolicy);
   await db.as(owner, 'select public.staff_shift_correct($1,40000,0,$2,$3,$4)',
     [first.id, first.revision, 'Уточнена касса смены', crypto.randomUUID()]);
   const [corrected] = await db.admin('select earned_minor, rate_bp, pay_policy from public.work_shift where id=$1', [first.id]);
   expect(corrected).toMatchObject({ earned_minor: 52000, rate_bp: 500, pay_policy: leftPolicy });
 });
 
-it('3.4 closes a previously opened shift with its saved terms when the new fallback is incompatible', async () => {
+it('3.4 closes a previously opened shift with the saved point scheme after a schedule change', async () => {
   const login = 'point-pay-open-shift';
   const email = login + '@access.bron.local';
-  const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
+  await db.as(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid],false) id`, [partner, login, third]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,400,13000,false,null,$3,0,null)', [partner, id, today]);
+  await db.as(owner, assignPoint, [third, leftScheme, 1, today, 0]);
   const [{ id: shift }] = await db.as<{ id: string }>(email, 'select (public.shift_open($1)).id', [third]);
 
-  const [{ quote }] = await db.as<{ quote: { policy: unknown } }>(owner,
-    'select public.automatic_pay_preview($1) quote', [left]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,0,0,false,$3,$4,1,null)', [partner, id, quote.policy, today]);
+  const updatedPolicy = { ...leftPolicy, name: 'Новая схема открытой смены', fee_minor: 13000, rate_bp: 400 };
+  const [{ id: updatedScheme }] = await db.as<{ id: string }>(owner, saveScheme, [partner, null, 0, updatedPolicy, true]);
+  await db.as(owner, assignPoint, [third, updatedScheme, 1, today, 1]);
   const [{ data }] = await db.as<{ data: { open_shift: Shift; locations: { pay_today: unknown }[] } }>(email, 'select public.staff_home(null) data');
-  const openedPolicy = { mode: 'legacy', rate_bp: 400, fee_minor: 13000 };
-  expect(data.open_shift.pay_policy).toEqual(openedPolicy);
-  expect(data.locations[0].pay_today).toMatchObject({ point_pay_error: 'automatic_fallback_mismatch' });
+  expect(data.open_shift.pay_policy).toMatchObject(leftPolicy);
+  expect(data.locations[0].pay_today).toMatchObject(updatedPolicy);
   const [{ result }] = await db.as<{ result: { shift: Shift } }>(email, 'select public.shift_close($1,20000,0,null) result', [shift]);
-  expect(result.shift).toMatchObject({ earned_minor: 13800, rate_bp: 400, pay_policy: openedPolicy });
+  expect(result.shift).toMatchObject({ earned_minor: 51000, rate_bp: 500, pay_policy: leftPolicy });
 });
 
 it('3.4 enforces point administration scope and retires the individual activation contract', async () => {
   await db.expectError(otherOwner, listPoints, 'forbidden', [partner]);
   await db.expectError(supervisor, assignPoint, 'forbidden', [left, null, null, today, 0]);
   await db.expectError(otherOwner, assignPoint, 'forbidden', [left, null, null, today, 0]);
-  await db.expectError(owner, assignPoint, 'version-conflict', [left, null, null, today, 999]);
-  await db.expectError(owner, assignPoint, 'validation', [left, null, null, 'infinity', 999]);
+  await db.expectError(owner, assignPoint, 'version-conflict', [left, leftScheme, 1, today, 999]);
+  await db.expectError(owner, assignPoint, 'validation', [left, leftScheme, 1, 'infinity', 999]);
   await expect(db.as(null, listPoints, [partner])).rejects.toThrow('permission denied');
 
   const [retired] = await db.admin(`select to_regprocedure('public.staff_location_pay_set(uuid,uuid,boolean,date,int)') as command`);
@@ -135,9 +136,8 @@ it('3.4 resolves current and scheduled policies using the local date of each poi
     returning id,(now() at time zone timezone)::date::text as day`, [partner]);
   expect(eastDay > westDay).toBe(true);
   const login = 'point-pay-local-day';
-  const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
+  await db.as(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid,$4::uuid],false) id`, [partner, login, west, east]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,300,12000,false,null,$3,0,null)', [partner, id, westDay]);
   await db.as(owner, assignPoint, [east, leftScheme, 1, null, 0]);
   await db.as(owner, assignPoint, [west, leftScheme, 1, eastDay, 0]);
 
@@ -148,27 +148,27 @@ it('3.4 resolves current and scheduled policies using the local date of each poi
   const email = login + '@access.bron.local';
   const [{ data: home }] = await db.as<{ data: { locations: { location_id: string; pay_today: unknown }[] } }>(email,
     'select public.staff_home(null) data');
-  expect(home.locations.find(point => point.location_id === west)?.pay_today).toMatchObject({ fee_minor: 12000, rate_bp: 300 });
+  expect(home.locations.find(point => point.location_id === west)?.pay_today).toEqual({ point_pay_error: 'missing_scheme' });
   expect(home.locations.find(point => point.location_id === east)?.pay_today).toMatchObject({ ...leftPolicy,
     point_pay: { location_id: east, effective_from: eastDay, scheme_id: leftScheme, scheme_version: 1 },
   });
 });
 
-it('3.4 retains the trainee fixed amount while using the point percentage', async () => {
+it('3.4 uses the same point scheme for a trainee with legacy personal terms', async () => {
   const [{ id: point }] = await db.admin<{ id: string }>(`insert into public.location(code,name,city,partner_id,currency,opened_on,timezone)
     values ('qa-pay-location-trainee','Стажировка','Город',$1,'RUB','2020-01-01','UTC') returning id`, [partner]);
-  const phone = '79995550443';
-  await db.as(owner, `select public.staff_profile_save_phone(null,$1,'Стажёр',$2,'test-password',
-    array[$3::uuid],0,0,false,$4) id`, [partner, phone, point, {
-    employee_kind: 'trainee', learning_enabled: true, internship_from: today, internship_until: today, internship_floor_minor: 30000,
-  }]);
+  const login = 'point-pay-trainee';
+  const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Стажёр',$2,
+    'test-password',array[$3::uuid],false) id`, [partner, login, point]);
+  await db.admin(`update public.staff_member set employee_kind='trainee',internship_from=$2,internship_until=$2,
+    internship_floor_minor=30000 where user_id=$1`, [id, today]);
   await db.as(owner, assignPoint, [point, leftScheme, 1, today, 0]);
-  expect(await submit(phone + '@staff.bron.local', point, today, 20000)).toMatchObject({ earned_minor: 31000, rate_bp: 500,
-    pay_policy: { ...leftPolicy, fee_minor: 30000 },
+  expect(await submit(login + '@access.bron.local', point, today, 20000)).toMatchObject({ earned_minor: 51000, rate_bp: 500,
+    pay_policy: leftPolicy,
   });
 });
 
-it('3.4 requires usable automatic fallback or configured point terms before accepting a new shift', async () => {
+it('3.4 records revenue before resolving a point scheme and rejects an automatic template for another point', async () => {
   const [{ id: point }] = await db.admin<{ id: string }>(`insert into public.location(code,name,city,partner_id,currency,opened_on,timezone)
     values ('qa-pay-location-unconfigured','Без схемы','Город',$1,'RUB','2020-01-01','UTC') returning id`, [partner]);
   const [{ quote }] = await db.as<{ quote: { policy: unknown } }>(owner,
@@ -179,18 +179,16 @@ it('3.4 requires usable automatic fallback or configured point terms before acce
   const login = 'point-pay-personal-auto';
   const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid,$4::uuid],false) id`, [partner, login, left, point]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,0,0,false,$3,$4,0,null)', [partner, id, quote.policy, today]);
+  await db.admin('update public.staff_member set use_partner_motivation=false,custom_pay=$2 where user_id=$1', [id, quote.policy]);
   const email = login + '@access.bron.local';
   const [{ data: home }] = await db.as<{ data: { locations: { location_id: string; pay_today: unknown }[] } }>(email,
     'select public.staff_home(null) data');
-  expect(home.locations.find(item => item.location_id === left)?.pay_today).toEqual(quote.policy);
-  expect(home.locations.find(item => item.location_id === point)?.pay_today).toMatchObject({ point_pay_error: 'automatic_fallback_mismatch' });
+  expect(home.locations.find(item => item.location_id === point)?.pay_today).toEqual({ point_pay_error: 'missing_scheme' });
   const operation = crypto.randomUUID();
-  const detail = await db.expectError(email, 'select public.shift_submit($1,$2,20000,0,$3)', 'validation', [point, today, operation]);
-  expect(detail).toContain('личный автоматический расчёт настроен для другой точки');
-  expect(await db.admin('select id from public.work_shift where employee_id=$1 and location_id=$2', [id, point])).toEqual([]);
+  const pending = await submit(email, point, today, 20000, operation);
+  expect(pending).toMatchObject({ earned_minor: null, pay_policy: { point_pay_error: 'missing_scheme' } });
   await db.as(owner, assignPoint, [point, leftScheme, 1, today, 0]);
-  expect(await submit(email, point, today, 20000, operation)).toMatchObject({ earned_minor: 51000, rate_bp: 500,
+  expect((await db.admin<Shift>('select * from public.work_shift where id=$1', [pending.id]))[0]).toMatchObject({ earned_minor: 51000, rate_bp: 500,
     pay_policy: { ...leftPolicy, point_pay: { location_id: point } },
   });
 });
@@ -199,20 +197,20 @@ it('3.3 skips first-acceptance actions when a supervisor corrects a shift after 
   const [{ id: point }] = await db.admin<{ id: string }>(`insert into public.location(code,name,city,partner_id,currency,opened_on,timezone)
     values ('qa-pay-correct-old-plan','Сверка','Город',$1,'RUB','2020-01-01','UTC') returning id`, [partner]);
   const login = 'point-pay-correct-old-plan';
-  const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
+  await db.as(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid],false) id`, [partner, login, point]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,300,12000,false,null,$3,0,null)', [partner, id, today]);
+  await db.as(owner, assignPoint, [point, leftScheme, 1, today, 0]);
   const saved = await submit(login + '@access.bron.local', point, today, 20000);
-  expect(saved).toMatchObject({ earned_minor: 12600, rate_bp: 300 });
+  expect(saved).toMatchObject({ earned_minor: 51000, rate_bp: 500 });
 
   const [{ quote }] = await db.as<{ quote: { policy: Record<string, unknown> } }>(owner,
     'select public.automatic_pay_preview($1) quote', [point]);
   const [{ id: scheme }] = await db.as<{ id: string }>(owner, saveScheme, [partner, null, 0, { ...quote.policy, name: 'Авто для сверки' }, true]);
-  await db.as(owner, assignPoint, [point, scheme, 1, today, 0]);
+  await db.as(owner, assignPoint, [point, scheme, 1, today, 1]);
   await db.as(owner, 'select public.staff_shift_correct($1,40000,0,$2,$3,$4)',
     [saved.id, saved.revision, 'Уточнена касса смены', crypto.randomUUID()]);
   const [corrected] = await db.admin('select earned_minor, rate_bp, pay_policy from public.work_shift where id=$1', [saved.id]);
-  expect(corrected).toEqual({ earned_minor: 13200, rate_bp: 300, pay_policy: saved.pay_policy });
+  expect(corrected).toEqual({ earned_minor: 52000, rate_bp: 500, pay_policy: saved.pay_policy });
   expect(await db.admin('select total_minor from app_private.automatic_pay_basis where location_id=$1 and day=$2', [point, today])).toEqual([]);
 });
 
@@ -223,9 +221,8 @@ it('3.4 uses the historical point scheme when a supervisor records a former assi
   const login = 'point-pay-transferred';
   const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid],false) id`, [partner, login, former]);
-  await db.as(owner, 'select public.staff_pay_save($1,$2,300,12000,false,null,$3,0,null)', [partner, id, yesterday]);
   await db.as(owner, assignPoint, [former, leftScheme, 1, yesterday, 0]);
-  await db.as(owner, "select public.staff_terms_set($1,'Продавец',array[$2::uuid],300,12000,false)", [id, current]);
+  await db.admin('update public.staff_member set location_ids=array[$2::uuid] where user_id=$1', [id, current]);
 
   await db.expectError(login + '@access.bron.local', 'select public.shift_submit($1,$2,20000,0,$3)', 'not-found', [former, yesterday, crypto.randomUUID()]);
   await db.as(owner, 'select public.revenue_save($1,$2,20000,0,null,$3)', [former, yesterday, id]);
@@ -233,39 +230,4 @@ it('3.4 uses the historical point scheme when a supervisor records a former assi
   expect(saved).toMatchObject({ earned_minor: 51000, rate_bp: 500, pay_policy: { ...leftPolicy,
     point_pay: { location_id: former, effective_from: yesterday, scheme_id: leftScheme, scheme_version: 1 },
   } });
-});
-
-it('3.4 checks current point coverage for scoped profile creators and keeps partner terms as a reserve', async () => {
-  const [{ id: covered }, { id: future }] = await db.admin<{ id: string }>(`insert into public.location(code,name,city,partner_id,currency,opened_on,timezone)
-    values ('qa-pay-coverage-current','Настроена','Город',$1,'RUB','2020-01-01','UTC'),
-      ('qa-pay-coverage-future','Запланирована','Город',$1,'RUB','2020-01-01','UTC') returning id`, [partner]);
-  const coverage = 'select public.staff_location_pay_covered($1,$2) covered';
-  expect(await db.as(owner, coverage, [partner, [covered]])).toEqual([{ covered: false }]);
-  await db.as(owner, assignPoint, [covered, leftScheme, 1, today, 0]);
-  await db.as(owner, assignPoint, [future, leftScheme, 1, tomorrow, 0]);
-  expect(await db.as(owner, coverage, [partner, [covered]])).toEqual([{ covered: true }]);
-  expect(await db.as(owner, coverage, [partner, [covered, future]])).toEqual([{ covered: false }]);
-
-  const login = 'point-pay-coverage-supervisor';
-  const [{ id: delegate }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Управляющий',$2,
-    'test-password',array[$3::uuid],true) id`, [partner, login, covered]);
-  await db.admin(`update public.staff_member set checked_access='{"view_staff":false,"create_staff":true,"procurement":false,"manage_pay":false}' where user_id=$1`, [delegate]);
-  const delegateEmail = login + '@access.bron.local';
-  expect(await db.as(delegateEmail, coverage, [partner, [covered]])).toEqual([{ covered: true }]);
-  await db.expectError(delegateEmail, coverage, 'forbidden', [partner, [covered, future]]);
-  await db.expectError(supervisor, coverage, 'forbidden', [partner, [left]]);
-  await db.expectError(otherOwner, coverage, 'forbidden', [partner, [covered]]);
-  await db.expectError(owner, coverage, 'validation', [partner, []]);
-  await expect(db.as(null, coverage, [partner, [covered]])).rejects.toThrow('permission denied');
-
-  const phone = '79995550441';
-  const [{ id }] = await db.as<{ id: string }>(delegateEmail, `select public.staff_profile_save_phone(null,$1,'Продавец',$2,'test-password',
-    array[$3::uuid],0,0,true,'{"employee_kind":"employee","learning_enabled":true}') id`, [partner, phone, covered]);
-  const saved = await submit(phone + '@staff.bron.local', covered, today, 20000);
-  expect(saved).toMatchObject({ earned_minor: 51000, rate_bp: 500 });
-
-  await db.as(owner, assignPoint, [covered, null, null, today, 1]);
-  expect(await db.as(owner, coverage, [partner, [covered]])).toEqual([{ covered: false }]);
-  expect(await db.admin('select app_private.staff_pay_policy_at_point($1,$2,$3)=app_private.team_pay_on($4,$3) reserve',
-    [id, covered, today, partner])).toEqual([{ reserve: true }]);
 });

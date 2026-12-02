@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Автоматическая схема оплаты точки</title>
+<output id="result">Проверка…</output>
+<iframe id="app" height="940" title="Кабинет на вымышленных данных"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const archive = params.has('archive');
+frame.width = String(Number(params.get('width')) || 390);
+frame.src = `/tests/ui/responsive-app.html?role=franchisee&text=${params.get('text') === '200' ? '200' : '100'}#/`;
+
+const firstPoint = 'qa-location';
+const secondPoint = 'qa-location-rotation';
+const nonRublePoint = 'qa-location-foreign';
+const schemeId = 'cda6441e-b1dc-4794-bfcb-b933168e3929';
+const point = (location_id, location_name, currency) => ({
+  location_id, location_name, currency, today: '2026-12-02',
+  revision: 0, effective_from: null, policy: null, scheme_id: null, scheme_version: null, scheduled: [],
+});
+const points = [point(firstPoint, 'Вымышленная точка А', 'RUB'), point(secondPoint, 'Вымышленная точка Б', 'RUB'),
+  point(nonRublePoint, 'Вымышленная точка В', 'TRY')];
+const policy = {
+  name: 'Автоматический расчёт', floor_minor: 100000,
+  tiers: [{ from_minor: 0, rate_bp: 1400, bonus_minor: 0 }, { from_minor: 750000, rate_bp: 1700, bonus_minor: 20000 }],
+  automatic: {
+    location_id: archive ? firstPoint : secondPoint,
+    currency: 'RUB', source: archive ? 'history' : 'starter',
+    staffing: {
+      '2': [{ from_minor: 0, rate_bp: 600, bonus_minor: 0 }, { from_minor: 5500000, rate_bp: 900, bonus_minor: 15000 }],
+      '3': [{ from_minor: 0, rate_bp: 500, bonus_minor: 0 }, { from_minor: 6800000, rate_bp: 650, bonus_minor: 25000 }],
+    },
+  },
+};
+
+function check(value, message) { if (!value) throw new Error(message); }
+async function until(read, message) {
+  const deadline = performance.now() + 12000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  throw new Error(message);
+}
+
+try {
+  await until(() => frame.contentDocument.querySelector('main button, main a'), 'Кабинет не открылся');
+  const app = frame.contentWindow;
+  const doc = app.document;
+  const original = app.fetch;
+  const button = (label, scope = doc) => [...scope.querySelectorAll('button')]
+    .find(element => element.textContent.trim() === label && element.getClientRects().length);
+  const field = (label, scope) => [...scope.querySelectorAll('label')].find(element => element.textContent.startsWith(label))?.control;
+  const openDialog = () => doc.querySelector('dialog[open]');
+  function fill(input, value) {
+    const type = input.tagName === 'SELECT' ? app.HTMLSelectElement : app.HTMLInputElement;
+    Object.getOwnPropertyDescriptor(type.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new app.Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  }
+
+  const quotes = [];
+  const writes = [];
+  let schemes = archive ? [{ id: schemeId, version: 5, active: true, policy }] : [];
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const rpc = url.pathname.split('/').at(-1);
+    if (rpc === 'location_pay_policy_list') return app.Response.json(points);
+    if (rpc === 'pay_scheme_list') return app.Response.json(schemes);
+    if (rpc === 'automatic_pay_preview') {
+      const { p_location } = JSON.parse(init.body);
+      quotes.push(p_location);
+      return app.Response.json({ currency: 'RUB', sample_days: 5, policy });
+    }
+    if (rpc === 'pay_scheme_save') {
+      const body = JSON.parse(init.body);
+      writes.push(body);
+      schemes = [{ id: schemeId, version: body.p_expected_version + 1, active: body.p_active, policy: body.p_policy }];
+      return app.Response.json(schemeId);
+    }
+    return original(request, init);
+  };
+
+  app.location.hash = '#/staff';
+  (await until(() => button('Оплата'), 'Нет раздела оплаты')).click();
+  const create = await until(() => button('Создать схему'), 'Нет каталога схем');
+  const catalogue = create.closest('.card');
+  (archive ? await until(() => button('Изменить схему', catalogue), 'Нет редактора каталога') : create).click();
+  const dialog = await until(openDialog, 'Нет формы схемы оплаты');
+  const name = archive ? 'Архивная схема точки' : 'Стартовая схема точки';
+  fill(field('Название схемы', dialog), name);
+  if (archive) {
+    fill(field('Доступность схемы', dialog), 'off');
+  } else {
+    const method = field('Способ расчёта', dialog);
+    check([...method.options].some(option => option.value === 'automatic'), 'В каталоге нельзя создать автоматическую схему');
+    fill(method, 'automatic');
+    const picker = await until(() => {
+      const select = field('Торговая точка', dialog);
+      return select?.querySelector(`[value="${secondPoint}"]`) && select;
+    }, 'Нет выбора рублёвой точки');
+    check(!picker.querySelector(`[value="${nonRublePoint}"]`), 'Можно применить рублёвые ступени к точке в другой валюте');
+    check(button('Сохранить схему', dialog).disabled && !quotes.length, 'Автоматическая схема подготовлена без выбора точки');
+    fill(picker, secondPoint);
+    const consent = await until(() => field('Применить стартовые ступени', dialog), 'Нет подтверждения стартовых ступеней');
+    const staffing = field('Сотрудников на точке', dialog);
+    fill(staffing, '3');
+    check(button('Сохранить схему', dialog).disabled, 'Стартовые ступени можно сохранить без подтверждения');
+    consent.click();
+  }
+  const save = await until(() => {
+    const action = button('Сохранить схему', dialog);
+    return action && !action.disabled && action;
+  }, 'Схему нельзя сохранить');
+  check(dialog.scrollWidth <= dialog.clientWidth + 2, 'Редактор шире экрана');
+  save.click();
+  await until(() => !openDialog(), 'Схема не сохранилась');
+  check(writes.length === 1, 'Неверное количество сохранений');
+  const saved = writes[0];
+  check(saved.p_policy.name === name && saved.p_policy.floor_minor === 100000, 'Потеряно название или гарантия');
+  check(JSON.stringify(saved.p_policy.tiers) === JSON.stringify(policy.tiers)
+    && JSON.stringify(saved.p_policy.automatic) === JSON.stringify(policy.automatic), 'Потеряны исходная точка или ступени автоматической схемы');
+  if (archive) {
+    check(saved.p_expected_version === 5 && saved.p_scheme === schemeId && saved.p_active === false && quotes.length === 0,
+      'При обновлении архива потеряна версия или заново автоматически рассчитана схема');
+  } else {
+    check(saved.p_expected_version === 0 && saved.p_scheme === null && saved.p_active === true && quotes.join() === secondPoint,
+      'Предложение этой точки сохранено с неправильной привязкой');
+  }
+  result.textContent = 'PASS';
+} catch (error) {
+  result.textContent = `FAIL ${error.message}`;
+}
+</script>
+</html>

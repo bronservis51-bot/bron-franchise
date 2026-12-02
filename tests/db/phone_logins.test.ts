@@ -144,27 +144,27 @@ it('does not silently modify a native phone sign-in or a historical company iden
  await t.expectError(FM,'select user_set_phone_login($1,$2)','forbidden',[tech,'+79995550154']);
 });
 
-it('actual staff form creates phone, pay and onboarding atomically; profile edits do not rename or reset',async()=>{
+it('actual staff form creates phone and onboarding atomically; profile edits do not rename or reset',async()=>{
  const settings={employee_kind:'employee',learning_enabled:true};
- const uid=await one<string>(OWNER,'select staff_profile_save_phone(null,$1,$2,$3,$4,array[$5::uuid],1250,25000,false,$6) j',
+ const uid=await one<string>(OWNER,'select staff_roster_save_phone(null,$1,$2,$3,$4,array[$5::uuid],$6) j',
   [partner,'Phone form','8 (999) 555-02-00','profile-password',location,JSON.stringify(settings)]);
  const before=(await t.admin<{phone:string;email:string;password:string;rate_bp:number;fee:number;learning_enabled:boolean}>(`select
   a.phone,a.email,u.encrypted_password as password,s.rate_bp,s.shift_fee_minor::int fee,s.learning_enabled
   from app_user a join auth.users u on u.id=a.id join staff_member s on s.user_id=a.id where a.id=$1`,[uid]))[0];
- expect({...before,password:undefined}).toEqual({phone:'79995550200',email:'79995550200@staff.bron.local',password:undefined,rate_bp:1250,fee:25000,learning_enabled:true});
- await one(OWNER,'select staff_profile_save_phone($1,$2,$3,$4,$5,array[$6::uuid],1500,40000,false,$7) j',
+ expect({...before,password:undefined}).toEqual({phone:'79995550200',email:'79995550200@staff.bron.local',password:undefined,rate_bp:0,fee:0,learning_enabled:true});
+ await one(OWNER,'select staff_roster_save_phone($1,$2,$3,$4,$5,array[$6::uuid],$7) j',
   [uid,partner,'Updated phone form','+79995550100','must-not-set-password',location,JSON.stringify(settings)]);
  const after=(await t.admin<{phone:string;email:string;password:string;rate_bp:number;fee:number}>(`select a.phone,a.email,
   u.encrypted_password as password,s.rate_bp,s.shift_fee_minor::int fee from app_user a join auth.users u on u.id=a.id
   join staff_member s on s.user_id=a.id where a.id=$1`,[uid]))[0];
- expect(after).toEqual({phone:before.phone,email:before.email,password:before.password,rate_bp:1500,fee:40000});
+ expect(after).toEqual({phone:before.phone,email:before.email,password:before.password,rate_bp:0,fee:0});
 });
 
 it('actual staff form rejects native phone collision and foreign scope before creating Auth rows',async()=>{
  const native=await one<string>(OWNER,"select staff_account_create($1,'Wrapper native','phone.wrapper.native','test-password',array[$2::uuid],false) j",[partner,location]);
  await t.admin("update auth.users set phone='+79995550201' where id=$1",[native]);
  const count=(await t.admin<{n:number}>('select count(*)::int n from auth.users'))[0].n;
- const sql='select staff_profile_save_phone(null,$1,$2,$3,$4,array[$5::uuid],1000,0,true,$6)';
+ const sql='select staff_roster_save_phone(null,$1,$2,$3,$4,array[$5::uuid],$6)';
  const settings=JSON.stringify({employee_kind:'employee',learning_enabled:true});
  await t.expectError(OWNER,sql,'validation',[partner,'Duplicate phone','+79995550201','test-password',location,settings]);
  await t.expectError(OTHER,sql,'forbidden',[partner,'Foreign phone','+79995550202','test-password',location,settings]);
@@ -173,8 +173,8 @@ it('actual staff form rejects native phone collision and foreign scope before cr
 
 it('late onboarding error rolls back actual form Auth/profile/roles and does not restore a blocked account',async()=>{
  const phone='79995550203';
- const sql='select staff_profile_save_phone(null,$1,$2,$3,$4,array[$5::uuid],1000,0,true,$6)';
- const settings=JSON.stringify({employee_kind:'trainee',learning_enabled:true,internship_from:'2026-11-20',internship_until:'2026-11-19',internship_floor_minor:50000});
+ const sql='select staff_roster_save_phone(null,$1,$2,$3,$4,array[$5::uuid],$6)';
+ const settings=JSON.stringify({employee_kind:'trainee',learning_enabled:true,internship_from:'2026-11-20',internship_until:'2026-11-19'});
  const counts=await t.admin('select (select count(*) from auth.users)::int users,(select count(*) from app_user)::int profiles,(select count(*) from staff_member)::int staff,(select count(*) from role_assignment)::int roles');
  await t.expectError(OWNER,sql,'validation',[partner,'Rollback phone',phone,'test-password',location,settings]);
  expect(await t.admin('select (select count(*) from auth.users)::int users,(select count(*) from app_user)::int profiles,(select count(*) from staff_member)::int staff,(select count(*) from role_assignment)::int roles')).toEqual(counts);
@@ -190,12 +190,13 @@ it('reserved phone cannot inherit another partner pending role or consume that r
  const before=await t.admin('select id,email,partner_id,role from pending_assignment where lower(email)=$1',[email]);
  const users=(await t.admin<{n:number}>('select count(*)::int n from auth.users'))[0].n;
  await t.expectError(OWNER,"select staff_account_create_phone($1,'Reserved staff',$2,'test-password',array[$3::uuid],false)",'validation',[partner,phone,location]);
- await t.expectError(OWNER,"select staff_profile_save_phone(null,$1,'Reserved form',$2,'test-password',array[$3::uuid],1000,0,true,$4)",'validation',
+ await t.expectError(OWNER,"select staff_roster_save_phone(null,$1,'Reserved form',$2,'test-password',array[$3::uuid],$4)",'validation',
   [partner,phone,location,JSON.stringify({employee_kind:'employee',learning_enabled:true})]);
  await t.expectError(FM,"select account_create_phone($1,'Reserved owner',$2,'test-password')",'validation',[partner,phone]);
- await t.expectError(OWNER,"select staff_create($1,'Legacy reserved',$2,'test-password',array[$3::uuid],1000,0)",'validation',[partner,phone,location]);
- await t.expectError(OWNER,"select staff_profile_save(null,$1,'Legacy reserved',$2,'test-password',array[$3::uuid],1000,0,true,$4)",'validation',
-  [partner,phone,location,JSON.stringify({employee_kind:'employee',learning_enabled:true})]);
+ await expect(t.as(OWNER,"select staff_create($1,'Legacy reserved',$2,'test-password',array[$3::uuid],1000,0)",[partner,phone,location]))
+  .rejects.toThrow('permission denied');
+ await expect(t.as(OWNER,"select staff_profile_save(null,$1,'Legacy reserved',$2,'test-password',array[$3::uuid],1000,0,true,$4)",
+  [partner,phone,location,JSON.stringify({employee_kind:'employee',learning_enabled:true})])).rejects.toThrow('permission denied');
  await t.expectError(FM,"select account_create($1,'Legacy reserved',$2,'test-password')",'validation',[partner,email]);
  await t.expectError(OWNER,'select user_set_phone_login($1,$2)','validation',[user,phone]);
  expect((await t.admin<{n:number}>('select count(*)::int n from auth.users'))[0].n).toBe(users);
@@ -220,7 +221,8 @@ it('common factory postcondition catches a reservation becoming visible after pr
  create trigger test_pending_visibility before insert on auth.users for each row execute function public.test_pending_visibility()`);
  try{
   await t.expectError(OWNER,"select staff_account_create_phone($1,'Raced claim',$2,'test-password',array[$3::uuid],false)",'validation',[partner,phone,location]);
-  await t.expectError(OWNER,"select staff_create($1,'Legacy raced claim',$2,'test-password',array[$3::uuid],1000,0)",'validation',[partner,phone,location]);
+  await t.expectError(OWNER,"select staff_roster_save_phone(null,$1,'Raced form',$2,'test-password',array[$3::uuid],$4)",'validation',
+   [partner,phone,location,JSON.stringify({employee_kind:'employee',learning_enabled:true})]);
   expect(await t.admin('select (select count(*) from auth.users)::int users,(select count(*) from app_user)::int profiles,(select count(*) from role_assignment)::int roles')).toEqual(counts);
   expect(await t.admin('select id,email,partner_id,role from pending_assignment where lower(email)=$1',[holder])).toEqual(pending);
   expect(await t.admin('select id from auth.users where email=$1',[email])).toHaveLength(0);

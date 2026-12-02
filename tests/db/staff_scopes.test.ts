@@ -3,6 +3,8 @@ import {createTestDb,type TestDb} from './harness';
 let t:TestDb,partner:string,other:string,a:string,b:string,day:string,manager:string,one:string,two:string,rotating:string;
 const OWNER='alpha.owner@demo.example.com',OTHER='beta.owner@demo.example.com',FM='fm@demo.example.com';
 const M='scope.manager@access.bron.local',ONE='scope.one@access.bron.local';
+const rosterEdit="select staff_roster_save_phone($1,$2,$3,'','',array[$4::uuid],$5)";
+const rosterSettings={employee_kind:'employee',learning_enabled:true};
 const create=async(login:string,locations:string[],isManager=false)=>(await t.as<{id:string}>(OWNER,'select staff_account_create($1,$2,$3,$4,$5,$6) id',[partner,login,login,'test-only-password',locations,isManager]))[0].id;
 beforeAll(async()=>{
  t=await createTestDb();
@@ -24,7 +26,7 @@ it('a point manager orders for own company and cannot grant roles, read owner fi
  await t.expectError(M,'select staff_access_set($1,$2,true,array[$3::uuid])','forbidden',[partner,one,a]);
  await t.expectError(M,'select finance_my(current_date,$1)','forbidden',[a]);
  await t.expectError(M,'select revenue_month($1,current_date)','forbidden',[a]);
- await t.expectError(M,"select motivation_set($1,'{\"floor_minor\":100000,\"tiers\":[{\"from_minor\":0,\"rate_bp\":1600,\"bonus_minor\":0}]}',0)",'forbidden',[partner]);
+ await t.expectError(M,'select location_pay_policy_set($1,null,null,null,0)','forbidden',[a]);
 });
 it('direct point/staff reads and monthly payroll expose only assigned points, including rotating staff',async()=>{
  const locations=await t.as<{id:string}>(M,'select id from location where partner_id=$1',[partner]);
@@ -43,9 +45,9 @@ it('direct point/staff reads and monthly payroll expose only assigned points, in
 it('managers may create/manage staff at own points but cannot move staff outside scope or alter rotating staff global access',async()=>{
  await t.as(M,"select staff_account_create($1,'Новый сотрудник','scope.new','test-only-password',array[$2::uuid],false)",[partner,a]);
  await t.expectError(M,"select staff_account_create($1,'Чужая точка','scope.wrong','test-only-password',array[$2::uuid],false)",'forbidden',[partner,b]);
- await t.as(M,"select staff_update($1,'Имя сотрудника',array[$2::uuid],1700,50000)",[one,a]);
- await t.expectError(M,"select staff_update($1,'Попытка переноса',array[$2::uuid],1700,50000)",'forbidden',[one,b]);
- await t.expectError(M,"select staff_update($1,'Сотрудник двух точек',array[$2::uuid],1700,50000)",'not-found',[rotating,a]);
+ await t.as(M,rosterEdit,[one,partner,'Имя сотрудника',a,rosterSettings]);
+ await t.expectError(M,rosterEdit,'forbidden',[one,partner,'Попытка переноса',b,rosterSettings]);
+ await t.expectError(M,rosterEdit,'forbidden',[rotating,partner,'Сотрудник двух точек',a,rosterSettings]);
  await t.expectError(M,"select user_set_password($1,'another-test-password')",'forbidden',[rotating]);
  await t.expectError(M,'select staff_set_active($1,false)','not-found',[two]);
  await t.expectError(M,"select user_set_password($1,'another-test-password')",'forbidden',[manager]);
@@ -65,7 +67,7 @@ it('franchisee promotes an existing employee; demotion/rotation preserve history
  await t.expectError(ONE,'select team_revenue_month($1,current_date)','forbidden',[partner]);
  expect((await t.as<{j:any[]}>(OWNER,'select team_list($1) j',[partner]))[0].j.some(x=>x.user_id===one)).toBe(false);
  await t.expectError(OWNER,'select team_set_active($1,$2,true)','forbidden',[partner,one]);
- await t.as(OWNER,"select staff_update($1,'Сотрудник двух точек',array[$2::uuid],1700,50000)",[rotating,b]);
+ await t.as(OWNER,rosterEdit,[rotating,partner,'Сотрудник двух точек',b,rosterSettings]);
  expect(await t.admin('select id,location_id,total_minor,earned_minor from work_shift where employee_id=$1 order by id',[rotating])).toEqual(shiftsBefore);
 });
 it('foreign owners, anonymous callers and revoked JWTs cannot use scoped commands',async()=>{

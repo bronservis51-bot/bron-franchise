@@ -6,7 +6,7 @@ beforeAll(async()=>{
  t=await createTestDb();
  partner=(await t.admin<{id:string}>("select id from partner where code='ALPHA'"))[0].id;
  other=(await t.admin<{id:string}>("select id from partner where code='BETA'"))[0].id;
- loc=(await t.admin<{id:string}>('select id from location where partner_id=$1 limit 1',[partner]))[0].id;
+ loc=(await t.admin<{id:string}>("select id from location where partner_id=$1 and code='ALPHA-1'",[partner]))[0].id;
  article=(await t.admin<{id:string}>("select id from article where status='published' limit 1"))[0].id;
  tech=(await t.as<{id:string}>(FM,"select support_account_create('Техник','qa.tech','test-only-password') id"))[0].id;
 },180000);
@@ -43,18 +43,26 @@ it('routes by explicit category, isolates queues, allows controlled transfer, re
 it('uses supplied seven tiers at exact boundaries, preserves old shifts and snapshots new terms',async()=>{
  const cases=[[0,100000],[499999,100000],[500000,100000],[600000,114000],[800000,160000],[1000000,240000],[1300000,319000],[1800000,480000]];
  for(const [cash,earned] of cases) expect(Number((await t.admin<{v:number}>('select app_private.motivation_pay($1,app_private.motivation_default()) v',[cash]))[0].v)).toBe(earned);
+ const [{policy}]=await t.admin<{policy:Record<string,unknown>}>('select app_private.motivation_default() policy');
+ const [{id: first}]=await t.as<{id:string}>(OWNER,'select pay_scheme_save($1,null,0,$2,true) id',
+  [partner,{...policy,name:'Семь ступеней точки'}]);
+ const [{revision}]=await t.admin<{revision:number}>(
+  'select max(revision)::int revision from app_private.location_pay_policy_version where location_id=$1',[loc]);
+ await t.as(OWNER,'select location_pay_policy_set($1,$2,1,null,$3)',[loc,first,revision]);
  const uid=(await t.as<{id:string}>(OWNER,"select staff_account_create($1,'Новый продавец','qa.seller','test-only-password',array[$2::uuid],false) id",[partner,loc]))[0].id;
  await t.as('qa.seller@access.bron.local','select shift_open($1)',[loc]);
  const s=(await t.admin<{id:string;pay_policy:unknown}>('select id,pay_policy from work_shift where employee_id=$1',[uid]))[0];
  const oldPolicy=s.pay_policy;
- const policy=(await t.admin<{p:any}>('select app_private.motivation_default() p'))[0].p;
- await t.as(OWNER,'select motivation_set($1,$2,0)',[partner,JSON.stringify({...policy,floor_minor:150000})]);
+ const [{id: second}]=await t.as<{id:string}>(OWNER,'select pay_scheme_save($1,null,0,$2,true) id',
+  [partner,{...policy,name:'Новая схема точки',floor_minor:150000}]);
+ await t.as(OWNER,'select location_pay_policy_set($1,$2,1,null,$3)',[loc,second,revision+1]);
  await t.as('qa.seller@access.bron.local','select shift_close($1,1000000,0,null)',[s.id]);
  const saved=(await t.admin<{earned_minor:number;pay_policy:unknown}>('select earned_minor,pay_policy from work_shift where id=$1',[s.id]))[0];
- expect(saved.pay_policy).toEqual(oldPolicy);expect(Number(saved.earned_minor)).toBe(180000);
- await t.expectError(OTHER,'select motivation_get($1)','forbidden',[partner]);
- await t.expectError(OWNER,'select motivation_set($1,$2,0)','version-conflict',[partner,JSON.stringify(policy)]);
- await t.expectError(OWNER,"select motivation_set($1,'{\"floor_minor\":1000,\"tiers\":[]}',1)",'validation',[partner]);
+ expect(saved.pay_policy).toEqual(oldPolicy);expect(Number(saved.earned_minor)).toBe(240000);
+ await t.expectError(OTHER,'select location_pay_policy_list($1)','forbidden',[partner]);
+ await t.expectError(OWNER,'select location_pay_policy_set($1,$2,1,null,$3)','version-conflict',[loc,first,revision+1]);
+ await t.expectError(OWNER,'select pay_scheme_save($1,null,0,$2,true)','validation',
+  [partner,{name:'Пустая схема',floor_minor:1000,tiers:[]}]);
 });
 
 it('owner creates a working manager, manager cannot elevate peers or touch other partners',async()=>{

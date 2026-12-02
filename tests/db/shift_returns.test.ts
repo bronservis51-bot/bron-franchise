@@ -45,7 +45,7 @@ it('records a return greater than sales together with the shift and counts it on
   const args = [200_000, 100_000, 400_000, crypto.randomUUID(), null, location, day, null, null, null];
   await t.expectError(WORKER, RPC, 'validation', args.with(2, -1));
   const receipt = await record(args);
-  expect(receipt.shift).toMatchObject({ return_minor: 400_000, earned_minor: 100_000 });
+  expect(receipt.shift).toMatchObject({ return_minor: 400_000, earned_minor: 145_000 });
   expect(await record(args)).toEqual(receipt);
   await t.expectError(WORKER, RPC, 'idempotency-conflict', args.with(2, 410_000));
   const statement = await finance();

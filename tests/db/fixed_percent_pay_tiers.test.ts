@@ -14,7 +14,7 @@ type Shift = { id: string; revision: number; earned_minor: number; rate_bp: numb
 let db: TestDb, partner: string, first: string, second: string, employee: string, today: string, yesterday: string;
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb({ prePointPayroll: true });
   [{ id: partner }] = await db.admin<{ id: string }>("select id from partner where code='ALPHA'");
   [{ id: first }, { id: second }] = await db.admin<{ id: string }>(`insert into public.location(code,name,city,partner_id,currency,opened_on,timezone)
     values ('qa-tier-add-one','Первая','Город',$1,'RUB','2020-01-01','UTC'),

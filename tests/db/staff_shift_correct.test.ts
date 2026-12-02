@@ -6,6 +6,7 @@ const OTHER = 'beta.owner@demo.example.com';
 const CORRECT = 'select public.staff_shift_correct($1,$2,$3,$4,$5,$6) result';
 type Stored = { id: string; day: string; revision: number; earned_minor: number; pay_policy: unknown; closed_at: string };
 let db: TestDb, owner: string, partner: string, location: string, today: string, user: string, email: string, shift: Stored;
+let originalScheme: string, updatedScheme: string;
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -14,8 +15,18 @@ beforeAll(async () => {
     select id, partner_id, app_private.local_today(id)::text today from location where code='ALPHA-1'
   `);
   ({ id: location, partner_id: partner, today } = point);
+  [{ id: originalScheme }] = await db.as<{ id: string }>(OWNER,'select pay_scheme_save($1,null,0,$2,true) id',
+    [partner,{ name: 'Исходная схема точки',mode:'legacy',rate_bp:1000,fee_minor:20000 }]);
+  [{ id: updatedScheme }] = await db.as<{ id: string }>(OWNER,'select pay_scheme_save($1,null,0,$2,true) id',
+    [partner,{ name: 'Новая схема точки',mode:'legacy',rate_bp:5000,fee_minor:60000 }]);
 }, 180_000);
 afterAll(async () => db?.db.close());
+
+async function assignScheme(id: string) {
+  const [{ revision }] = await db.admin<{revision:number}>(
+    'select coalesce(max(revision),0)::int revision from app_private.location_pay_policy_version where location_id=$1',[location]);
+  await db.as(OWNER,'select location_pay_policy_set($1,$2,1,$3,$4)',[location,id,today,revision]);
+}
 
 beforeEach(async () => {
   const login = 'edit.' + crypto.randomUUID().slice(0, 8);
@@ -23,7 +34,7 @@ beforeEach(async () => {
     "select staff_account_create($1,'Тест исправления',$2,'test-only-password',array[$3::uuid],false) id",
     [partner, login, location]))[0].id;
   email = login + '@access.bron.local';
-  await db.admin('update staff_member set use_partner_motivation=false,rate_bp=1000,shift_fee_minor=20000 where user_id=$1', [user]);
+  await assignScheme(originalScheme);
   const [receipt] = await db.as<{ data: { shift: Stored } }>(email,
     "select shift_submit($1,$2,10000,20000,$3,'Запись сотрудника') data", [location, today, crypto.randomUUID()]);
   shift = (await db.admin<Stored>(`
@@ -43,7 +54,7 @@ async function payroll() {
 it('allows the responsible franchisee to correct expired employee totals while preserving the snapshot, close time and employee comment', async () => {
   expect(await payroll()).toMatchObject({ id: shift.id, cash_minor: 10000, card_minor: 20000, revision: shift.revision, can_correct: true, submitted_without_open: true });
   await db.expectError(email, 'select shift_close_versioned($1,100000,50000,$2,$3,null)', 'period-locked', [shift.id, shift.revision, crypto.randomUUID()]);
-  await db.admin('update staff_member set rate_bp=5000,shift_fee_minor=60000 where user_id=$1', [user]);
+  await assignScheme(updatedScheme);
   const [declared] = await db.admin<{ total: number; version: string }>(`
     select sum(total_minor) + 150000 total, app_private.revenue_day_version($1,$2) version
     from daily_revenue where location_id=$1 and day=$2 and employee_id is not null

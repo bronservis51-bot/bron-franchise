@@ -6,7 +6,7 @@ const OWNER='alpha.owner@demo.example.com', OTHER='beta.owner@demo.example.com',
 let t: TestDb, partner: string, location: string, user: string;
 const result=async(email:string,sql:string,args:unknown[]=[]) => (await t.as<{j:any}>(email,`${sql} j`,args))[0].j;
 beforeAll(async()=>{
- t=await createTestDb();
+ t=await createTestDb({ prePointPayroll: true });
  partner=(await t.admin<{id:string}>("select id from partner where code='ALPHA'"))[0].id;
  location=(await t.admin<{id:string}>('select id from location where partner_id=$1 and status=\'active\' order by id limit 1',[partner]))[0].id;
  user=(await t.as<{id:string}>(OWNER,"select staff_account_create($1,'Дневной расчёт','daily.pay','test-only-password',array[$2::uuid],false) id",[partner,location]))[0].id;
