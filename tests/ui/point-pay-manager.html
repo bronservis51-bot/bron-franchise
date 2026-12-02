@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>Настройка оплаты точки менеджером сети</title>
+<output id="result">Проверка…</output><iframe id="app" height="940" title="Кабинет на вымышленных данных"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+frame.width = String(Number(params.get('width')) || 390);
+frame.height = String(Number(params.get('height')) || 940);
+frame.src = '/tests/ui/responsive-app.html?role=manager&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
+
+function check(value, message) { if (!value) throw new Error(message); }
+async function until(read, message) {
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  throw new Error(message);
+}
+
+try {
+  await until(() => frame.contentDocument.querySelector('main button, main a'), 'Кабинет не открылся');
+  const app = frame.contentWindow, doc = app.document, original = app.fetch;
+  function button(label, scope = doc) {
+    return [...scope.querySelectorAll('button')]
+      .find(element => element.textContent.trim() === label && element.getClientRects().length);
+  }
+  function field(label, scope) {
+    return [...scope.querySelectorAll('label')]
+      .find(element => element.textContent.trim().replace(/\*$/, '').trim() === label && element.control?.getClientRects().length)?.control;
+  }
+  function fill(input, value) {
+    Object.getOwnPropertyDescriptor(app.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new app.Event('input', { bubbles: true }));
+  }
+  const point = {
+    location_id: 'qa-location', location_name: 'Тестовая точка менеджера сети', currency: 'RUB',
+    today: '2026-12-02', revision: 3, effective_from: '2026-11-25',
+    policy: { name: 'Текущая оплата точки', mode: 'legacy', fee_minor: 12300, rate_bp: 750 },
+    scheme_id: 'qa-current', scheme_version: 1, scheduled: [],
+  };
+  const writes = [], reads = [], catalogueCalls = [];
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const rpc = url.pathname.split('/').at(-1);
+    if (rpc === 'location_pay_policy_list') {
+      reads.push(JSON.parse(init.body));
+      return app.Response.json([point]);
+    }
+    if (rpc === 'location_pay_policy_update') {
+      const body = JSON.parse(init.body);
+      writes.push(body);
+      point.revision += 1;
+      point.scheduled = [{ effective_from: body.p_effective_from, policy: body.p_policy }];
+      return app.Response.json(null);
+    }
+    if (['pay_scheme_list', 'pay_scheme_save', 'pay_scheme_apply', 'location_pay_policy_create', 'location_pay_policy_set'].includes(rpc)) {
+      catalogueCalls.push(rpc);
+      return app.Response.json(rpc === 'pay_scheme_list' ? [] : null);
+    }
+    return original(request, init);
+  };
+
+  app.location.hash = '#/partners/qa-partner';
+  const team = await until(() => [...doc.querySelectorAll('.partner-section-nav a')]
+    .find(link => link.textContent.trim() === 'Команда'), 'Нет раздела команды в карточке франчайзи');
+  team.click();
+  const pay = await until(() => button('Оплата'), 'Менеджеру сети недоступна настройка оплаты точки');
+  check(app.location.hash.includes('/partners/qa-partner?section=team'), 'Настройка открыта вне карточки франчайзи');
+  pay.click();
+  const edit = await until(() => [...doc.querySelectorAll('li')]
+    .find(row => row.querySelector('strong')?.textContent === point.location_name)?.querySelector('button'), 'Нет настройки нужной точки');
+  check(reads.length > 0 && reads.every(read => read.p_partner === 'qa-partner'), 'Оплата загружена вне карточки выбранного франчайзи');
+  check(!button('Создать схему') && !doc.body.innerText.includes('Сохранённые схемы'), 'Менеджеру предложен отдельный каталог схем');
+  edit.click();
+  const dialog = await until(() => doc.querySelector('dialog[open]'), 'Нет редактора оплаты точки');
+  const method = await until(() => field('Схема оплаты', dialog), 'Нет единственного селектора «Схема оплаты»');
+  check(dialog.querySelectorAll('select').length === 1 && method.selectedOptions[0]?.textContent.trim() === 'Фикс + процент',
+    'Редактор не открыл текущий способ начисления точки');
+  const methods = [...method.options].map(option => option.textContent.trim());
+  check(methods.includes('Своя схема') && !methods.some(label => label.includes('Сохранённая')),
+    'В выборе метода отсутствует своя схема или есть сохранённые шаблоны');
+  const rate = field('Доля выручки, %', dialog);
+  check(field('Ставка за выход, ₽', dialog)?.value === '123' && rate?.value === '7,5', 'Редактор не подставил текущую формулу точки');
+  check(!field('Название схемы', dialog), 'Редактор требует создать отдельную схему');
+  fill(rate, '12,25');
+  fill(field('Действует с', dialog), '2026-12-04');
+  const save = await until(() => {
+    const action = button('Сохранить', dialog);
+    return action && !action.disabled && action;
+  }, 'Нельзя сохранить обновлённую схему точки');
+  check(dialog.scrollWidth <= dialog.clientWidth + 2 && doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 2,
+    'Редактор оплаты шире экрана');
+  save.click();
+  await until(() => !doc.querySelector('dialog[open]'), 'Редактор не подтвердил сохранение точки');
+  const sent = writes[0];
+  check(writes.length === 1 && sent.p_location === point.location_id && sent.p_effective_from === '2026-12-04'
+    && sent.p_expected_revision === 3 && sent.p_policy.mode === 'legacy' && sent.p_policy.fee_minor === 12300
+    && sent.p_policy.rate_bp === 1225 && !('p_scheme' in sent), 'Сохранение не передало формулу, дату и версию именно этой точки');
+  await until(() => doc.body.innerText.includes('04.12.2026'), 'В карточке точки не появилась дата новой схемы');
+  check(!catalogueCalls.length, 'Настройка точки обращается к каталогу или отдельному назначению');
+  result.textContent = 'PASS';
+} catch (error) {
+  result.textContent = 'FAIL ' + error.message;
+}
+</script></html>

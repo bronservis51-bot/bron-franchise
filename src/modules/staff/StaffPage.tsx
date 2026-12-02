@@ -10,7 +10,6 @@ import { ActionError, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataS
 import { CopyCredential, CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import { localized, useLocale, type Language } from '../../platform/locale';
-import { PayCatalogue } from './PaySchemes';
 import { LocationPayPanel } from './LocationPay';
 import { ShiftReview, useOpenShifts } from './ShiftReview';
 import { AutomaticPayReview } from './AutomaticPayReview';
@@ -474,7 +473,6 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
       </section>}
       {visibleSection === 'pay' && canSetAccess && <section className="stack" aria-label={t('Оплата', 'Ücret')}>
         <LocationPayPanel partner={partnerId} />
-        <DataState query={locs} skeleton={1}>{() => <PayCatalogue partner={partnerId} currency={currency} />}</DataState>
       </section>}
       {correction && me && canManageEmployees && <ClosedShiftCorrection employee={correction.employee} shift={correction.shift}
         currency={currency} userId={me.user.id} onClose={() => setCorrection(null)} />}

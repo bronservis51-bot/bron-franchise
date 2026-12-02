@@ -1,11 +1,10 @@
-import type { NamedPay } from './PaySchemes';
 import type { PayPolicy, ShiftPolicy } from './Motivation';
 import { captureSession, command } from '../../platform/backend';
 import { operationKey } from '../../platform/operation';
 import { sendOrQueue } from '../../platform/outbox';
 
 type PointShiftPolicy = (ShiftPolicy & {
-  point_pay?: { location_id: string; effective_from: string; scheme_id: string; scheme_version: number };
+  point_pay?: { location_id: string; effective_from: string; scheme_id: string | null; scheme_version: number | null };
   point_pay_error?: 'automatic_fallback_mismatch';
 }) | { point_pay_error: 'missing_scheme'; additional_point?: boolean };
 
@@ -25,9 +24,10 @@ export interface StaffHomeData {
 export type StaffPosition = 'trainee' | 'sales_manager' | 'manager';
 export interface StaffAccess { view_staff: boolean; create_staff: boolean; procurement: boolean; manage_pay?: boolean }
 export type CustomShiftPay = PayPolicy & { name: string };
+export type LocationPayTerms = ShiftPolicy & { name: string };
 
 interface LocationPayAssignment {
-  policy: NamedPay | null;
+  policy: LocationPayTerms | null;
   scheme_id: string | null;
   scheme_version: number | null;
 }
@@ -90,8 +90,8 @@ export const shiftCancel = (shift: string) => command('shift_cancel', { shift })
 
 export const staffList = (partner: string, month: string) => command<StaffRow[]>('staff_list', { partner, month });
 export const locationPayPolicies = (partner: string) => command<LocationPayPolicy[]>('location_pay_policy_list', { partner });
-export const locationPaySet = (args: { location: string; scheme: string | null; scheme_version: number | null;
-  effective_from: string | null; expected_revision: number }) => command('location_pay_policy_set', args);
+export const locationPayUpdate = (args: { location: string; policy: LocationPayTerms;
+  effective_from: string | null; expected_revision: number }) => command('location_pay_policy_update', args);
 export const staffSetActive = (user: string, active: boolean) => command('staff_set_active', { user, active });
 export const userSetPassword = (user: string, password: string) => command('user_set_password', { user, password });
 

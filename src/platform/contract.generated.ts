@@ -69,6 +69,7 @@ export const CONTRACT = {
   location_pay_policy_create: { args: ['location', 'policy', 'effective_from', 'expected_revision'], returns: 'void' },
   location_pay_policy_list: { args: ['partner'], returns: 'scalar' },
   location_pay_policy_set: { args: ['location', 'scheme', 'scheme_version', 'effective_from', 'expected_revision'], returns: 'void' },
+  location_pay_policy_update: { args: ['location', 'policy', 'effective_from', 'expected_revision'], returns: 'void' },
   location_save: { args: ['id', 'partner', 'name', 'city', 'address', 'status', 'opened_on'], returns: 'scalar' },
   location_save_checked: { args: ['id', 'partner', 'name', 'city', 'address', 'status', 'opened_on', 'expected_updated_at'], returns: 'scalar' },
   manager_company_expense_delete: { args: ['id'], returns: 'void' },

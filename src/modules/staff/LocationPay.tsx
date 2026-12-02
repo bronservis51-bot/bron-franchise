@@ -1,29 +1,36 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { command, toAppError, type ErrorCode } from '../../platform/backend';
+import { toAppError, type ErrorCode } from '../../platform/backend';
 import { formatDate } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { sameJson } from '../../platform/offline';
-import { Button, Card, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
+import { Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
-import { locationPayPolicies, locationPaySet, type LocationPayPolicy } from './api';
-import { PayExample } from './Motivation';
-import { AutomaticPayDraftPreview, ManualPayFields, isManualPayMethod, useAutomaticPayDraft, usePayDraft, usePaySchemes,
-  type NamedPay, type PayScheme } from './PaySchemes';
+import { locationPayPolicies, locationPayUpdate, type LocationPayPolicy, type LocationPayTerms } from './api';
+import { PayExample, fixedPayHasPercent } from './Motivation';
+import { AutomaticPayDraftPreview, ManualPayFields, isManualPayMethod, useAutomaticPayDraft, usePayDraft } from './PointPayFields';
 
-function defaultSchemeName(label: string, pointName: string, schemes: PayScheme[]) {
-  const taken = new Set(schemes.map(scheme => scheme.policy.name.trim().toLowerCase()));
-  const base = `${label} · ${pointName}`.slice(0, 100).trimEnd();
-  let name = base;
-  for (let number = 2; taken.has(name.toLowerCase()); number += 1) {
-    const suffix = ` (${number})`;
-    name = base.slice(0, 100 - suffix.length).trimEnd() + suffix;
-  }
-  return name;
+const methodLabels = {
+  automatic: ['Автоматический расчёт', 'Otomatik hesaplama'],
+  'fixed-only': ['Фикс', 'Sabit ücret'],
+  fixed: ['Фикс + процент', 'Sabit ücret + yüzde'],
+  tiers: ['Своя схема', 'Özel plan'],
+} as const;
+type PointPayMethod = keyof typeof methodLabels;
+
+function payMethod(policy: LocationPayTerms | null): PointPayMethod | '' {
+  if (!policy) return '';
+  if ('mode' in policy) return fixedPayHasPercent(policy) ? 'fixed' : 'fixed-only';
+  return policy.automatic ? 'automatic' : 'tiers';
 }
 
-type PointAssignment = { scheme: PayScheme } | { policy: NamedPay };
-type PointSave = { assignment: PointAssignment; effectiveFrom: string | null; revision: number };
+function isZeroPay(policy: LocationPayTerms) {
+  return 'mode' in policy
+    ? !policy.fee_minor && !policy.rate_bp && !policy.rate_tiers?.some(tier => tier.rate_bp)
+    : !policy.floor_minor && !policy.tiers.some(tier => tier.rate_bp || tier.bonus_minor);
+}
+
+type PointSave = { policy: LocationPayTerms; effectiveFrom: string | null; revision: number };
 
 function uncertainSave(code?: ErrorCode) {
   return code === 'external-unavailable' || code === 'offline';
@@ -31,12 +38,8 @@ function uncertainSave(code?: ErrorCode) {
 
 function isAssigned(point: LocationPayPolicy, request: PointSave) {
   if (point.revision <= request.revision) return false;
-  const version = [point, ...point.scheduled].find(row => row.effective_from === (request.effectiveFrom ?? point.today));
-  if (!version) return false;
-  const assignment = request.assignment;
-  return 'scheme' in assignment
-    ? version.scheme_id === assignment.scheme.id && version.scheme_version === assignment.scheme.version
-    : sameJson(version.policy, assignment.policy);
+  const effective = request.effectiveFrom ?? point.today;
+  return [point, ...point.scheduled].some(row => row.effective_from === effective && sameJson(row.policy, request.policy));
 }
 
 function LocationPayEditor({ partner, point, latestPoint, onClose }: {
@@ -45,42 +48,37 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   const { t, locale } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
-  const catalogue = usePaySchemes(partner);
-  const [source, setSource] = useState<'saved' | 'automatic' | 'manual'>('saved');
-  const [selection, setSelection] = useState<PayScheme>();
+  const initialMethod = payMethod(point.policy);
+  const [method, setMethod] = useState(initialMethod);
   const [date, setDate] = useState('');
   const [revision, setRevision] = useState(point.revision);
-  const [name, setName] = useState<string>();
-  const draft = usePayDraft();
-  const automaticDraft = useAutomaticPayDraft(source === 'automatic' && point.currency === 'RUB' ? point.location_id : undefined);
-  const method = source === 'manual' ? draft.mode : source;
-  const methodLabels = {
-    saved: t('Сохранённая схема', 'Kayıtlı plan'),
-    automatic: t('Автоматический расчёт', 'Otomatik hesaplama'),
-    'fixed-only': t('Фикс', 'Sabit ücret'),
-    fixed: t('Фикс + процент', 'Sabit ücret + yüzde'),
-    tiers: t('Свои ступени', 'Özel kademeler'),
+  const [recalculate, setRecalculate] = useState(false);
+  const [zeroConfirmed, setZeroConfirmed] = useState(false);
+  const storedAutomatic = initialMethod === 'automatic' ? point.policy : null;
+  const draft = usePayDraft(storedAutomatic ? undefined : point.policy ?? undefined);
+  const automaticAllowed = point.currency === 'RUB';
+  const usesQuote = method === 'automatic' && (!storedAutomatic || recalculate);
+  const automaticDraft = useAutomaticPayDraft(usesQuote && automaticAllowed ? point.location_id : undefined);
+  const waitingForQuote = automaticDraft.quote.fetchStatus !== 'idle';
+  const formula = method === 'automatic' ? (usesQuote ? automaticDraft.policy : storedAutomatic) : draft.policy;
+  const policy: LocationPayTerms | null = method && formula ? {
+    ...formula, name: method === initialMethod && point.policy && !recalculate ? point.policy.name : methodLabels[method][0],
+  } : null;
+  const changed = method !== initialMethod || !sameJson(policy, point.policy);
+  const dirty = Boolean(date || changed || recalculate);
+  const needsZeroConfirmation = !point.policy && policy && isManualPayMethod(method) && isZeroPay(policy);
+  const quoteReady = method !== 'automatic' || (automaticAllowed && (!usesQuote || (!waitingForQuote && automaticDraft.canSave)));
+  const refreshQuote = () => {
+    automaticDraft.acceptStarter(false);
+    void qc.invalidateQueries({ queryKey: ['automatic-pay-preview', point.location_id], refetchType: 'none' });
   };
-  const schemeName = name ?? defaultSchemeName(methodLabels[method], point.location_name, catalogue.data ?? []);
-  const schemes = (catalogue.data ?? []).filter(scheme => {
-    const automatic = 'tiers' in scheme.policy ? scheme.policy.automatic : undefined;
-    return scheme.active && (!automatic || (automatic.location_id === point.location_id && automatic.currency === point.currency));
-  });
-  const formula = source === 'automatic' ? automaticDraft.policy : draft.policy;
-  const assignment: PointAssignment | null = source === 'saved' ? (selection ? { scheme: selection } : null)
-    : formula && schemeName.trim() && (source !== 'automatic' || automaticDraft.canSave)
-      ? { policy: { ...formula, name: schemeName.trim() } } : null;
   const save = useMutation({
-    mutationFn: ({ assignment: selected, effectiveFrom, revision }: PointSave) => {
-      const request = { location: point.location_id, effective_from: effectiveFrom, expected_revision: revision };
-      return 'scheme' in selected
-        ? locationPaySet({ ...request, scheme: selected.scheme.id, scheme_version: selected.scheme.version })
-        : command('location_pay_policy_create', { ...request, policy: selected.policy });
-    },
+    mutationFn: ({ policy, effectiveFrom, revision }: PointSave) => locationPayUpdate({
+      location: point.location_id, policy, effective_from: effectiveFrom, expected_revision: revision,
+    }),
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['location-pay', partner] }),
-        qc.invalidateQueries({ queryKey: ['pay-schemes', partner] }),
         qc.invalidateQueries({ queryKey: ['staff-list', partner] }),
         qc.invalidateQueries({ queryKey: ['automatic-pay-days', partner] }),
         qc.invalidateQueries({ queryKey: ['staff'] }),
@@ -91,31 +89,23 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
     onError: async error => {
       const code = toAppError(error).code;
       if (code === 'version-conflict' || uncertainSave(code)) {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ['location-pay', partner] }),
-          qc.invalidateQueries({ queryKey: ['pay-schemes', partner] }),
-        ]);
+        await qc.invalidateQueries({ queryKey: ['location-pay', partner] });
       }
     },
   });
   const error = save.error ? toAppError(save.error).code : undefined;
-  const attempted = save.variables?.assignment;
-  const attemptedScheme = attempted && 'scheme' in attempted ? attempted.scheme : undefined;
-  const latestAttempted = schemes.find(scheme => scheme.id === attemptedScheme?.id);
-  const newVersion = latestPoint && (latestPoint.revision !== revision
-    || (attemptedScheme && latestAttempted?.version !== attemptedScheme.version));
+  const newVersion = latestPoint && latestPoint.revision !== revision;
   const needsReview = error === 'version-conflict' || (uncertainSave(error) && Boolean(newVersion));
   const alreadyAssigned = uncertainSave(error) && latestPoint && save.variables && isAssigned(latestPoint, save.variables);
-  const canSave = Boolean(assignment && !needsReview && !alreadyAssigned);
+  const canSave = Boolean(policy && (date || changed) && quoteReady && (!needsZeroConfirmation || zeroConfirmed)
+    && !needsReview && !alreadyAssigned);
   return <ConfirmDialog open title={t('Схема оплаты точки', 'Mağaza ücret planı')}
     confirmLabel={alreadyAssigned ? undefined : t('Сохранить', 'Kaydet')}
     cancelLabel={alreadyAssigned ? t('Закрыть', 'Kapat') : undefined}
-    disabled={!canSave} dirty={!alreadyAssigned && Boolean(date || selection || source !== 'saved')}
+    disabled={!canSave} dirty={!alreadyAssigned && dirty}
     busy={save.isPending} error={alreadyAssigned ? undefined : save.error}
     onClose={onClose} onConfirm={() => {
-      if (!canSave || !assignment) return;
-      if ('policy' in assignment) setName(assignment.policy.name);
-      save.mutate({ assignment, revision, effectiveFrom: date || null });
+      if (canSave && policy) save.mutate({ policy, revision, effectiveFrom: date || null });
     }}>
     <div className="pay-settings"><div className="pay-layout">
       <p><strong>{point.location_name}</strong></p>
@@ -123,75 +113,88 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
       {!alreadyAssigned && needsReview && latestPoint && <div className="pay-fields">
         <p><strong>{t('Актуальные назначения точки', 'Mağazanın güncel planları')}</strong></p>
         <PointPaySummary point={latestPoint} />
+        <LatestPayPreview point={latestPoint} date={date || latestPoint.today} />
         <Button size="sm" disabled={!newVersion} onClick={() => {
           setRevision(latestPoint.revision);
-          setSelection(selected => schemes.find(scheme => scheme.id === selected?.id));
           save.reset();
         }}>{t('Принять актуальную версию', 'Güncel sürümü kabul et')}</Button>
       </div>}
       {!alreadyAssigned && <>
-      <Field label={t('Способ расчёта', 'Hesaplama yöntemi')}
-        help={point.currency !== 'RUB' ? t('Автоматический расчёт доступен на точках с выручкой в рублях.',
-          'Otomatik hesaplama, cirosu ruble olan mağazalarda kullanılabilir.') : undefined}>{(id, describedBy) =>
-        <Select id={id} value={method} aria-describedby={describedBy} onChange={event => {
-          const value = event.target.value;
-          automaticDraft.acceptStarter(false);
-          if (value === 'saved' || value === 'automatic') setSource(value);
-          else if (isManualPayMethod(value)) {
-            draft.changeMode(value);
-            setSource('manual');
-          }
-        }}>
-          <option value="saved">{methodLabels.saved}</option>
-          <option value="automatic" disabled={point.currency !== 'RUB'}>{methodLabels.automatic}</option>
-          <option value="fixed-only">{methodLabels['fixed-only']}</option>
-          <option value="fixed">{methodLabels.fixed}</option>
-          <option value="tiers">{methodLabels.tiers}</option>
-        </Select>}
-      </Field>
-      {source === 'saved' ? <>
-        <Field label={t('Схема оплаты точки', 'Mağaza ücret planı')} required>
-          {id => <Select id={id} value={selection?.id ?? ''}
-            onChange={event => setSelection(schemes.find(scheme => scheme.id === event.target.value))}>
-            <option value="">{t('Выберите схему', 'Planı seçin')}</option>
-            {schemes.map(scheme => <option key={scheme.id} value={scheme.id}>{scheme.policy.name}</option>)}
+        <Field label={t('Схема оплаты', 'Ücret planı')}
+          help={!automaticAllowed ? t('Автоматический расчёт доступен на точках с выручкой в рублях.',
+            'Otomatik hesaplama, cirosu ruble olan mağazalarda kullanılabilir.') : undefined}>{(id, describedBy) =>
+          <Select id={id} value={method} aria-describedby={describedBy} onChange={event => {
+            const value = event.target.value;
+            if (isManualPayMethod(value)) draft.changeMode(value);
+            else if (value === 'automatic' && automaticAllowed) {
+              if (!storedAutomatic) refreshQuote();
+            } else return;
+            setRecalculate(false);
+            setZeroConfirmed(false);
+            setMethod(value);
+          }}>
+            <option value="" disabled hidden>{t('Выберите схему', 'Planı seçin')}</option>
+            {Object.entries(methodLabels).map(([id, [ru, tr]]) =>
+              <option key={id} value={id} disabled={id === 'automatic' && !automaticAllowed}>{t(ru, tr)}</option>)}
           </Select>}
         </Field>
-        {catalogue.isError && <DataState query={catalogue}>{() => null}</DataState>}
-        {catalogue.isSuccess && !schemes.length && <p className="pay-help">{t('Для этой точки пока нет сохранённых схем.',
-          'Bu mağaza için kayıtlı plan bulunmuyor.')}</p>}
-        {selection && <PayExample currency={point.currency} policy={selection.policy}
-          automaticMode={'tiers' in selection.policy && Boolean(selection.policy.automatic)} />}
-      </> : <>
-        <Field label={t('Название схемы', 'Plan adı')} required>{id =>
-          <Input id={id} maxLength={100} value={schemeName} onChange={event => setName(event.target.value)} />}
+        {method === 'automatic' && <>
+          {usesQuote ? (waitingForQuote
+            ? <p className="pay-help" role="status">{t('Загружаем расчёт для точки…', 'Mağaza için hesaplama yükleniyor…')}</p>
+            : <AutomaticPayDraftPreview draft={automaticDraft} />)
+            : <PayExample currency={point.currency} policy={storedAutomatic} automaticMode />}
+          {storedAutomatic && automaticAllowed && (recalculate
+            ? <Button size="sm" onClick={() => setRecalculate(false)}>{t('Вернуться к действующей схеме', 'Geçerli plana dön')}</Button>
+            : <Button size="sm" onClick={() => { refreshQuote(); setRecalculate(true); }}>
+              {t('Пересчитать по данным точки', 'Mağaza verilerinden yeniden hesapla')}
+            </Button>)}
+        </>}
+        {isManualPayMethod(method) && <>
+          <ManualPayFields draft={draft} currency={point.currency} />
+          {draft.policy && <PayExample currency={point.currency} policy={draft.policy} />}
+        </>}
+        {needsZeroConfirmation && <Checkbox label={t('Подтверждаю нулевую оплату по этой схеме', 'Bu planda ücretin sıfır olduğunu onaylıyorum')}
+          checked={zeroConfirmed} onChange={setZeroConfirmed} />}
+        <Field label={t('Действует с', 'Başlangıç tarihi')}
+          hint={!date ? t(`По умолчанию ${formatDate(point.today, locale)}`, `Varsayılan tarih ${formatDate(point.today, locale)}`) : undefined}
+          help={t('Для смен без схемы учитывается дата смены. Рассчитанные смены сохраняют свои условия.',
+            'Ücret planı olmayan vardiyalarda vardiya tarihi dikkate alınır. Hesaplanan vardiyaların koşulları korunur.')}>
+          {(id, describedBy) => <Input id={id} type="date" value={date} aria-describedby={describedBy}
+            onChange={event => setDate(event.target.value)} />}
         </Field>
-        {source === 'automatic' ? <AutomaticPayDraftPreview draft={automaticDraft} />
-          : <><ManualPayFields draft={draft} currency={point.currency} />
-            {draft.policy && <PayExample currency={point.currency} policy={draft.policy} />}
-          </>}
-      </>}
-      <Field label={t('Действует с', 'Başlangıç tarihi')}
-        hint={!date ? t(`По умолчанию ${formatDate(point.today, locale)}`, `Varsayılan tarih ${formatDate(point.today, locale)}`) : undefined}
-        help={t('Для смен без схемы учитывается дата смены. Рассчитанные смены сохраняют свои условия.',
-          'Ücret planı olmayan vardiyalarda vardiya tarihi dikkate alınır. Hesaplanan vardiyaların koşulları korunur.')}>
-        {(id, describedBy) => <Input id={id} type="date" value={date} aria-describedby={describedBy}
-          onChange={event => setDate(event.target.value)} />}
-      </Field>
       </>}
     </div></div>
   </ConfirmDialog>;
 }
 
+function LatestPayPreview({ point, date }: { point: LocationPayPolicy; date: string }) {
+  const { t, locale } = useLocale();
+  const version = [point, ...point.scheduled].filter(row => row.effective_from && row.effective_from <= date)
+    .sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
+  return <section className="pay-fields" aria-label={t('Актуальный расчёт', 'Güncel hesaplama')}>
+    <p>{t(`Актуальный расчёт на ${formatDate(date, locale)}`, `${formatDate(date, locale)} tarihindeki güncel hesaplama`)}</p>
+    {version?.policy ? <PayExample key={version.effective_from} currency={point.currency} policy={version.policy}
+      automaticMode={payMethod(version.policy) === 'automatic'} /> :
+      <p className="pay-help">{!version && date < point.today
+        ? t('Схема за эту дату недоступна в списке назначений.', 'Bu tarihteki plan atama listesinde görünmüyor.')
+        : t('Схема оплаты на эту дату не назначена.', 'Bu tarih için ücret planı atanmamış.')}</p>}
+  </section>;
+}
+
 function PointPaySummary({ point }: { point: LocationPayPolicy }) {
   const { t, locale } = useLocale();
-  const unassignedLabel = t('Схема не назначена', 'Ücret planı atanmamış');
+  const label = (policy: LocationPayTerms | null) => {
+    const method = payMethod(policy);
+    if (!method) return t('Схема не назначена', 'Ücret planı atanmamış');
+    const [ru, tr] = methodLabels[method];
+    return t(ru, tr);
+  };
   return <>
-    <div className="faint">{point.policy?.name ?? unassignedLabel}
+    <div className="faint">{label(point.policy)}
       {point.effective_from && ` · ${t('с', 'başlangıç')} ${formatDate(point.effective_from, locale)}`}
     </div>
     {point.scheduled.map(assignment => <div key={assignment.effective_from} className="faint">
-      {t('С', 'Başlangıç')} {formatDate(assignment.effective_from, locale)} · {assignment.policy?.name ?? unassignedLabel}
+      {t('С', 'Başlangıç')} {formatDate(assignment.effective_from, locale)} · {label(assignment.policy)}
     </div>)}
   </>;
 }
