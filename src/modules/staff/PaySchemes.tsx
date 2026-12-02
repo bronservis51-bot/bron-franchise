@@ -16,13 +16,59 @@ export function usePaySchemes(partner:string, enabled=true) {
   return useQuery({queryKey:['pay-schemes',partner],enabled,queryFn:()=>command<PayScheme[]>('pay_scheme_list',{partner})});
 }
 
-function usePayDraft(initial?:ShiftPolicy) {
+export type ManualPayMethod = 'fixed-only' | 'fixed' | 'tiers';
+
+export function isManualPayMethod(value: string): value is ManualPayMethod {
+  return value === 'fixed-only' || value === 'fixed' || value === 'tiers';
+}
+
+export function usePayDraft(initial?: ShiftPolicy) {
   const fixed = initial && 'mode' in initial ? initial : null;
-  const [mode,setMode] = useState<'fixed-only'|'fixed'|'tiers'>(fixed ? fixedPayHasPercent(fixed) ? 'fixed' : 'fixed-only' : 'tiers');
+  const [mode,setMode] = useState<ManualPayMethod>(fixed ? fixedPayHasPercent(fixed) ? 'fixed' : 'fixed-only' : 'tiers');
   const [tiers,setTiers] = useState(()=>customPayDraft(initial && 'tiers' in initial ? initial : undefined));
   const [fixedDraft,setFixedDraft] = useState(() => fixedPayDraft(fixed ?? undefined));
   const policy = mode === 'tiers' ? tierPolicy(tiers) : fixedPayPolicy(fixedDraft, mode === 'fixed-only');
-  return { mode,setMode,tiers,setTiers,fixedDraft,setFixedDraft,policy };
+  const changeMode = (method: ManualPayMethod) => {
+    setMode(method);
+    setFixedDraft(current => ({ ...current, fee: { ...current.fee, valid: true } }));
+  };
+  return { mode, changeMode, tiers, setTiers, fixedDraft, setFixedDraft, policy };
+}
+
+export function ManualPayFields({ draft, currency }: { draft: ReturnType<typeof usePayDraft>; currency: string }) {
+  return draft.mode === 'tiers' ? <CustomPayFields named={false} currency={currency} draft={draft.tiers} setDraft={draft.setTiers} />
+    : <FixedPayFields currency={currency} draft={draft.fixedDraft} setDraft={draft.setFixedDraft} fixedOnly={draft.mode === 'fixed-only'} />;
+}
+
+export function useAutomaticPayDraft(locationId?: string) {
+  const [acceptedStarter, setAcceptedStarter] = useState<PayPolicy>();
+  const quote = useQuery({
+    queryKey: ['automatic-pay-preview', locationId], enabled: Boolean(locationId),
+    queryFn: () => command<{ sample_days: number; policy: PayPolicy | null }>('automatic_pay_preview', { location: locationId! }),
+  });
+  const proposed = quote.data?.policy;
+  const policy = quote.isSuccess && locationId && proposed?.automatic?.location_id === locationId
+    && proposed.automatic.currency === 'RUB' ? proposed : null;
+  const starter = policy?.automatic?.source === 'starter';
+  return {
+    locationId, quote, policy, starter,
+    canSave: Boolean(policy && (!starter || acceptedStarter === policy)),
+    acceptStarter: (checked: boolean) => setAcceptedStarter(checked ? policy ?? undefined : undefined),
+  };
+}
+
+export function AutomaticPayDraftPreview({ draft }: { draft: ReturnType<typeof useAutomaticPayDraft> }) {
+  const { t } = useLocale();
+  if (!draft.locationId) return null;
+  return <DataState query={draft.quote} skeleton={1}>{data => draft.policy ? <>
+    <p className="pay-help">{draft.starter
+      ? t(`Стартовые ступени по образцу сети. Дней с отчётом: ${data.sample_days}.`, `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${data.sample_days}.`)
+      : t(`Учтено рабочих дней: ${data.sample_days}.`, `Hesaplanan iş günü: ${data.sample_days}.`)}</p>
+    <PayExample key={draft.locationId} currency="RUB" policy={draft.policy} automaticMode />
+    {draft.starter && <Checkbox label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')}
+      checked={draft.canSave} onChange={draft.acceptStarter} />}
+  </> : <p className="pay-help">{t('Не удалось рассчитать пороги для этой точки.', 'Bu mağaza için ciro eşikleri hesaplanamadı.')}</p>}
+  </DataState>;
 }
 
 export function fixedSchemeTerms(policy: FixedPayPolicy, currency: string, locale: UiLocale) {
@@ -41,7 +87,6 @@ export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:
   const [active, setActive] = useState(scheme?.active ?? true);
   const [createAutomatic, setCreateAutomatic] = useState(false);
   const [pointId, setPointId] = useState('');
-  const [acceptedStarter, setAcceptedStarter] = useState<PayPolicy>();
   const draft = usePayDraft(original);
   const automatic = Boolean(savedAutomatic || createAutomatic);
   const points = useQuery({
@@ -51,15 +96,8 @@ export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:
   const rublePoints = points.data?.filter(point => point.currency === 'RUB') ?? [];
   const point = rublePoints.find(item => item.location_id === (savedAutomatic?.automatic?.location_id ?? pointId));
   const selectedPointId = point?.location_id;
-  const quote = useQuery({
-    queryKey: ['automatic-pay-preview', selectedPointId], enabled: createAutomatic && Boolean(selectedPointId),
-    queryFn: () => command<{ sample_days: number; policy: PayPolicy | null }>('automatic_pay_preview', { location: selectedPointId! }),
-  });
-  const quotedPolicy = quote.data?.policy;
-  const proposed = quote.isSuccess && selectedPointId && quotedPolicy?.automatic?.location_id === selectedPointId
-    && quotedPolicy.automatic.currency === 'RUB' ? quotedPolicy : null;
-  const starter = proposed?.automatic?.source === 'starter';
-  const formula = automatic ? savedAutomatic ?? proposed : draft.policy;
+  const automaticDraft = useAutomaticPayDraft(createAutomatic ? selectedPointId : undefined);
+  const formula = automatic ? savedAutomatic ?? automaticDraft.policy : draft.policy;
   const policy = { ...formula, name: name.trim() };
   const save = useMutation({
     mutationFn: () => command('pay_scheme_save', { partner, scheme: scheme?.id ?? null, expected_version: scheme?.version ?? 0, policy, active }),
@@ -76,7 +114,7 @@ export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:
   const dirty = name !== (original?.name ?? '') || active !== (scheme?.active ?? true) || formulaChanged;
   return <ConfirmDialog open title={scheme?t('Изменить схему','Planı düzenle'):t('Новая схема','Yeni plan')} dirty={dirty}
     cancelLabel={t('Отмена','İptal')} confirmLabel={t('Сохранить схему','Planı kaydet')} onClose={onClose}
-    disabled={!name.trim() || !formula || (starter && acceptedStarter !== proposed)} busy={save.isPending} onConfirm={()=>save.mutate()} error={save.error}>
+    disabled={!name.trim() || !formula || (createAutomatic && !automaticDraft.canSave)} busy={save.isPending} onConfirm={()=>save.mutate()} error={save.error}>
     <div className="pay-settings"><div className="pay-layout">
       <Field label={t('Название схемы','Plan adı')} required help={t('Название видно в списке схем и на точке, которой назначена схема.','Bu ad plan listesinde ve planın atandığı mağazada görünür.')}>{id=>
         <Input id={id} maxLength={100} value={name} onChange={e=>setName(e.target.value)} />}</Field>
@@ -84,10 +122,7 @@ export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:
         <Select id={id} value={automatic ? 'automatic' : draft.mode} disabled={Boolean(savedAutomatic)} onChange={event => {
           const method = event.target.value;
           setCreateAutomatic(method === 'automatic');
-          if (method === 'tiers' || method === 'fixed-only' || method === 'fixed') {
-            draft.setMode(method);
-            draft.setFixedDraft(current => ({ ...current, fee: { ...current.fee, valid: true } }));
-          }
+          if (isManualPayMethod(method)) draft.changeMode(method);
         }}>
           <option value="tiers">{t('По ступеням выручки', 'Ciro kademelerine göre')}</option>
           <option value="fixed-only">{t('Фикс', 'Sabit ücret')}</option>
@@ -104,7 +139,7 @@ export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:
           ? <Field label={t('Торговая точка', 'Mağaza')} required>{id =>
             <Select id={id} value={selectedPointId ?? ''} onChange={event => {
               setPointId(event.target.value);
-              setAcceptedStarter(undefined);
+              automaticDraft.acceptStarter(false);
             }}>
               <option value="">{t('Выберите точку', 'Mağaza seçin')}</option>
               {rublePoints.map(item => <option key={item.location_id} value={item.location_id}>{item.location_name}</option>)}
@@ -112,18 +147,9 @@ export function SchemeEditor({partner,scheme,currency,initial,onClose}:{partner:
           </Field>
           : <p className="pay-help">{t('Для автоматического расчёта нужна точка с выручкой в рублях.', 'Otomatik hesaplama için cirosu ruble olan bir mağaza gerekir.')}</p>}
         </DataState>
-        {selectedPointId && <DataState query={quote} skeleton={1}>{data => proposed ? <>
-          <p className="pay-help">{starter
-            ? t(`Стартовые ступени по образцу сети. Дней с отчётом: ${data.sample_days}.`, `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${data.sample_days}.`)
-            : t(`Учтено рабочих дней: ${data.sample_days}.`, `Hesaplanan iş günü: ${data.sample_days}.`)}</p>
-          <PayExample key={selectedPointId} currency="RUB" policy={proposed} automaticMode />
-          {starter && <Checkbox label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')}
-            checked={acceptedStarter === proposed} onChange={checked => setAcceptedStarter(checked ? proposed : undefined)} />}
-        </> : <p className="pay-help">{t('Не удалось рассчитать пороги для этой точки.', 'Bu mağaza için ciro eşikleri hesaplanamadı.')}</p>}
-        </DataState>}
+        <AutomaticPayDraftPreview draft={automaticDraft} />
       </>}
-      {!automatic && (draft.mode === 'tiers' ? <CustomPayFields named={false} currency={currency} draft={draft.tiers} setDraft={draft.setTiers} />
-        : <FixedPayFields currency={currency} draft={draft.fixedDraft} setDraft={draft.setFixedDraft} fixedOnly={draft.mode === 'fixed-only'} />)}
+      {!automatic && <ManualPayFields draft={draft} currency={currency} />}
       {scheme && <Field label={t('Доступность схемы','Plan durumu')} help={t('Архивная схема сохраняется в уже сделанных назначениях точек.','Arşivlenen plan mevcut mağaza atamalarında geçerli kalır.')}>{id=>
         <Select id={id} value={active?'on':'off'} onChange={e=>setActive(e.target.value==='on')}>
           <option value="on">{t('Доступна для выбора','Seçilebilir')}</option><option value="off">{t('В архиве','Arşivde')}</option>

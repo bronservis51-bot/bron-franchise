@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Download, Plus } from 'lucide-react';
 import { command, from, rows } from '../../platform/backend';
@@ -47,6 +47,11 @@ function positionOf(staff?: StaffRow): StaffPosition {
   return staff?.position ?? (staff?.is_manager ? 'manager' : staff?.employee_kind === 'trainee' ? 'trainee' : 'sales_manager');
 }
 
+function focusDialogField(field: HTMLElement | null) {
+  field?.focus({ preventScroll: true });
+  field?.scrollIntoView({ block: 'nearest' });
+}
+
 function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection = 'profile', onClose, onChangeAccess }: {
   partnerId: string; locations: UseQueryResult<Loc[]>; staff?: StaffRow; canSetAccess: boolean;
   initialSection?: CardSection;
@@ -56,6 +61,17 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
   const toast = useToast();
   const { t, locale, language } = useLocale();
   const [section, setSection] = useState(initialSection);
+  const [showProfileErrors, setShowProfileErrors] = useState(false);
+  const nameField = useRef<HTMLInputElement>(null);
+  const pointsField = useRef<HTMLDivElement>(null);
+  const internshipEndField = useRef<HTMLInputElement>(null);
+  const phoneField = useRef<HTMLInputElement>(null);
+  const focusNewStep = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusNewStep.current) return;
+    focusNewStep.current = false;
+    focusDialogField(section === 'login' ? phoneField.current : nameField.current);
+  }, [section]);
   const [loginAction, setLoginAction] = useState<'phone' | 'password' | null>(null);
   const activeLocs = (locations.data ?? []).filter((l) => l.status === 'active');
   const availableLocs = (locations.data ?? []).filter((l) => l.status === 'active' || staff?.location_ids.includes(l.id));
@@ -80,8 +96,9 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
   const accessChanged = accessKeys.some(key => Boolean(access[key]) !== Boolean(initialAccess[key]));
   const kind = !positionChanged && staff?.employee_kind ? staff.employee_kind : position === 'trainee' ? 'trainee' : 'employee';
   const validDates = !until || !start || until >= start;
-  const validProfile = Boolean(locations.data && !locations.error && name.trim() && selectedLocations.length && (staff || (digits && password.length >= 6))
+  const validProfile = Boolean(locations.data && !locations.error && name.trim() && selectedLocations.length
     && (kind !== 'trainee' || validDates));
+  const validLogin = Boolean(digits && password.length >= 6);
   const dirty = name !== (staff?.full_name ?? '') || phone !== '' || password !== initialPassword
     || sel.length !== initialLocations.length || sel.some((id) => !initialLocations.includes(id))
     || positionChanged || accessChanged || learningEnabled !== (staff?.learning_enabled ?? true)
@@ -117,29 +134,45 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
   });
   if (created) return <NewAccountCredentials title={t('Сотрудник добавлен', 'Çalışan eklendi')} {...created} onClose={onClose} />;
   const editable = !staff || staff.active;
-  const showSave = editable && (section !== 'login' || (canSetAccess && (!staff || dirty)));
+  const newProfileStep = !staff && section === 'profile';
+  const newLoginStep = !staff && section === 'login';
+  const showSave = editable && (section === 'profile' || !staff || (canSetAccess && dirty));
+  const canSave = editable && validProfile && (Boolean(staff) || validLogin);
   const saveLabel = staff ? t('Сохранить', 'Kaydet') : t('Добавить сотрудника', 'Çalışan ekle');
+  const profileHint = t('Проверьте поля в разделе «Основное».', '«Genel» bölümündeki alanları kontrol edin.');
+  const changeSection = (next: CardSection) => {
+    if (next === section || (!staff && m.isPending)) return;
+    if (!staff && next === 'login' && !validProfile) {
+      setShowProfileErrors(true);
+      focusDialogField(!name.trim() ? nameField.current : !selectedLocations.length ? pointsField.current : internshipEndField.current);
+      return;
+    }
+    if (!staff) focusNewStep.current = true;
+    setSection(next);
+  };
   return (
     <>
       <ConfirmDialog open title={staff ? t('Карточка', 'Çalışan kartı') : t('Новый сотрудник', 'Yeni çalışan')} cancelLabel={staff ? t('Закрыть', 'Kapat') : undefined}
-        confirmLabel={showSave ? saveLabel : undefined} busy={m.isPending} error={m.error}
-        disabled={!editable || !validProfile} dirty={editable && dirty} onClose={onClose} onConfirm={() => m.mutate()}>
+        confirmLabel={newProfileStep ? t('Дальше', 'İleri') : showSave ? saveLabel : undefined}
+        busy={m.isPending} error={newProfileStep ? undefined : m.error}
+        disabled={!newProfileStep && !canSave} dirty={editable && dirty} onClose={onClose}
+        onBack={newLoginStep ? () => changeSection('profile') : undefined}
+        onConfirm={() => {
+          if (newProfileStep) changeSection('login');
+          else if (canSave && !m.isPending) m.mutate();
+        }}>
         {staff && <p style={{ marginBottom: 'var(--space-3)', overflowWrap: 'anywhere' }}><strong>{staff.full_name}</strong></p>}
-        {(staff || canSetAccess) && <Chips options={cardSections.map(item => ({ id: item.id, label: t(item.label, item.tr) }))}
-          value={section} onChange={setSection} label={t('Настройки сотрудника', 'Çalışan ayarları')} />}
+        <Chips options={cardSections.map(item => ({ id: item.id, label: t(item.label, item.tr) }))}
+          value={section} onChange={changeSection} label={t('Настройки сотрудника', 'Çalışan ayarları')} />
         <div hidden={!editable || section !== 'profile'}>
-          <Field label={t('Имя', 'Ad')} required>{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Например, Дина', 'Örneğin Deniz')} maxLength={160} />}</Field>
-          {!staff && (
-            <div className="grid grid-2" style={{ gap: 12 }}>
-              <Field label={t('Телефон для входа', 'Giriş için telefon numarası')} required hint={t('С кодом страны. Российский мобильный можно ввести без +7.', 'Ülke koduyla birlikte tam numarayı girin')} error={phone && !digits ? t('Введите телефон полностью', 'Telefon numarasını eksiksiz girin') : undefined}>{(id, describedBy) =>
-                <Input id={id} aria-describedby={describedBy} type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+7 900 000-00-00" />}</Field>
-              <Field label={t('Пароль', 'Parola')} required hint="Можно оставить предложенный" error={password.length < 6 ? t('Минимум 6 символов', 'En az 6 karakter') : undefined}>{(id, describedBy) =>
-                <Input id={id} aria-describedby={describedBy} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
-            </div>
-          )}
+          <Field label={t('Имя', 'Ad')} required error={showProfileErrors && !name.trim() ? t('Укажите имя сотрудника', 'Çalışanın adını girin') : undefined}>
+            {(id, describedBy) => <Input id={id} ref={nameField} aria-describedby={describedBy} value={name}
+              onChange={e => setName(e.target.value)} placeholder={t('Например, Дина', 'Örneğin Deniz')} maxLength={160} />}
+          </Field>
           <DataState query={locations} skeleton={2}>{() => (
-            <Field label={t('Точки, где работает', 'Çalıştığı mağazalar')} required error={selectedLocations.length ? undefined : t('Выберите хотя бы одну точку', 'En az bir mağaza seçin')}>{() => (
-              <div role="group" aria-label={t('Точки, где работает', 'Çalıştığı mağazalar')}>{availableLocs.map((l) => (
+            <Field label={t('Точки, где работает', 'Çalıştığı mağazalar')} required error={selectedLocations.length ? undefined : t('Выберите хотя бы одну точку', 'En az bir mağaza seçin')}>{(_id, describedBy) => (
+              <div ref={pointsField} role="group" tabIndex={staff ? undefined : -1} aria-describedby={describedBy}
+                aria-label={t('Точки, где работает', 'Çalıştığı mağazalar')}>{availableLocs.map((l) => (
                 <Checkbox key={l.id} label={l.name} hint={l.status === 'closed' ? t('Закрытая точка', 'Kapalı mağaza') : undefined}
                   checked={sel.includes(l.id)} onChange={(v) => setSel(v ? [...sel, l.id] : sel.filter((x) => x !== l.id))} />
               ))}</div>
@@ -152,7 +185,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
           {kind === 'trainee' && <div className="grid grid-2">
             <Field label={t('Начало стажировки', 'Staj başlangıcı')} hint={t('По умолчанию сегодня по времени точки', 'Varsayılan olarak mağazanın yerel tarihine göre bugün')}>{id => <Input id={id} type="date" value={start} onChange={e => setStart(e.target.value)} />}</Field>
             <Field label={t('Последний день', 'Son gün')} hint={t('По умолчанию один календарный месяц', 'Varsayılan süre bir takvim ayı')} error={validDates ? undefined : t('Проверьте даты стажировки', 'Staj tarihlerini kontrol edin')}>{(id, describedBy) =>
-              <Input id={id} aria-describedby={describedBy} type="date" min={start || undefined} value={until} onChange={e => setUntil(e.target.value)} />}</Field>
+              <Input id={id} ref={internshipEndField} aria-describedby={describedBy} type="date" min={start || undefined} value={until} onChange={e => setUntil(e.target.value)} />}</Field>
           </div>}
           <Checkbox label={t('Обучение включено', 'Eğitim açık')} checked={learningEnabled} onChange={setLearningEnabled} />
         </div>
@@ -166,6 +199,13 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
           ]} />
         </div>}
         {section === 'login' && <div className="stack">
+          {!staff && <div className="grid grid-2" style={{ gap: 12 }}>
+            <Field label={t('Телефон для входа', 'Giriş için telefon numarası')} required hint={t('С кодом страны. Российский мобильный можно ввести без +7.', 'Ülke koduyla birlikte tam numarayı girin')} error={phone && !digits ? t('Введите телефон полностью', 'Telefon numarasını eksiksiz girin') : undefined}>{(id, describedBy) =>
+              <Input id={id} ref={phoneField} aria-describedby={describedBy} type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+7 900 000-00-00" />}</Field>
+            <Field label={t('Пароль', 'Parola')} required hint={t('Можно оставить предложенный', 'Önerilen parolayı kullanabilirsiniz')} error={password.length < 6 ? t('Минимум 6 символов', 'En az 6 karakter') : undefined}>{(id, describedBy) =>
+              <Input id={id} aria-describedby={describedBy} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />}</Field>
+          </div>}
+          {newLoginStep && !validProfile && <p className="hint" role="status">{profileHint}</p>}
           {staff && <div style={{ overflowWrap: 'anywhere' }}>
             <div className="faint">{t('Логин', 'Giriş numarası')}</div>
             <div className="row">
@@ -180,7 +220,7 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
             {position === 'manager' && staff?.access?.legacy_staff_management && <p className="faint">
               Право «Видеть сотрудников» также открывает этому управляющему редактирование карточек и просмотр начислений на назначенных точках.
             </p>}
-            {showSave && !validProfile && <p className="hint">{t('Проверьте поля в разделе «Основное».', '«Genel» bölümündeki alanları kontrol edin.')}</p>}
+            {staff && showSave && !validProfile && <p className="hint">{profileHint}</p>}
           </div>}
           {staff && (staff.active ? <>
             <div className="row">

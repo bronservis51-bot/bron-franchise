@@ -8,8 +8,11 @@ const params = new URLSearchParams(location.search);
 const delegated = params.has('delegate');
 const existing = params.has('existing');
 const trainee = params.has('trainee');
+const retry = params.has('retry');
+const access = params.has('access');
 const role = delegated ? 'team&staff-create=allow' : 'franchisee';
 frame.width = String(Number(params.get('width')) || 390);
+frame.height = String(Number(params.get('height')) || 950);
 frame.src = '/tests/ui/responsive-app.html?access=filled&role=' + role
   + '&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
 
@@ -42,6 +45,7 @@ try {
     const rpc = url.pathname.split('/').at(-1);
     if (rpc === 'staff_roster_save_phone') {
       writes.push(JSON.parse(init.body));
+      if (retry && writes.length === 1) return app.Response.json({ message: 'validation', details: 'Вымышленная ошибка сохранения' }, { status: 400 });
       return app.Response.json('qa-roster-created');
     }
     if (['automatic_pay_preview', 'location_pay_policy_list', 'staff_location_pay_covered',
@@ -69,11 +73,22 @@ try {
       'В карточке потеряны настройки входа');
     check(!field('Редактировать оплату сотрудников', dialog), 'В настройках доступа осталось личное редактирование оплаты');
     button('Основное', dialog).click();
+  } else {
+    const next = await until(() => button('Дальше', dialog), 'На «Основном» нет действия «Дальше»');
+    check(!button('Добавить сотрудника', dialog) && !field('Телефон для входа', dialog) && !field('Пароль', dialog),
+      'Действие добавления или данные входа показаны на первом шаге');
+    next.click();
+    await until(() => doc.activeElement === field('Имя', dialog), 'Первый шаг не показывает, где заполнить имя');
   }
   fill(await until(() => field('Имя', dialog), 'Нет поля имени'), 'Тестовый сотрудник');
-  if (!existing) fill(field('Телефон для входа', dialog), '+7 (900) 123-45-67');
-  const points = [...dialog.querySelectorAll('[role="group"] input[type="checkbox"]')];
+  const pointGroup = dialog.querySelector('[aria-label="Точки, где работает"]');
+  const points = [...pointGroup.querySelectorAll('input[type="checkbox"]')];
   check(points.length === 2, 'В карточке нет двух назначаемых точек');
+  if (!existing) {
+    button('Вход', dialog).click();
+    await until(() => doc.activeElement === pointGroup, 'Вкладка «Вход» не направила к отсутствующей точке');
+    check(!field('Телефон для входа', dialog) && !writes.length, 'Вход доступен без выбранной точки');
+  }
   for (const point of points) if (!point.checked) point.click();
 
   if (trainee) {
@@ -81,30 +96,73 @@ try {
     const start = await until(() => field('Начало стажировки', dialog), 'Нет даты начала стажировки');
     fill(start, '2026-12-03');
     fill(field('Последний день', dialog), '2026-12-02');
-    const submit = button('Добавить сотрудника', dialog);
-    check(submit?.disabled && !writes.length, 'Карточка принимает неверные даты стажировки');
+    button('Дальше', dialog).click();
+    await until(() => doc.activeElement === field('Последний день', dialog), 'Неверные даты стажировки не остановили первый шаг');
+    check(!field('Телефон для входа', dialog) && !writes.length, 'Можно перейти на «Вход» с неверными датами');
     fill(field('Последний день', dialog), '2026-12-15');
   }
 
+  if (!existing) {
+    if (access) fill(field('Статус сотрудника', dialog), 'manager');
+    const body = dialog.querySelector('.dialog-body');
+    body.scrollTop = body.scrollHeight;
+    button('Дальше', dialog).click();
+    const phone = await until(() => field('Телефон для входа', dialog), '«Дальше» не открыла ввод телефона');
+    const phoneBounds = phone.getBoundingClientRect();
+    const bodyBounds = body.getBoundingClientRect();
+    check(doc.activeElement === phone && phoneBounds.top >= Math.max(0, bodyBounds.top)
+      && phoneBounds.bottom <= Math.min(app.innerHeight, bodyBounds.bottom), 'Поле телефона вне видимой области или без фокуса');
+    check(!field('Имя', dialog) && !writes.length, 'Переход сохранил карточку до ввода данных входа');
+    const password = field('Пароль', dialog);
+    check(password.value.length >= 6 && button('Добавить сотрудника', dialog).disabled, 'Пароль не предложен или телефон можно пропустить');
+    fill(phone, '+7 (900) 123-45');
+    check(button('Добавить сотрудника', dialog).disabled, 'Можно сохранить неполный телефон');
+    fill(phone, '+7 (900) 123-45-67');
+    fill(password, '12345');
+    check(button('Добавить сотрудника', dialog).disabled, 'Можно сохранить короткий пароль');
+    fill(password, 'synthetic-password');
+    if (access) field('Видеть сотрудников', dialog).click();
+    if (delegated) check(!field('Видеть сотрудников', dialog), 'Делегату открыли управление правами');
+    button('Назад', dialog).click();
+    await until(() => field('Имя', dialog)?.value === 'Тестовый сотрудник', 'При возврате потеряно имя');
+    check(points.every(point => point.checked) && !button('Добавить сотрудника', dialog) && !writes.length,
+      'Возврат сбросил точки или открыл преждевременное добавление');
+    button('Вход', dialog).click();
+    await until(() => field('Телефон для входа', dialog)?.value === '+7 (900) 123-45-67'
+      && field('Пароль', dialog)?.value === 'synthetic-password', 'При навигации потеряны данные входа');
+    if (access) check(field('Видеть сотрудников', dialog).checked, 'При навигации потеряно выбранное право');
+  }
   const submit = await until(() => {
     const action = button(existing ? 'Сохранить' : 'Добавить сотрудника', dialog);
     return action && !action.disabled && action;
-  }, 'Карточку с двумя точками без схем оплаты нельзя сохранить из раздела «Основное»');
+  }, 'Карточку с двумя точками без схем нельзя сохранить после заполнения данных');
   check(!button('Оплата', dialog) && !button('Перейти к оплате', dialog)
     && !field('Гарантия стажёра', dialog) && !field('Ставка за выход', dialog), 'В карточке есть индивидуальная оплата');
   check(dialog.scrollWidth <= dialog.clientWidth + 2 && doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 2,
     'Карточка шире экрана');
   submit.click();
+  if (retry) {
+    await until(() => dialog.innerText.includes('Вымышленная ошибка сохранения'), 'Ошибка сохранения не показана');
+    check(field('Телефон для входа', dialog)?.value === '+7 (900) 123-45-67'
+      && field('Пароль', dialog)?.value === 'synthetic-password', 'Ошибка очистила данные входа');
+    const repeat = await until(() => {
+      const action = button('Добавить сотрудника', dialog);
+      return action && !action.disabled && action;
+    }, 'Нельзя повторить сохранение');
+    repeat.click();
+  }
   await until(() => existing ? !doc.querySelector('dialog[open]')
     : doc.querySelector('dialog[open]')?.textContent.includes('Сотрудник добавлен'), 'Карточка не сохранилась');
-  const sent = writes[0];
-  check(writes.length === 1 && sent.p_full_name === 'Тестовый сотрудник'
+  const sent = writes.at(-1);
+  check(writes.length === (retry ? 2 : 1) && sent.p_full_name === 'Тестовый сотрудник'
     && sent.p_locations.join(',') === 'qa-location,qa-location-rotation'
     && sent.p_user === (existing ? 'qa-worker-edit' : null), 'Не сохранены профиль и обе точки');
   check(!('p_use_partner' in sent) && !('p_rate_bp' in sent) && !('p_shift_fee' in sent)
     && Object.keys(sent.p_settings).every(key => ['employee_kind', 'internship_from', 'internship_until',
       'learning_enabled', 'position', 'access'].includes(key)), 'Карточка записывает индивидуальную оплату');
-  check(existing || sent.p_phone === '79001234567' && sent.p_password.length >= 6, 'Не сохранены параметры входа');
+  check(existing || sent.p_phone === '79001234567' && sent.p_password === 'synthetic-password', 'Не сохранены параметры входа');
+  if (retry) check(JSON.stringify(writes[0]) === JSON.stringify(sent), 'Повтор потерял заполненные данные');
+  if (access) check(sent.p_settings.position === 'manager' && sent.p_settings.access.view_staff, 'Не сохранены должность и права');
   if (trainee) check(sent.p_settings.employee_kind === 'trainee' && sent.p_settings.internship_from === '2026-12-03'
     && sent.p_settings.internship_until === '2026-12-15', 'Потеряны статус или даты стажировки');
   check(!payRequests.length, 'Для карточки запрошены настройки оплаты');
