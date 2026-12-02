@@ -6,6 +6,10 @@ declare v_dina uuid := (select id from public.app_user where email = '7900000001
   v_l1 public.location := (select l from public.location l where code = 'ALPHA-1');
   v_l2 public.location := (select l from public.location l where code = 'ALPHA-2');
   v_owner uuid := (select id from public.app_user where email = 'alpha.owner@demo.example.com');
+  v_scheme_name constant text := 'Демо: фикс + процент';
+  v_scheme_id uuid;
+  v_scheme_version int;
+  v_scheme_policy jsonb;
 begin
   if v_dina is null then return; end if;
   -- Дина — сотрудник Виктора на двух точках: 1 000 ₽ за выход + 15 % от выручки смены
@@ -15,6 +19,20 @@ begin
   insert into public.staff_member(user_id, partner_id, phone, location_ids, rate_bp, shift_fee_minor, created_by)
   values (v_dina, v_alpha, '79000000011', array[v_l1.id, v_l2.id], 1500, 100000, v_owner)
   on conflict (user_id) do nothing;
+  -- Те же условия на обеих демо-точках, включая уже подготовленные дни смен.
+  if to_regclass('app_private.location_pay_policy_version') is not null
+    and current_setting('app_private.demo_pre_point_payroll', true) is distinct from 'on'
+    and exists (select 1 from public.partner where id = v_alpha and is_demo) then
+    insert into app_private.pay_scheme(partner_id, policy)
+    values (v_alpha, jsonb_build_object('name', v_scheme_name, 'mode', 'legacy', 'rate_bp', 1500, 'fee_minor', 100000))
+    on conflict do nothing;
+    select id, version, policy into v_scheme_id, v_scheme_version, v_scheme_policy from app_private.pay_scheme
+    where partner_id = v_alpha and lower(btrim(policy->>'name')) = lower(v_scheme_name);
+    insert into app_private.location_pay_policy_version(location_id, effective_from, revision, scheme_id, scheme_version, policy)
+    select id, opened_on, 1, v_scheme_id, v_scheme_version, v_scheme_policy
+    from public.location where id in (v_l1.id, v_l2.id) and is_demo
+    on conflict (location_id, effective_from) do nothing;
+  end if;
   -- Последние три недели «Волгоград Европа» работала Дина: выручка дня — её смены
   insert into public.work_shift(partner_id, location_id, employee_id, day, status, opened_at, closed_at, cash_minor, card_minor, rate_bp, shift_fee_minor, earned_minor)
   select r.partner_id, r.location_id, v_dina, r.day, 'closed',

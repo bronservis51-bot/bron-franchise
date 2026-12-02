@@ -4,11 +4,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { basename, join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const demoUsers = JSON.parse(readFileSync(join(root, 'supabase/seed/demo-users.json'), 'utf8'));
+const pointPayrollCutover = '20261202130005_port_staff_pay_to_points.sql';
 
 export function migrationFiles() {
   const dir = join(root, 'supabase/migrations');
@@ -23,12 +24,17 @@ async function run(db, file, label) {
   }
 }
 
-/** Новая БД. dataDir — каталог для сохранения между запусками (локальный бэкенд); без него — в памяти. */
-export async function createDb({ dataDir, seed = true, users = true, onUser } = {}) {
+/** Собирает локальную БД в памяти или в dataDir. Исторический режим доступен только в памяти. */
+export async function createDb({ dataDir, seed = true, users = true, onUser, prePointPayroll = false } = {}) {
+  if (prePointPayroll && dataDir) throw new Error('Историческая схема оплаты поддерживается только в тестовой БД в памяти');
   const extensions = { pg_trgm, pgcrypto };
   const db = dataDir ? new PGlite(dataDir, { extensions }) : new PGlite({ extensions });
   await run(db, join(root, 'supabase/tests-shim/00_supabase_shim.sql'), 'Эмуляция Supabase');
-  for (const f of migrationFiles()) await run(db, f, `Миграция ${f.split('/').pop()}`);
+  for (const file of migrationFiles()) {
+    const name = basename(file);
+    if (prePointPayroll && name >= pointPayrollCutover) break;
+    await run(db, file, `Миграция ${name}`);
+  }
   if (seed) {
     await run(db, join(root, 'supabase/seed/seed.sql'), 'Seed');
     if (users) {
@@ -40,7 +46,10 @@ export async function createDb({ dataDir, seed = true, users = true, onUser } = 
         if (onUser) await onUser(db, u, r.rows[0].id);
       }
       await run(db, join(root, 'supabase/seed/seed_after_users.sql'), 'Seed после пользователей');
-      await run(db, join(root, 'supabase/seed/seed_staff.sql'), 'Seed: сотрудники, смены, вопросы');
+      await db.transaction(async (tx) => {
+        if (prePointPayroll) await tx.exec("set local app_private.demo_pre_point_payroll = 'on'");
+        await run(tx, join(root, 'supabase/seed/seed_staff.sql'), 'Seed: сотрудники, смены, вопросы');
+      });
       await run(db, join(root, 'supabase/seed/seed_kb_videos.sql'), 'Seed: видео в базе знаний');
       await run(db, join(root, 'supabase/seed/seed_kb_structure.sql'), 'Seed: структура базы знаний');
     }

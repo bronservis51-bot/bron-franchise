@@ -12,7 +12,7 @@ let db: TestDb, partner: string, point: string, west: string, user: string, emai
 // local_today, clock_timestamp, monthly cutoff and snapshot triggers all run.
 function at(iso: string) { vi.spyOn(Date, 'now').mockReturnValue(Date.parse(iso)); }
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb({ prePointPayroll: true });
   partner = (await db.admin<{ id: string }>("select id from partner where code='ALPHA'"))[0].id;
 }, 180_000);
 afterAll(async () => db?.db.close());

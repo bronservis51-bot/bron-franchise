@@ -3,9 +3,12 @@ import {createTestDb,type TestDb} from './harness';
 let t:TestDb,p:string,loc:string,articles:{id:string;revision:string}[],uid:string;
 const FM='fm@demo.example.com',OWNER='alpha.owner@demo.example.com',OTHER='beta.owner@demo.example.com',STAFF='lesson.test@access.bron.local';
 const bank=Array.from({length:12},(_,i)=>({prompt:`Понятный вопрос ${i+1}?`,choices:['Верный ответ','Другой ответ'],correct:0}));
+const trainingProfile="select staff_roster_save_phone($1,$2,'Ученик','','',array[$3::uuid],$4)";
+const train=(user:string,settings:{employee_kind:'trainee'|'employee';learning_enabled:boolean;internship_from?:string}) =>
+ t.as(OWNER,trainingProfile,[user,p,loc,settings]);
 beforeAll(async()=>{
  t=await createTestDb();p=(await t.admin<{id:string}>("select id from partner where code='ALPHA'"))[0].id;
- loc=(await t.admin<{id:string}>('select id from location where partner_id=$1 limit 1',[p]))[0].id;
+ loc=(await t.admin<{id:string}>("select id from location where partner_id=$1 and code='ALPHA-1'",[p]))[0].id;
  articles=await t.admin<{id:string;revision:string}>("select id,published_revision_id revision from article where status='published' order by id limit 2");
  uid=(await t.as<{id:string}>(OWNER,"select staff_account_create($1,'Ученик','lesson.test','test-only-password',array[$2::uuid],false) id",[p,loc]))[0].id;
  for(const [i,a] of articles.entries()) await t.as(FM,'select learning_lesson_save($1,null,$2,$3,0)',[a.id,a.revision,JSON.stringify({for_sales:true,for_managers:true,for_trainees:true,for_franchisees:true,stage:'Начало работы',position:i+1,pass_percent:80,quiz_size:0,questions:bank})]);
@@ -74,26 +77,23 @@ it('local questions are scoped, version checked and corporate content stays inta
  await expect(t.as(null,'select learning_start($1)',[a.id])).rejects.toThrow();
  await t.expectError(OTHER,'select learning_report($1,current_date)','forbidden',[p]);
 });
-it('trainees default to one calendar month and 500 floor with same percentages, frozen per shift',async()=>{
- const settings={employee_kind:'trainee',internship_from:'2026-01-31',learning_enabled:true};
- await t.as(OWNER,'select staff_onboarding_set($1,$2)',[uid,JSON.stringify(settings)]);
- const s=(await t.admin<{internship_until:string;internship_floor_minor:number}>('select internship_until::text,internship_floor_minor from staff_member where user_id=$1',[uid]))[0];
- expect(String(s.internship_until).slice(0,10)).toBe('2026-02-27');expect(Number(s.internship_floor_minor)).toBe(50000);
- const policy=(await t.admin<{j:any}>('select app_private.staff_pay_policy($1,\'2026-02-27\') j',[uid]))[0].j;
- expect(policy.floor_minor).toBe(50000);expect(policy.tiers[0].rate_bp).toBe(1600);
- expect(Number((await t.admin<{n:number}>('select app_private.motivation_pay(100000,$1) n',[JSON.stringify(policy)]))[0].n)).toBe(50000);
- expect(Number((await t.admin<{n:number}>('select app_private.motivation_pay(600000,$1) n',[JSON.stringify(policy)]))[0].n)).toBe(96000);
- expect((await t.admin<{j:any}>('select app_private.staff_pay_policy($1,\'2026-02-28\') j',[uid]))[0].j.floor_minor).toBe(100000);
- await t.expectError(OTHER,'select staff_onboarding_set($1,$2)','forbidden',[uid,JSON.stringify(settings)]);
- await t.expectError(STAFF,'select staff_onboarding_set($1,$2)','forbidden',[uid,JSON.stringify(settings)]);
+it('trainees default to one calendar month and only authorized managers change training settings',async()=>{
+ const settings={employee_kind:'trainee',internship_from:'2026-01-31',learning_enabled:true} as const;
+ await train(uid,settings);
+ const [staff]=await t.admin<{internship_until:string}>('select internship_until::text from staff_member where user_id=$1',[uid]);
+ expect(staff.internship_until).toBe('2026-02-27');
+ expect(await t.admin('select 1 from app_private.employee_pay_version where employee_id=$1',[uid])).toEqual([]);
+ await t.expectError(OTHER,trainingProfile,'forbidden',[uid,p,loc,settings]);
+ await t.expectError(STAFF,trainingProfile,'forbidden',[uid,p,loc,settings]);
 });
-it('trainee shift freezes floor when training/pay settings change and disabled learning stays private',async()=>{
- await t.as(OWNER,"select staff_onboarding_set($1,jsonb_build_object('employee_kind','trainee','learning_enabled',true))",[uid]);
+it('a trainee shift retains its point policy after training is disabled and lessons stay private',async()=>{
+ await train(uid,{employee_kind:'trainee',learning_enabled:true});
  const shift=(await t.as<{j:any}>(STAFF,'select to_jsonb(shift_open($1)) j',[loc]))[0].j;
- expect(shift.pay_policy.floor_minor).toBe(50000);
- await t.as(OWNER,"select staff_onboarding_set($1,jsonb_build_object('employee_kind','trainee','internship_floor_minor',75000,'learning_enabled',false))",[uid]);
+ expect(shift.pay_policy).toMatchObject({point_pay:{location_id:loc}});
+ await train(uid,{employee_kind:'trainee',learning_enabled:false});
  const closed=(await t.as<{j:any}>(STAFF,'select shift_close($1,100000,0,null) j',[shift.id]))[0].j;
- expect(Number(closed.shift.earned_minor)).toBe(50000);
+ expect(closed.shift.pay_policy).toEqual(shift.pay_policy);
+ expect(Number(closed.shift.earned_minor)).toBeGreaterThan(0);
  expect((await t.as<{j:any}>(STAFF,'select learning_overview() j'))[0].j.items).toEqual([]);
  await t.expectError(STAFF,'select learning_start($1)','not-found',[articles[0].id]);
 });
@@ -112,7 +112,7 @@ it('global and tenant repetition settings use versions and cannot be written by 
 it('daily notice follows the assigned location and trainees do not skip into manager training',async()=>{
  await t.admin("update location set timezone='Pacific/Kiritimati' where id=$1",[loc]);
  await t.admin("insert into role_assignment(user_id,role,scope_type,scope_id) values($1,'franchisee_manager','partner',$2)",[uid,p]);
- await t.as(OWNER,"select staff_onboarding_set($1,jsonb_build_object('employee_kind','trainee','learning_enabled',true))",[uid]);
+ await train(uid,{employee_kind:'trainee',learning_enabled:true});
  const day=(await t.admin<{d:string}>('select app_private.local_today($1)::text d',[loc]))[0].d;
  expect((await t.as<{j:any}>(STAFF,'select learning_notice() j'))[0].j.day).toBe(day);
  expect((await t.as<{j:any}>(STAFF,'select learning_overview() j'))[0].j.audience).toBe('trainees');
@@ -191,7 +191,7 @@ it('resumes only an assigned attempt after reactivation and preserves its questi
  const attempt = await start();
  await t.as(learner,'select learning_attempt_read($1)',[attempt.id]);
  await save(100,bank.slice(0,1));
- await t.as(OWNER,"select staff_onboarding_set($1,'{\"employee_kind\":\"trainee\",\"learning_enabled\":true}')",[user]);
+ await train(user,{employee_kind:'trainee',learning_enabled:true});
  await t.expectError(learner,'select learning_start($1)','not-found',[article.id]);
  const answers = JSON.stringify(bank.map((_,i)=>i === 0 ? 1 : 0));
  await t.expectError(learner,'select learning_attempt_submit($1,$2)','version-conflict',[attempt.id,answers]);
@@ -199,7 +199,7 @@ it('resumes only an assigned attempt after reactivation and preserves its questi
  await expect(t.as(learner,'select learning_attempt_read($1)',[attempt.id])).rejects.toThrow();
  await t.as(OWNER,'select staff_set_active($1,true)',[user]);
  await t.expectError(learner,'select learning_start($1)','not-found',[article.id]);
- await t.as(OWNER,"select staff_onboarding_set($1,'{\"employee_kind\":\"employee\",\"learning_enabled\":true}')",[user]);
+ await train(user,{employee_kind:'employee',learning_enabled:true});
  expect(await start()).toMatchObject({id:attempt.id,pass_percent:80,questions:attempt.questions});
  const [{j: result}] = await t.as<{j:{passed:boolean;percent:number}}>(learner,'select learning_attempt_submit($1,$2) j',[attempt.id,answers]);
  expect(result).toMatchObject({passed:true,percent:91});

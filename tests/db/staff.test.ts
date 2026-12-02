@@ -17,11 +17,15 @@ beforeAll(async () => {
 
 describe('сотрудники: франчайзи управляет сам', () => {
   let petr: string;
+  let pointScheme: string;
   const PETR = '79001112233@staff.bron.local';
+  const saveRoster = 'select public.staff_roster_save_phone($1, $2, $3, $4, $5, $6, $7) j';
+  const employeeSettings = { employee_kind: 'employee', learning_enabled: true };
+  const pointPolicy = { name: 'Оплата тестовой точки', mode: 'legacy', rate_bp: 1000, fee_minor: 50000 };
 
   it('франчайзи создаёт сотрудника: вход по телефону, пароль хранится только хешем', async () => {
-    petr = await one<string>(VIKTOR, `select public.staff_create($1, 'Пётр', '8 (900) 111-22-33', 'secret1', array[$2::uuid], 1000, 50000) j`,
-      [await id('partner', 'ALPHA'), await id('location', 'ALPHA-3')]);
+    petr = await one<string>(VIKTOR, saveRoster,
+      [null, await id('partner', 'ALPHA'), 'Пётр', '8 (900) 111-22-33', 'secret1', [await id('location', 'ALPHA-3')], employeeSettings]);
     const u = await t.admin<{ email: string; ok: boolean; plain: boolean }>(
       `select email, encrypted_password = extensions.crypt('secret1', encrypted_password) ok, encrypted_password = 'secret1' plain from auth.users where id = $1`, [petr]);
     expect(u).toEqual([{ email: PETR, ok: true, plain: false }]);
@@ -29,37 +33,52 @@ describe('сотрудники: франчайзи управляет сам', (
   });
 
   it('тот же телефон второй раз нельзя; чужой франчайзи и сотрудник не управляют сотрудниками', async () => {
-    await t.expectError(VIKTOR, `select public.staff_create($1, 'Пётр 2', '+79001112233', 'secret1', array[$2::uuid], 0, 0)`, 'validation',
-      [await id('partner', 'ALPHA'), await id('location', 'ALPHA-3')]);
-    await t.expectError(MARSEL, `select public.staff_update($1, 'Взлом', array[]::uuid[], 0, 0)`, 'not-found', [petr]);
+    const alpha = await id('partner', 'ALPHA');
+    const beta = await id('partner', 'BETA');
+    const alphaPoint = await id('location', 'ALPHA-3');
+    const betaPoint = await id('location', 'BETA-1');
+    await t.expectError(VIKTOR, saveRoster, 'validation',
+      [null, alpha, 'Пётр 2', '+79001112233', 'secret1', [alphaPoint], employeeSettings]);
+    await t.expectError(MARSEL, saveRoster, 'forbidden',
+      [petr, beta, 'Чужой профиль', '', '', [betaPoint], employeeSettings]);
     await t.expectError(MARSEL, `select public.user_set_password($1, 'hacked1')`, 'forbidden', [petr]);
-    await t.expectError(DINA, `select public.staff_list($1, current_date)`, 'forbidden', [await id('partner', 'ALPHA')]);
-    await t.expectError(VIKTOR, `select public.staff_create($1, 'Чужой', '+79005556677', 'secret1', array[$2::uuid], 0, 0)`, 'validation',
-      [await id('partner', 'ALPHA'), await id('location', 'BETA-1')]);
+    await t.expectError(DINA, `select public.staff_list($1, current_date)`, 'forbidden', [alpha]);
+    await t.expectError(VIKTOR, saveRoster, 'validation',
+      [null, alpha, 'Чужая точка', '+79005556677', 'secret1', [betaPoint], employeeSettings]);
   });
 
-  it('смена: открыть → закрыть с выручкой → сразу видно заработок (за выход + %)', async () => {
-    const shift = (await t.as<{ id: string }>(PETR, `select (public.shift_open($1)).id`, [await id('location', 'ALPHA-3')]))[0].id;
-    const r = await one<{ shift: { earned_minor: string; total_minor: string; revision: number }; month_earned_minor: string }>(PETR,
+  it('3.4 закрытая смена начисляется по схеме точки (за выход + %)', async () => {
+    const alpha = await id('partner', 'ALPHA');
+    const point = await id('location', 'ALPHA-3');
+    pointScheme = await one<string>(VIKTOR, `select public.pay_scheme_save($1, null, 0, $2, true) j`, [alpha, pointPolicy]);
+    await t.as(VIKTOR, `select public.location_pay_policy_set($1, $2, 1, null, 0)`, [point, pointScheme]);
+    const shift = (await t.as<{ id: string }>(PETR, `select (public.shift_open($1)).id`, [point]))[0].id;
+    const r = await one<{ shift: { day: string; earned_minor: string; total_minor: string; revision: number }; month_earned_minor: string }>(PETR,
       `select public.shift_close($1, 400000, 600000, null) j`, [shift]);
     expect(Number(r.shift.total_minor)).toBe(1000000);
     expect(Number(r.shift.earned_minor)).toBe(50000 + 100000); // 500 ₽ за выход + 10 % от 10 000 ₽
     expect(Number(r.month_earned_minor)).toBeGreaterThanOrEqual(150000);
     // выручка смены попала в выручку точки за день
-    const day = (await one<{ days: { entries: { employee_id: string; total_minor: number }[] }[] }>(VIKTOR,
-      `select public.revenue_month($1, current_date) j`, [await id('location', 'ALPHA-3')])).days[0];
-    expect(day.entries.find((e) => e.employee_id === petr)?.total_minor).toBe(1000000);
+    const { days } = await one<{ days: { day: string; entries: { employee_id: string; total_minor: number }[] }[] }>(VIKTOR,
+      `select public.revenue_month($1, $2) j`, [point, r.shift.day]);
+    expect(days.find(day => day.day === r.shift.day)?.entries.find(entry => entry.employee_id === petr)?.total_minor).toBe(1000000);
     // сегодняшнюю смену сотрудник может поправить, новая смена на ту же точку в тот же день — нет
     await one(PETR, `select public.shift_close_versioned($1, 500000, 600000, $2, $3, null) j`, [shift, r.shift.revision, crypto.randomUUID()]);
-    await t.expectError(PETR, `select public.shift_open($1)`, 'validation', [await id('location', 'ALPHA-3')]);
+    await t.expectError(PETR, `select public.shift_open($1)`, 'validation', [point]);
   });
 
-  it('франчайзи исправляет смену сотрудника — заработок пересчитывается по ставке смены', async () => {
-    const l = await id('location', 'ALPHA-3');
-    const d = (await t.admin<{ d: string }>(`select to_char(app_private.local_today($1), 'YYYY-MM-DD') d`, [l]))[0].d;
-    await t.as(VIKTOR, `select public.revenue_save($1, $2::date, 0, 2000000, 'исправил', $3)`, [l, d, petr]);
-    const w = await t.admin<{ earned_minor: string }>(`select earned_minor from public.work_shift where employee_id = $1 and day = $2::date`, [petr, d]);
-    expect(Number(w[0].earned_minor)).toBe(50000 + 200000);
+  it('3.3 франчайзи исправляет смену по исходной схеме даже после изменения схемы точки', async () => {
+    const alpha = await id('partner', 'ALPHA');
+    const point = await id('location', 'ALPHA-3');
+    const [shift] = await t.admin<{ id: string; revision: number }>(
+      `select id, revision from public.work_shift where employee_id = $1 and location_id = $2`, [petr, point]);
+    await t.as(VIKTOR, `select public.pay_scheme_save($1, $2, 1, $3, true)`,
+      [alpha, pointScheme, { ...pointPolicy, rate_bp: 2000, fee_minor: 60000 }]);
+    await t.as(VIKTOR, `select public.location_pay_policy_set($1, $2, 2, null, 1)`, [point, pointScheme]);
+    await t.as(VIKTOR, `select public.staff_shift_correct($1, 0, 2000000, $2, 'Исправлена выручка', $3)`,
+      [shift.id, shift.revision, crypto.randomUUID()]);
+    const [corrected] = await t.admin<{ earned_minor: string }>(`select earned_minor from public.work_shift where id = $1`, [shift.id]);
+    expect(Number(corrected.earned_minor)).toBe(50000 + 200000);
   });
 
   it('сотрудник не видит выручку точки, роялти и рейтинг; точки не из своего списка не открывает', async () => {

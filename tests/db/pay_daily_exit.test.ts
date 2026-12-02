@@ -5,7 +5,7 @@ const owner='alpha.owner@demo.example.com';
 const email='daily.exit@access.bron.local';
 let db: TestDb, partner: string, left: string, right: string, user: string, today: string;
 beforeAll(async () => {
-  db=await createTestDb();
+  db=await createTestDb({ prePointPayroll: true });
   [{ id:partner }]=await db.admin<{id:string}>("select id from partner where code='ALPHA'");
   [{id:left},{id:right}]=await db.admin<{id:string}>(`insert into location(code,name,city,partner_id,currency,opened_on,timezone)
     values ('qa-exit-left','Левая','Город',$1,'RUB','2020-01-01','UTC'),('qa-exit-right','Правая','Город',$1,'RUB','2020-01-01','UTC') returning id`,[partner]);

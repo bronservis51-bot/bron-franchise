@@ -60,7 +60,8 @@ export function ClosedShiftCorrection({ employee, shift, currency, userId, onClo
     busy={save.isPending} error={save.error} dirty={amountsChanged || returnChanged || !returnValid || Boolean(reason) || !cashValid || !cardValid}
     disabled={!valid || (save.isError && toAppError(save.error).code === 'version-conflict')} onConfirm={() => save.mutate()} onClose={onClose}>
     <p><strong>{employee}</strong> · {shift.location_name} · {formatDate(shift.day)}</p>
-    <p className="faint">Выручка до исправления — {formatMoneyShort(shift.total_minor, currency)}. Заработок пересчитается по условиям этой смены.</p>
+    <p className="faint">Выручка до исправления — {formatMoneyShort(shift.total_minor, currency)}. {shift.pay_pending_reason === 'missing_scheme'
+      ? 'Начисление ожидает назначения схемы точки.' : 'Заработок пересчитается по условиям этой смены.'}</p>
     <div className="grid grid-2">
       <Field label="Наличные">{id => <MoneyInput id={id} value={cash} currency={currency} onChange={setCash} requireExplicitValue onValidityChange={setCashValid} />}</Field>
       <Field label="Картой">{id => <MoneyInput id={id} value={card} currency={currency} onChange={setCard} requireExplicitValue onValidityChange={setCardValid} />}</Field>

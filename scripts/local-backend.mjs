@@ -67,7 +67,7 @@ if (fresh && stagingPassword) {
     ]) {
       const manager = position === 'manager';
       const settings = { position, learning_enabled: true, access: { view_staff: manager, create_staff: false, procurement: false, manage_pay: manager } };
-      await tx.query('select public.staff_profile_save_phone(null,$1,$2,$3,$4,$5::uuid[],0,0,true,$6::jsonb)',
+      await tx.query('select public.staff_roster_save_phone(null,$1,$2,$3,$4,$5::uuid[],$6::jsonb)',
         [points[0].partner_id, name, phone, stagingPassword, points.map(point => point.id), JSON.stringify(settings)]);
     }
   });

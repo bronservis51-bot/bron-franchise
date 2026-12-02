@@ -43,8 +43,18 @@ def verify(fixture):
     ok((ROOT / 'supabase/seed/seed_after_users.sql').read_text())
     owner = ok("select id from app_user where email='alpha.owner@demo.example.com'")
     partner = ok("select id from partner where code='ALPHA'")
-    point = ok(f"""insert into location(code,name,partner_id,city,timezone,currency,opened_on)
-        values('RACE','Проверка','{partner}','Тест','Europe/Moscow','RUB',current_date-7) returning id""")
+
+    def create_point(code, name):
+        return ok(f"""with point as (
+            insert into location(code,name,partner_id,city,timezone,currency,opened_on)
+            values('{code}','{name}','{partner}','Тест','Europe/Moscow','RUB',current_date-7)
+            returning id, opened_on
+        ), terms as (
+            insert into app_private.location_pay_policy_version(location_id,effective_from,revision,policy)
+            select id,opened_on,1,app_private.motivation_default('RUB') from point returning location_id
+        ) select location_id from terms""")
+
+    point = create_point('RACE', 'Проверка')
     day = ok(f"select app_private.local_today('{point}')")
 
     def compete(first_user, first_command, second_user, second_command):
@@ -90,8 +100,7 @@ def verify(fixture):
         assert ok(f"select revision||':'||total_minor from work_shift where id='{shift}'") == f'2:{total}'
         print('PASS', first, flush=True)
 
-    other = ok(f"""insert into location(code,name,partner_id,city,timezone,currency,opened_on)
-        values('RACE2','Вторая точка','{partner}','Тест','Europe/Moscow','RUB',current_date-7) returning id""")
+    other = create_point('RACE2', 'Вторая точка')
     employee = ok(f"""begin;{commands(owner)} select staff_account_create('{partner}','Две точки','twopoints','test-only-password',
         array['{point}'::uuid,'{other}'::uuid],false);commit;""")
     # Supervisor writers on different points do not share the point/day lock.

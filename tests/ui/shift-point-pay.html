@@ -7,11 +7,8 @@ const options = new URLSearchParams(location.search);
 frame.width = String(Number(options.get('width')) || 390);
 const worker = options.has('worker');
 const supervisor = options.has('supervisor');
-const delegatedCreate = options.has('delegate-create');
-const traineeCreate = options.has('trainee-create');
-const coverageRetry = options.has('coverage-retry');
-const coveredCreate = options.has('covered-create') || delegatedCreate || traineeCreate || coverageRetry;
-const role = worker ? 'staff' : supervisor ? 'team&staff-view=allow' : delegatedCreate ? 'team&staff-create=allow' : 'franchisee';
+const report = options.has('report');
+const role = worker ? 'staff' : supervisor ? 'team&staff-view=allow' : 'franchisee';
 frame.src = `/tests/ui/responsive-app.html?${supervisor ? 'access-refresh&' : ''}role=${role}&access=filled&text=${options.get('text') === '200' ? '200' : '100'}#/${worker ? 'kb' : ''}`;
 
 async function until(read, message) {
@@ -43,17 +40,46 @@ try {
   const initialAutomatic = { name: 'Ранее назначенный автоматический расчёт', floor_minor: 100000,
     tiers: [{ from_minor: 0, rate_bp: 1500, bonus_minor: 0 }], automatic: { currency: 'RUB', location_id: point, staffing: {}, source: 'history' } };
   if (worker) {
+    const oldHome = options.has('legacy-home');
+    const missingPolicy = { point_pay_error: 'missing_scheme' };
+    const pointPolicy = { ...named, point_pay: { location_id: point, effective_from: today, scheme_id: 'qa-scheme', scheme_version: 3 } };
+    const assignedPolicy = { ...pointPolicy, name: 'Назначенная схема второго островка', fee_minor: 40000, rate_bp: 0,
+      point_pay: { ...pointPolicy.point_pay, location_id: otherPoint, scheme_id: 'qa-second-scheme' } };
+    const shifts = [];
+    const writes = [];
     app.fetch = async (request, init) => {
       const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
       const rpc = url.pathname.split('/').at(-1);
+      if (rpc === 'shift_record_with_return' || rpc === 'shift_submit') {
+        const body = JSON.parse(init.body);
+        writes.push({ rpc, body });
+        const known = body.p_location === point;
+        const shift = {
+          id: 'qa-worker-shift-' + writes.length, revision: 1, status: 'closed',
+          day: body.p_day, location_id: body.p_location, location_name: known ? 'Первый островок' : 'Второй островок', counts_as_exit: !known,
+          opened_at: new Date().toISOString(), closed_at: new Date().toISOString(),
+          cash_minor: Number(body.p_cash), card_minor: Number(body.p_card),
+          total_minor: Number(body.p_cash) + Number(body.p_card), return_minor: Number(body.p_return ?? 0),
+          earned_minor: known ? 750 : null, rate_bp: known ? 500 : null, shift_fee_minor: known ? 0 : null,
+          pay_policy: known ? { ...pointPolicy, fee_minor: 0, additional_point: true } : missingPolicy,
+        };
+        // The next server refresh includes the first shift after a supervisor assigned its point scheme.
+        if (known && shifts[0]) shifts[0] = { ...shifts[0], revision: 2, earned_minor: 40000, rate_bp: 0, shift_fee_minor: 40000,
+          pay_policy: assignedPolicy };
+        shifts.push(shift);
+        return app.Response.json({ shift, month_earned_minor: known ? 40750 : 0, month_shifts: 1, currency: 'RUB' });
+      }
       if (rpc === 'staff_home') return app.Response.json({
         month: '2026-12-01', today, currency: 'RUB', partner_name: 'Тестовый франчайзи', pay_policy: initialAutomatic,
-        rate_bp: 1500, shift_fee_minor: 100000, open_shift: null, month_shifts: 0,
-        month_earned_minor: 0, month_revenue_minor: 0, shifts: [], locations: [
-          { location_id: point, location_name: 'Первый островок', currency: 'RUB', today, my_today: null,
-            pay_today: { ...named, point_pay: { location_id: point, effective_from: today, scheme_id: 'qa-scheme', scheme_version: 3 } } },
-          { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, my_today: null,
-            pay_today: { ...initialAutomatic, point_pay_error: 'automatic_fallback_mismatch' } },
+        rate_bp: 1500, shift_fee_minor: 100000, open_shift: null, month_shifts: shifts.length ? 1 : 0,
+        month_earned_minor: shifts.reduce((sum, shift) => sum + (shift.earned_minor ?? 0), 0),
+        month_revenue_minor: shifts.reduce((sum, shift) => sum + shift.total_minor, 0), shifts, locations: [
+          { location_id: point, location_name: 'Первый островок', currency: 'RUB', today,
+            my_today: shifts.find(shift => shift.location_id === point) ?? null,
+            pay_today: shifts.length ? { ...pointPolicy, fee_minor: 0, additional_point: true } : pointPolicy },
+          { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today,
+            my_today: shifts.find(shift => shift.location_id === otherPoint) ?? null,
+            pay_today: shifts.length === 2 ? assignedPolicy : oldHome ? initialAutomatic : missingPolicy },
         ],
       });
       return original(request, init);
@@ -69,170 +95,133 @@ try {
     }, 'Нет доступной сдачи смены')).click();
     const dialog = await until(openDialog, 'Нет формы сдачи смены');
     fill(field('Торговая точка', dialog), otherPoint);
-    await until(() => dialog.querySelector('[role="alert"]')?.textContent.includes('назначить схему этой точки или обновить личные условия'),
-      'Сотруднику не объяснили, как исправить несовместимый личный расчёт');
-    check(!dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены')
-      && !dialog.textContent.includes('Ожидаемое начисление'), 'Для несовместимого расчёта показан прогноз');
+    if (!oldHome) await until(() => dialog.textContent.includes('Схема оплаты точки не назначена'),
+      'Не показано, что у выбранной точки отсутствует схема оплаты');
     fill(field('Наличные', dialog), '150');
-    await until(() => button('Закрыть смену', dialog)?.disabled === false, 'Предупреждение блокирует серверную проверку сдачи');
-    fill(field('Торговая точка', dialog), point);
-    await until(() => dialog.textContent.includes('Ожидаемое начисление'), 'Схема фактической точки не показана сотруднику');
     check(!dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены')
-      && !dialog.textContent.includes('назначить схему этой точки или обновить личные условия'),
-      'Схему точки подменил личный автоматический расчёт');
+      && !dialog.querySelector('.earn-line'), 'Для точки без схемы показан прогноз по старым условиям');
+    button('Был возврат', dialog).click();
+    fill(await until(() => field('Сумма возврата', dialog), 'Не доступна запись возврата'), '25');
+    (await until(() => {
+      const action = button('Закрыть смену', dialog);
+      return action && !action.disabled && action;
+    }, 'Отсутствие схемы оплаты блокирует сдачу выручки с возвратом')).click();
+    const receipt = await until(() => doc.querySelector('.shift-receipt[data-state="closed"]'), 'Смена без схемы не принята');
+    check(receipt.textContent.includes('Смена принята') && receipt.textContent.includes('Начисление появится после назначения схемы точки')
+      && !receipt.querySelector('.shift-receipt-pay'), 'Для принятой смены без схемы показано неверное начисление');
+    check(writes.length === 1 && writes[0].rpc === 'shift_record_with_return' && writes[0].body.p_location === otherPoint &&
+      Number(writes[0].body.p_cash) === 15000 && Number(writes[0].body.p_return) === 2500, 'Изменились точка, выручка или возврат при сдаче смены');
+    await until(() => history.querySelector('.staff-history-list')?.textContent.includes('Схема оплаты точки не назначена'),
+      'В истории не показана причина ожидаемого начисления');
+
+    (await until(() => button('Закрыть смену на другой точке'), 'Вторая точка недоступна после смены без схемы')).click();
+    const another = await until(openDialog, 'Нет формы второй сдачи');
+    fill(field('Торговая точка', another), point);
+    fill(field('Наличные', another), '150');
+    await until(() => another.querySelector('.earn-line strong')?.textContent.replace(/\s/g, '') === '7,50₽',
+      'Для второй точки не рассчитан процент её действующей схемы');
+    check(another.textContent.includes('Выход за эту дату уже учтён на другой точке.')
+      && !another.textContent.includes('Схема оплаты точки не назначена'), 'Предупреждения остались от другой точки');
+    button('Закрыть смену', another).click();
+    await until(() => !openDialog(), 'Вторая смена не принята');
+    check(writes.length === 2 && writes[1].rpc === 'shift_submit' && writes[1].body.p_location === point,
+      'Вторая смена не передана по выбранной фактической точке');
+    const paid = await until(() => [...doc.querySelectorAll('.shift-receipt[data-state="closed"]')]
+      .find(row => row.textContent.includes('Второй островок') && row.querySelector('.shift-receipt-pay strong')?.textContent.replace(/\s/g, '') === '400₽'),
+      'После назначения схемы точки прежняя смена осталась без начисления');
+    check(!paid.textContent.includes('Начисление появится после назначения схемы точки'), 'Оплаченную смену всё ещё показывают ожидающей');
     result.textContent = 'PASS';
   } else {
-  const schemes = [
-    { id: 'qa-scheme', version: 3, active: true, policy: named },
-    { id: 'qa-archived', version: 2, active: false, policy: { ...named, name: 'Архив' } },
-    { id: 'qa-wrong-point', version: 1, active: true, policy: { ...initialAutomatic, name: 'Другой островок', automatic: { ...initialAutomatic.automatic, location_id: otherPoint } } },
-  ];
-  const points = [
-    { location_id: point, location_name: 'Первый островок', currency: 'RUB', today, revision: 2, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
-    { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, revision: 0, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
-  ];
-  const writes = [];
-  const checkedLocations = [];
-  let pointReads = 0;
-  let coverageAvailable = !coverageRetry;
-  app.fetch = async (request, init) => {
-    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
-    const rpc = url.pathname.split('/').at(-1);
-    if (rpc === 'pay_scheme_list') return app.Response.json(schemes);
-    if (rpc === 'staff_location_pay_covered') {
-      const body = JSON.parse(init.body);
-      checkedLocations.push(body.p_locations);
-      if (body.p_locations.length === 2 && !coverageAvailable) {
-        return app.Response.json({ message: 'external-unavailable' }, { status: 503 });
+    const schemes = [
+      { id: 'qa-scheme', version: 3, active: true, policy: named },
+      { id: 'qa-archived', version: 2, active: false, policy: { ...named, name: 'Архив' } },
+      { id: 'qa-wrong-point', version: 1, active: true, policy: { ...initialAutomatic, name: 'Другой островок', automatic: { ...initialAutomatic.automatic, location_id: otherPoint } } },
+    ];
+    const points = [
+      { location_id: point, location_name: 'Первый островок', currency: 'RUB', today, revision: 2, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
+      { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, revision: 0, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
+    ];
+    const shift = {
+      id: 'qa-pending-shift', day: today, location_name: 'Второй островок', timezone: 'Europe/Moscow',
+      opened_at: today + 'T09:00:00Z', closed_at: today + 'T10:00:00Z', submitted_without_open: true,
+      cash_minor: 15000, card_minor: 0, total_minor: 15000, earned_minor: null, pay_pending_reason: 'missing_scheme',
+      counts_as_exit: true, can_correct: true, revision: 4,
+    };
+    const writes = [];
+    let pointReads = 0;
+    app.fetch = async (request, init) => {
+      const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+      const rpc = url.pathname.split('/').at(-1);
+      if (rpc === 'pay_scheme_list') return app.Response.json(schemes);
+      if (rpc === 'location_pay_policy_list') {
+        pointReads += 1;
+        return app.Response.json(points);
       }
-      return app.Response.json(body.p_locations.length === 2);
-    }
-    if (rpc === 'location_pay_policy_list') {
-      pointReads += 1;
-      return app.Response.json(points);
-    }
-    if (['location_pay_policy_set', 'staff_location_pay_set', 'staff_profile_save_phone', 'staff_pay_save'].includes(rpc)) {
-      const body = JSON.parse(init.body);
-      writes.push({ rpc, body });
       if (rpc === 'location_pay_policy_set') {
+        const body = JSON.parse(init.body);
+        writes.push(body);
         const row = points.find(item => item.location_id === body.p_location);
         row.revision += 1;
         row.scheduled = [{ effective_from: body.p_effective_from, policy: named, scheme_id: 'qa-scheme', scheme_version: 3 }];
+        return app.Response.json(null);
       }
-      return app.Response.json(null);
-    }
-    const response = await original(request, init);
-    if (rpc === 'staff_list') {
-      const [sample] = await response.json();
-      return app.Response.json([{ ...sample, can_manage: !supervisor, can_edit_pay: true, pay_revision: 10, employee_kind: 'employee',
-        position: 'sales_manager', use_partner_motivation: false, custom_pay: initialAutomatic,
-        location_pay: { enabled: false, revision: 6, today, effective_from: null, scheduled: [] } }]);
-    }
-    return response;
-  };
+      const response = await original(request, init);
+      if (rpc === 'staff_list') {
+        const [sample] = await response.json();
+        if (report) return app.Response.json([{ ...sample, can_manage: true, month_shifts: 2, month_earned_minor: 120000,
+          month_revenue_minor: 30000, shifts: [shift, { ...shift, id: 'qa-paid-shift', location_name: 'Первый островок',
+            earned_minor: 120000, pay_pending_reason: null }] }]);
+        return app.Response.json([{ ...sample, can_manage: !supervisor, can_edit_pay: true, pay_revision: 10, custom_pay: initialAutomatic }]);
+      }
+      return response;
+    };
 
-  if (supervisor) app.dispatchEvent(new app.CustomEvent('qa:access',{ detail: ['kb.read', 'shift.work', 'staff.pay_edit'] }));
-  app.location.hash = '#/staff';
-  if (coveredCreate) {
-    (await until(() => {
-      const action = button('Добавить сотрудника');
-      return action && !action.disabled && action;
-    }, 'Нет добавления сотрудника')).click();
-    const form = await until(openDialog, 'Нет новой карточки');
-    fill(field('Имя', form), 'Новый тестовый продавец');
-    fill(field('Телефон для входа', form), '+7 (900) 123-45-67');
-    const assigned = [...form.querySelectorAll('[role="group"] input[type="checkbox"]')];
-    check(assigned.length === 2 && !assigned.some(item => item.checked), 'В новой карточке неверный список точек');
-    assigned[1].click();
-    assigned[0].click();
-    if (coverageRetry) {
-      await until(() => form.innerText.includes('Не удалось проверить схемы выбранных точек'), 'Ошибка проверки схем не видна');
-      check(button('Перейти к оплате', form) && !writes.length, 'После ошибки пропал маршрут к личным условиям');
-      coverageAvailable = true;
-      button('Повторить', form).click();
+    if (supervisor) app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['kb.read', 'shift.work', 'staff.pay_edit'] }));
+    app.location.hash = '#/staff';
+    if (supervisor) {
+      await until(() => doc.querySelector('.staff-summary'), 'Управляющий потерял разрешённый список сотрудников');
+      check(!button('Оплата') && !button('Смены и начисления') && !button('Открыть карточку')
+        && !button('Создать схему') && pointReads === 0, 'Управляющий получил лишние права на оплату');
+    } else if (report) {
+      (await until(() => button('Смены и начисления'), 'Нет ведомости')).click();
+      const details = await until(() => [...doc.querySelectorAll('details')].find(item => item.querySelector('summary')?.textContent === 'Смены за месяц'), 'Нет закрытых смен в ведомости');
+      details.open = true;
+      await until(() => details.innerText.includes('Ожидает назначения схемы точки'), 'Не указана причина ожидания начисления');
+      check(doc.body.innerText.includes('Начислено по рассчитанным сменам') && doc.body.innerText.includes('Смены без схемы оплаты: 1'),
+        'Неполная месячная сумма не отличается от окончательной');
+      const pendingRow = [...details.querySelectorAll('li')].find(item => item.innerText.includes('Второй островок'));
+      check(pendingRow && button('Исправить смену', pendingRow), 'Смену без схемы нельзя исправить');
+    } else {
+      (await until(() => button('Оплата'), 'Нет раздела оплаты')).click();
+      const pointButton = await until(() => doc.querySelector('button[aria-label="Изменить схему точки Первый островок"]'), 'В оплате нет схемы по точкам');
+      check(doc.body.textContent.includes('Схема точки действует для всех, кто на ней работает.')
+        && doc.body.textContent.includes('Если на дату смены схемы нет, начисление ожидает её назначения.'),
+        'В настройках точки нет правил назначения и ожидания начисления');
+      check(!doc.body.innerText.includes('Личные условия сотрудников') && !button('Источник оплаты'), 'Осталась настройка оплаты сотрудника');
+      await until(() => button('Создать схему'), 'Пропал каталог именованных схем');
+      pointButton.click();
+      const pointDialog = await until(openDialog, 'Нет редактора оплаты точки');
+      const scheme = await until(() => {
+        const select = field('Схема оплаты точки', pointDialog);
+        return select?.querySelector('[value="qa-scheme"]') && select;
+      }, 'Нет списка схем точки');
+      check(scheme.options.length === 2 && !scheme.querySelector('[value="qa-archived"], [value="qa-wrong-point"]')
+        && button('Сохранить', pointDialog).disabled, 'Точке можно назначить неподходящую или пустую схему');
+      fill(scheme, 'qa-scheme');
+      fill(field('Действует с', pointDialog), effectiveDate);
+      (await until(() => {
+        const action = button('Сохранить', pointDialog);
+        return action && !action.disabled && action;
+      }, 'Редактор не разрешает сохранить выбранную схему')).click();
+      await until(() => !openDialog(), 'Оплата точки не сохранена');
+      const write = writes[0];
+      check(writes.length === 1 && write.p_location === point && write.p_scheme === 'qa-scheme' && write.p_scheme_version === 3
+        && write.p_expected_revision === 2 && write.p_effective_from === effectiveDate, 'Не переданы точка, дата и версии');
+      await until(() => doc.body.textContent.includes('Основная схема точки') && doc.body.textContent.includes('04.12.2026'),
+        'Не видна запланированная схема точки');
     }
-    await until(() => form.textContent.includes('Оплата по схеме точки'), 'Не указано, откуда берётся оплата сотрудника');
-    check(!form.innerText.includes('Не удалось проверить схемы выбранных точек'), 'После повтора осталась ошибка проверки');
-    if (traineeCreate) {
-      fill(field('Статус сотрудника', form), 'trainee');
-      button('Оплата', form).click();
-      const guarantee = await until(() => field('Гарантия стажёра за смену', form), 'Нет гарантии стажёра');
-      check(!field('Схема после стажировки', form), 'Стажёру навязана личная схема');
-      fill(guarantee, '1x');
-      await until(() => button('Добавить сотрудника', form).disabled, 'Форма принимает некорректную гарантию стажёра');
-      button('Основное', form).click();
-      (await until(() => button('Перейти к оплате', form), 'Нет перехода к гарантии стажёра')).click();
-      await until(() => doc.activeElement === guarantee, 'Фокус не перешёл к гарантии стажёра');
-      fill(guarantee, '750');
-      button('Основное', form).click();
-    }
-    const save = await until(() => {
-      const action = button('Добавить сотрудника', form);
-      return action && !action.disabled && action;
-    }, 'Для двух точек со схемами всё ещё нужно заполнять личную оплату');
-    save.click();
-    await until(() => openDialog()?.textContent.includes('Сотрудник добавлен'), 'Новый сотрудник не добавлен');
-    const request = writes[0]?.body;
-    check(writes.length === 1 && writes[0].rpc === 'staff_profile_save_phone' && request.p_use_partner === true
-      && request.p_rate_bp === 0 && String(request.p_shift_fee) === '0'
-      && !('custom_pay' in request.p_settings) && !('expected_pay_revision' in request.p_settings), 'Новой карточке навязана личная схема');
-    if (traineeCreate) check(request.p_settings.employee_kind === 'trainee'
-      && request.p_settings.internship_floor_minor === '75000', 'Гарантия стажёра не сохранена');
-    check(checkedLocations.some(ids => ids.join(',') === `${point},${otherPoint}`), 'Проверка должна получить отсортированный список выбранных точек');
-    check(!pointReads, 'Добавление сотрудника читает защищённый каталог схем точки');
+    check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 2, 'Страница оплаты шире экрана');
     result.textContent = 'PASS';
-  } else {
-  (await until(() => button('Оплата'), 'Нет раздела оплаты')).click();
-  await until(() => button('Изменить'), 'Личные условия недоступны');
-  check(!button('Источник оплаты'), 'Схему точки всё ещё нужно включать отдельно для сотрудника');
-  if (supervisor) {
-    check(!doc.querySelector('button[aria-label^="Изменить схему точки"]') && pointReads === 0, 'Личные права открыли настройку оплаты точки');
-    result.textContent = 'PASS';
-  } else {
-  const pointButton = await until(() => doc.querySelector('button[aria-label="Изменить схему точки Первый островок"]'), 'В оплате нет схемы по точкам');
-  check(doc.body.textContent.includes('Схема точки применяется ко всем сотрудникам, которые работают на ней.'),
-    'В настройках точки не указано, что схема действует для всех');
-  pointButton.click();
-  const pointDialog = await until(openDialog, 'Нет редактора оплаты точки');
-  const scheme = await until(() => {
-    const select = field('Схема оплаты точки', pointDialog);
-    return select?.querySelector('[value="qa-scheme"]') && select;
-  }, 'Нет списка схем точки');
-  check(!scheme.querySelector('[value="qa-archived"], [value="qa-wrong-point"]'), 'Точке можно назначить неподходящую схему');
-  fill(scheme, 'qa-scheme');
-  fill(field('Действует с', pointDialog), effectiveDate);
-  (await until(() => {
-    const action = button('Сохранить', pointDialog);
-    return action && !action.disabled && action;
-  }, 'Редактор не разрешает сохранить выбранную схему')).click();
-  await until(() => !openDialog(), 'Оплата точки не сохранена');
-  check(writes.length === 1 && writes[0].rpc === 'location_pay_policy_set' && writes[0].body.p_location === point
-    && writes[0].body.p_scheme === 'qa-scheme' && writes[0].body.p_scheme_version === 3
-    && writes[0].body.p_expected_revision === 2 && writes[0].body.p_effective_from === effectiveDate, 'Не переданы точка, дата и версии');
-  await until(() => doc.body.textContent.includes('Основная схема точки') && doc.body.textContent.includes('04.12.2026'), 'Не видна запланированная схема точки');
-
-  button('Команда').click();
-  (await until(() => button('Открыть карточку'), 'Нет профиля сотрудника')).click();
-  const profile = await until(openDialog, 'Нет диалога профиля');
-  const assignments = [...profile.querySelectorAll('[role="group"] input[type="checkbox"]')];
-  check(assignments.length === 2 && assignments[0].checked && !assignments[1].checked, 'В карточке неверный список назначенных точек');
-  assignments[1].click();
-  await until(() => !button('Сохранить', profile).disabled, 'Личные автоматические условия блокируют доступ ко второй точке');
-  button('Оплата', profile).click();
-  const payDate = await until(() => field('Новые условия действуют с', profile), 'Нет даты смены личной оплаты');
-  fill(payDate, effectiveDate);
-  await until(() => button('Сохранить', profile).disabled, 'Новую автоматическую оплату можно назначить без одной точки');
-  fill(payDate, '');
-  await until(() => !button('Сохранить', profile).disabled, 'Не восстановилась возможность сохранить только назначение точки');
-  button('Сохранить', profile).click();
-  await until(() => !openDialog(), 'Сохранение профиля не завершилось');
-  check(writes.length === 2 && writes[1].rpc === 'staff_profile_save_phone'
-    && writes[1].body.p_locations.join(',') === `${point},${otherPoint}` && !('custom_pay' in writes[1].body.p_settings)
-    && !('pay_effective_from' in writes[1].body.p_settings), 'Назначение точки изменило личную оплату');
-  check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 2, 'Страница оплаты шире экрана');
-  result.textContent = 'PASS';
-  }
-  }
   }
 } catch (error) { result.textContent = `FAIL ${error.message}`; }
 </script></html>

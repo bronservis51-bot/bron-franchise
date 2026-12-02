@@ -16,7 +16,7 @@ export interface TestDb {
   expectError(email: string, sql: string, code: string, params?: unknown[]): Promise<string>;
 }
 
-export async function createTestDb(opts: { seed?: boolean; users?: boolean } = {}): Promise<TestDb> {
+export async function createTestDb(opts: { seed?: boolean; users?: boolean; prePointPayroll?: boolean } = {}): Promise<TestDb> {
   const db: PGlite = await createDb(opts);
   const ids = new Map<string, string>();
   async function userId(email: string): Promise<string> {

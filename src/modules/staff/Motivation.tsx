@@ -1,6 +1,4 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { command } from '../../platform/backend';
 import { formatMoneyShort, parseMoney } from '../../platform/money';
 import { Field, MoneyInput, Select } from '../../ui';
 import { currencySymbol } from './CustomPayFields';
@@ -15,8 +13,6 @@ export type PayPolicy = { floor_minor: number; tiers: PayTier[]; automatic?: Aut
 export type FixedPayPolicy = { mode: 'legacy'; rate_bp: number; fee_minor: number; rate_tiers?: RateTier[] };
 export type ShiftPolicy = (PayPolicy | FixedPayPolicy) & { additional_point?: boolean; name?:string };
 type DatedPolicy<P = ShiftPolicy> = { effective_from: string; policy: P };
-type Motivation = { version: number; policy: ShiftPolicy; currency: string; today?: string;
-  baseline?: ShiftPolicy; history?: DatedPolicy[]; scheduled?: DatedPolicy[] };
 
 export function teamPolicyForDate<P extends ShiftPolicy>(terms: {policy:P;baseline?:P;history?:DatedPolicy<P>[];scheduled?:DatedPolicy<P>[]}, date: string) {
   if (!date) return terms.policy;
@@ -43,10 +39,6 @@ export function calculatePay(total: bigint, rate: number, fee: number, policy?: 
   if (!tier) return 0n;
   const percentage = (total * BigInt(tier.rate_bp) + 5000n) / 10000n;
   return (percentage > BigInt(policy.floor_minor) ? percentage : BigInt(policy.floor_minor)) + BigInt(tier.bonus_minor);
-}
-
-export function useMotivation(partner: string, enabled = true) {
-  return useQuery({ queryKey: ['motivation', partner], enabled, queryFn: () => command<Motivation>('motivation_get', { partner }) });
 }
 
 function ExampleResult({ policy, total, currency, label }: { policy: ShiftPolicy; total: bigint; currency: string; label: string }) {

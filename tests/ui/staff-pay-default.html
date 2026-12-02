@@ -1,23 +1,16 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><title>Оплата нового сотрудника</title>
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>Карточка сотрудника при оплате по точке</title>
 <output id="result">Проверка…</output><iframe id="app" height="950" title="Кабинет на вымышленных данных"></iframe>
 <script type="module">
 const frame = document.querySelector('#app');
 const result = document.querySelector('#result');
 const params = new URLSearchParams(location.search);
-const tiered = params.has('tiered');
-const fixed = params.has('fixed') || tiered;
-const starter = params.has('starter');
-const multiplePoints = params.has('multiple-points');
-const foreignCurrency = params.has('foreign-currency');
-const unavailableQuote = params.has('unavailable-quote');
-const needsManualPay = multiplePoints || foreignCurrency || unavailableQuote;
-const delegate = params.has('delegate') || params.has('legacy-manager');
+const delegated = params.has('delegate');
 const existing = params.has('existing');
+const trainee = params.has('trainee');
+const role = delegated ? 'team&staff-create=allow' : 'franchisee';
 frame.width = String(Number(params.get('width')) || 390);
-frame.height = String(Number(params.get('height')) || 950);
-const role = params.has('legacy-manager') ? 'team' : delegate ? 'team&staff-create=allow' : 'franchisee';
-frame.src = '/tests/ui/responsive-app.html?role=' + role
-  + (multiplePoints ? '&access=filled' : '')
+frame.src = '/tests/ui/responsive-app.html?access=filled&role=' + role
   + '&text=' + (params.get('text') === '200' ? '200' : '100') + '#/';
 
 async function until(read, message) {
@@ -34,128 +27,87 @@ function check(value, message) { if (!value) throw new Error(message); }
 try {
   await until(() => frame.contentDocument.querySelector('main button, main a'), 'Кабинет не открылся');
   const app = frame.contentWindow, doc = app.document, original = app.fetch;
-  const button = (text, scope = doc) => [...scope.querySelectorAll('button')].find(el => el.textContent.trim() === text && el.getClientRects().length);
-  const field = (prefix, scope) => [...scope.querySelectorAll('label')].find(el => el.control?.getClientRects().length && el.textContent.startsWith(prefix))?.control;
+  const button = (text, scope = doc) => [...scope.querySelectorAll('button')]
+    .find(el => el.textContent.trim() === text && el.getClientRects().length);
+  const field = (prefix, scope) => [...scope.querySelectorAll('label')]
+    .find(el => el.control?.getClientRects().length && el.textContent.startsWith(prefix))?.control;
   function fill(input, value) {
     const type = input.tagName === 'SELECT' ? app.HTMLSelectElement : app.HTMLInputElement;
     Object.getOwnPropertyDescriptor(type.prototype, 'value').set.call(input, value);
     input.dispatchEvent(new app.Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   }
-  const writes = [];
+  const writes = [], payRequests = [];
   app.fetch = async (request, init) => {
     const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
-    if (url.pathname.endsWith('/rpc/automatic_pay_preview')) {
-      if (unavailableQuote) return app.Response.json({ sample_days: 0, policy: null });
-      const location = JSON.parse(init.body).p_location;
-      return app.Response.json({ sample_days: starter ? 20 : 75, policy: {
-        name: 'Автоматический расчёт', floor_minor: 100000, tiers: [{ from_minor: 0, rate_bp: 1400, bonus_minor: 0 }],
-        automatic: { location_id: location, currency: 'RUB', source: starter ? 'starter' : 'history', staffing: {} },
-      } });
+    const rpc = url.pathname.split('/').at(-1);
+    if (rpc === 'staff_roster_save_phone') {
+      writes.push(JSON.parse(init.body));
+      return app.Response.json('qa-roster-created');
     }
-    if (url.pathname.endsWith('/rpc/staff_profile_save_phone')) writes.push(JSON.parse(init.body));
+    if (['automatic_pay_preview', 'location_pay_policy_list', 'staff_location_pay_covered',
+      'staff_profile_save_phone', 'staff_profile_save_scheme', 'staff_pay_save', 'pay_scheme_apply'].includes(rpc)) {
+      payRequests.push(rpc);
+    }
     const response = await original(request, init);
-    if (foreignCurrency && url.pathname.endsWith('/rest/v1/location')) {
-      return app.Response.json((await response.json()).map(point => ({ ...point, currency: 'TRY' })));
-    }
-    if (existing && url.pathname.endsWith('/rpc/staff_list')) {
+    if (existing && rpc === 'staff_list') {
       return app.Response.json((await response.json()).map(staff => ({ ...staff, can_manage: true, pay_revision: 7 })));
     }
     return response;
   };
 
-  app.location.hash = existing ? '#/staff?employee=qa-worker-edit' : '#/staff';
+  app.location.hash = existing ? '#/staff?month=2026-11-01&employee=qa-worker-edit' : '#/staff';
   if (!existing) (await until(() => {
     const add = button('Добавить сотрудника');
     return add && !add.disabled && add;
   }, 'Нет добавления сотрудника')).click();
   const dialog = await until(() => doc.querySelector('dialog[open]'), 'Нет карточки сотрудника');
-  const submit = button(existing ? 'Сохранить' : 'Добавить сотрудника', dialog);
-  fill(field('Имя', dialog), 'Тестовый сотрудник');
   if (existing) {
-    await until(() => !submit.disabled, 'Действующие условия блокируют правку профиля');
-    submit.click();
-    await until(() => !doc.querySelector('dialog[open]'), 'Профиль не сохранён');
-    const saved = writes[0];
-    check(writes.length === 1 && saved.p_use_partner === true && !('custom_pay' in saved.p_settings),
-      'Правка профиля поменяла ранее назначенную схему');
-    result.textContent = 'PASS';
-  } else {
-    const points = [...dialog.querySelectorAll('[role="group"] input[type="checkbox"]')];
-    check(points.length === (multiplePoints ? 2 : 1), 'Неверное число точек в карточке');
-    for (const point of points) if (!point.checked) point.click();
-    fill(field('Телефон для входа', dialog), '+7 (900) 123-45-67');
-
-    if (!fixed && !starter && !delegate && !needsManualPay) {
-      await until(() => !submit.disabled, 'Схема по умолчанию не загрузилась на вкладке «Основное»');
-    }
-    if (starter || needsManualPay) {
-      const next = await until(() => {
-        const action = button('Перейти к оплате', dialog.querySelector('.dialog-foot'));
-        return action && !action.disabled && action;
-      }, 'Внизу карточки нет доступного перехода к настройке оплаты');
-      check(writes.length === 0, 'Профиль сохранён до настройки оплаты');
-      const body = dialog.querySelector('.dialog-body');
-      body.scrollTop = body.scrollHeight;
-      next.focus({ preventScroll: true });
-      next.click();
-    } else button('Оплата', dialog).click();
-    const mode = await until(() => field('Схема оплаты', dialog), 'Нет выбора схемы оплаты');
-    if (starter || needsManualPay) {
-      const bodyBounds = dialog.querySelector('.dialog-body').getBoundingClientRect();
-      const modeBounds = mode.getBoundingClientRect();
-      check(doc.activeElement === mode && modeBounds.top >= Math.max(bodyBounds.top, 0)
-        && modeBounds.bottom <= Math.min(bodyBounds.bottom, app.innerHeight), 'После перехода схема оплаты вне видимой области или без фокуса');
-    }
-    if (!delegate) {
-      check(mode.value === 'automatic' && mode.options[0].value === 'automatic', 'Автоматический расчёт не выбран первым по умолчанию');
-      check(!mode.querySelector('option[value="partner"]'), 'Общая схема доступна новому сотруднику');
-    }
-    if (fixed || delegate || needsManualPay) {
-      if (delegate) check(mode.selectedOptions[0].textContent === 'Фикс', 'У делегата нет доступной схемы по умолчанию');
-      else {
-        check(mode.options[1].textContent === 'Фикс', 'Чистый фикс отсутствует');
-        fill(mode, 'fixed');
-        fill(field('Доля выручки', dialog), tiered ? '0' : '12,5');
-        if (tiered) {
-          button('Добавить ступень', dialog).click();
-          const threshold = await until(() => field('Ступень 2. Выручка от', dialog), 'Нет поля порога');
-          fill(threshold, '10000');
-          fill(field('Ступень 2. Доля выручки', dialog), '7,25');
-        } else fill(mode, mode.options[1].value);
-      }
-      if (!tiered) {
-        check(!field('Доля выручки', dialog), 'В чистом фиксе показан процент');
-        check(submit.disabled, 'Пустую ставку можно сохранить');
-      }
-      fill(field('Ставка за выход', dialog), '2345,67');
-      dialog.querySelector('.pay-explanation summary').click();
-      const amount = await until(() => dialog.querySelector('.pay-result strong'), 'Не показан фикс в примере');
-      check(tiered
-        ? amount.textContent.replace(/\s/g, '').startsWith('3070,67') && field('Выручка за смену', dialog)
-        : amount.textContent.replace(/\s/g, '').startsWith('2345,67') && !field('Выручка за смену', dialog),
-        'В примере неверно применены фиксированная ставка или процент');
-    } else if (starter) {
-      const confirm = await until(() => field('Применить стартовые ступени', dialog), 'Нет подтверждения стартовых ступеней');
-      check(submit.disabled, 'Стартовые ступени применяются без подтверждения');
-      confirm.click();
-    }
-    await until(() => !submit.disabled, 'Нельзя сохранить настройки');
-    check(dialog.scrollWidth <= dialog.clientWidth + 2, 'Редактор шире экрана');
-    submit.click();
-    await until(() => doc.querySelector('dialog[open]')?.textContent.includes('Сотрудник добавлен'), 'Сотрудник не добавлен');
-    const sent = writes[0];
-    check(writes.length === 1 && sent.p_phone === '79001234567' && sent.p_use_partner === false, 'Неверно переданы телефон или режим оплаты');
-    if (multiplePoints) check(sent.p_locations.join(',') === 'qa-location,qa-location-rotation', 'После настройки оплаты изменился выбор точек');
-    if (tiered) {
-      check(sent.p_rate_bp === 0 && String(sent.p_shift_fee) === '234567' &&
-        JSON.stringify(sent.p_settings.custom_pay?.rate_tiers) === JSON.stringify([{ from_minor: 0, rate_bp: 0 }, { from_minor: 1000000, rate_bp: 725 }]),
-        'Личные ступени не переданы при создании сотрудника');
-    } else if (fixed || delegate || needsManualPay) {
-      check(sent.p_rate_bp === 0 && String(sent.p_shift_fee) === '234567' && !sent.p_settings.custom_pay, 'Фикс отправлен с процентом или неверной суммой');
-    } else {
-      check(sent.p_settings.custom_pay?.automatic.location_id === sent.p_locations[0], 'Не сохранена автоматическая схема точки');
-    }
-    result.textContent = 'PASS';
+    await until(() => !app.location.hash.includes('employee='), 'Ссылка не обработана в карточке сотрудника');
+    check(app.location.hash.includes('month=2026-11-01'), 'Потеряны другие параметры ссылки');
+    button('Вход', dialog).click();
+    await until(() => button('Изменить телефон', dialog) && button('Задать пароль', dialog) && button('Закрыть доступ', dialog),
+      'В карточке потеряны настройки входа');
+    check(!field('Редактировать оплату сотрудников', dialog), 'В настройках доступа осталось личное редактирование оплаты');
+    button('Основное', dialog).click();
   }
+  fill(await until(() => field('Имя', dialog), 'Нет поля имени'), 'Тестовый сотрудник');
+  if (!existing) fill(field('Телефон для входа', dialog), '+7 (900) 123-45-67');
+  const points = [...dialog.querySelectorAll('[role="group"] input[type="checkbox"]')];
+  check(points.length === 2, 'В карточке нет двух назначаемых точек');
+  for (const point of points) if (!point.checked) point.click();
+
+  if (trainee) {
+    fill(field('Статус сотрудника', dialog), 'trainee');
+    const start = await until(() => field('Начало стажировки', dialog), 'Нет даты начала стажировки');
+    fill(start, '2026-12-03');
+    fill(field('Последний день', dialog), '2026-12-02');
+    const submit = button('Добавить сотрудника', dialog);
+    check(submit?.disabled && !writes.length, 'Карточка принимает неверные даты стажировки');
+    fill(field('Последний день', dialog), '2026-12-15');
+  }
+
+  const submit = await until(() => {
+    const action = button(existing ? 'Сохранить' : 'Добавить сотрудника', dialog);
+    return action && !action.disabled && action;
+  }, 'Карточку с двумя точками без схем оплаты нельзя сохранить из раздела «Основное»');
+  check(!button('Оплата', dialog) && !button('Перейти к оплате', dialog)
+    && !field('Гарантия стажёра', dialog) && !field('Ставка за выход', dialog), 'В карточке есть индивидуальная оплата');
+  check(dialog.scrollWidth <= dialog.clientWidth + 2 && doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 2,
+    'Карточка шире экрана');
+  submit.click();
+  await until(() => existing ? !doc.querySelector('dialog[open]')
+    : doc.querySelector('dialog[open]')?.textContent.includes('Сотрудник добавлен'), 'Карточка не сохранилась');
+  const sent = writes[0];
+  check(writes.length === 1 && sent.p_full_name === 'Тестовый сотрудник'
+    && sent.p_locations.join(',') === 'qa-location,qa-location-rotation'
+    && sent.p_user === (existing ? 'qa-worker-edit' : null), 'Не сохранены профиль и обе точки');
+  check(!('p_use_partner' in sent) && !('p_rate_bp' in sent) && !('p_shift_fee' in sent)
+    && Object.keys(sent.p_settings).every(key => ['employee_kind', 'internship_from', 'internship_until',
+      'learning_enabled', 'position', 'access'].includes(key)), 'Карточка записывает индивидуальную оплату');
+  check(existing || sent.p_phone === '79001234567' && sent.p_password.length >= 6, 'Не сохранены параметры входа');
+  if (trainee) check(sent.p_settings.employee_kind === 'trainee' && sent.p_settings.internship_from === '2026-12-03'
+    && sent.p_settings.internship_until === '2026-12-15', 'Потеряны статус или даты стажировки');
+  check(!payRequests.length, 'Для карточки запрошены настройки оплаты');
+  result.textContent = 'PASS';
 } catch (error) { result.textContent = 'FAIL ' + error.message; }
 </script></html>

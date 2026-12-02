@@ -19,7 +19,7 @@ let location: string;
 let employee: string;
 
 beforeAll(async () => {
-  database = await createTestDb();
+  database = await createTestDb({ prePointPayroll: true });
   const [point] = await database.admin<{ id: string; partner_id: string }>("select id, partner_id from location where code='BETA-1'");
   partner = point.partner_id;
   location = point.id;

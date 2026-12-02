@@ -3,16 +3,23 @@ import { createTestDb, type TestDb } from './harness';
 
 const OWNER = 'alpha.owner@demo.example.com';
 const SUBMIT = 'select public.shift_submit($1, $2, $3, $4, $5, $6) as receipt';
+const ASSIGN = 'select public.location_pay_policy_set($1,$2,1,$3,$4)';
 type Receipt = {
   shift: { id: string; employee_id: string; day: string; status: string; revision: number; earned_minor: number; pay_policy: unknown };
   month_earned_minor: number; month_shifts: number; currency: string;
 };
 let db: TestDb, partner: string, point: string, worker: string, email: string;
 let days: { today: string; yesterday: string; earlier: string; future: string; locked: string };
+let regularScheme: string, reducedScheme: string;
 
 beforeAll(async () => {
   db = await createTestDb();
   partner = (await db.admin<{ id: string }>("select id from public.partner where code = 'ALPHA'"))[0].id;
+  const save = 'select public.pay_scheme_save($1,null,0,$2,true) id';
+  [{ id: regularScheme }] = await db.as<{ id: string }>(OWNER, save,
+    [partner, { name: 'Ставка точки', mode: 'legacy', fee_minor: 100000, rate_bp: 0 }]);
+  [{ id: reducedScheme }] = await db.as<{ id: string }>(OWNER, save,
+    [partner, { name: 'Новая ставка точки', mode: 'legacy', fee_minor: 70000, rate_bp: 0 }]);
 }, 180_000);
 afterAll(async () => db?.db.close());
 
@@ -31,6 +38,7 @@ beforeEach(async () => {
       (date_trunc('month', d) - interval '2 months')::date::text locked
     from (select (now() at time zone 'Pacific/Kiritimati')::date d) local
   `))[0];
+  await db.as(OWNER, ASSIGN, [point, regularScheme, days.locked, 0]);
 });
 
 function args(day = days.today, cash: number | null = 200_000, card = 100_000, operation = crypto.randomUUID()) {
@@ -111,7 +119,7 @@ it('requires resolving an outstanding shift and retains the original historical 
     insert into work_shift(partner_id, location_id, employee_id, day) values ($1,$2,$3,$4)
     returning id, pay_policy
   `, [partner, point, worker, days.earlier]);
-  await db.admin('update staff_member set use_partner_motivation=false, shift_fee_minor=70000 where user_id=$1', [worker]);
+  await db.as(OWNER, ASSIGN, [point, reducedScheme, days.earlier, 1]);
   await db.expectError(email, SUBMIT, 'version-conflict', args());
   const receipt = await submit(args(days.earlier, 0, 0));
   expect(receipt.shift).toMatchObject({ id: old.id, day: days.earlier, status: 'closed', pay_policy: old.pay_policy, earned_minor: 100_000 });
@@ -166,15 +174,16 @@ it('shows the employee’s yesterday shift per point even when the requested his
 });
 
 it('uses the pay policy effective on the selected date for display and submission', async () => {
-  await db.admin(`update staff_member set employee_kind='trainee', internship_from=$2, internship_until=$2,
-    internship_floor_minor=50000 where user_id=$1`, [worker, days.today]);
+  await db.as(OWNER, ASSIGN, [point, reducedScheme, days.today, 1]);
   const [home] = await db.as<{ data: { locations: {
     location_id: string; pay_today: unknown; pay_yesterday: unknown;
   }[] } }>(email, 'select public.staff_home() data');
   expect(home.data.locations.find(location => location.location_id === point)).toMatchObject({
-    pay_today: { floor_minor: 50000 }, pay_yesterday: { floor_minor: 100000 },
+    pay_today: { fee_minor: 70000, point_pay: { effective_from: days.today } },
+    pay_yesterday: { fee_minor: 100000, point_pay: { effective_from: days.locked } },
   });
   expect((await submit(args(days.yesterday, 0, 0))).shift.earned_minor).toBe(100000);
+  expect((await submit(args(days.today, 0, 0))).shift.earned_minor).toBe(70000);
 });
 
 it('shows the same outstanding dates to every assigned employee and clears a historical gap on a zero report', async () => {

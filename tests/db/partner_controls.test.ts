@@ -2,7 +2,7 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { createTestDb, type TestDb } from './harness';
 let t:TestDb; let loc:string; let partner:string; let day:string;
 const OWNER='alpha.owner@demo.example.com', OTHER='beta.owner@demo.example.com', FM='fm@demo.example.com';
-beforeAll(async()=>{t=await createTestDb();const r=(await t.admin<{id:string;partner_id:string;day:string}>("select id,partner_id,app_private.local_today(id)::text as day from public.location where partner_id=(select id from public.partner where code='ALPHA') order by id limit 1"))[0];loc=r.id;partner=r.partner_id;day=r.day;
+beforeAll(async()=>{t=await createTestDb();const r=(await t.admin<{id:string;partner_id:string;day:string}>("select id,partner_id,app_private.local_today(id)::text as day from public.location where code='ALPHA-1'"))[0];loc=r.id;partner=r.partner_id;day=r.day;
  await t.admin('delete from public.daily_revenue where location_id=$1 and day=$2',[loc,day]);},180000);
 afterAll(async()=>t?.db.close());
 const version=async()=>String((await t.admin<{v:string}>('select app_private.revenue_day_version($1,$2) v',[loc,day]))[0].v);
@@ -40,7 +40,8 @@ describe('partner manager hierarchy',()=>{
  it('owner creates a manager; manager can order and create staff, cannot create peers or see owner finances',async()=>{
   uid=(await t.as<{id:string}>(OWNER,"select public.team_create($1,'Управляющий','79990001188','test-only-password') id",[partner]))[0].id;
   await t.as(email,'select public.order_link()');
-  await t.as(email,"select public.staff_create($1,'Продавец','79990001189','test-only-password',array[$2::uuid],1000,0)",[partner,loc]);
+  await t.as(email,`select public.staff_roster_save_phone(null,$1,'Продавец','79990001189','test-only-password',array[$2::uuid],
+    '{"employee_kind":"employee","learning_enabled":true}'::jsonb)`,[partner,loc]);
   await t.expectError(email,"select public.team_create($1,'Другой','79990001190','test-only-password')",'forbidden',[partner]);
   await t.expectError(email,'select public.finance_my(current_date,null)','forbidden');
   await t.expectError(email,'select public.user_set_password($1,\'bad-scope-password\')','forbidden',[await t.userId(OWNER)]);
