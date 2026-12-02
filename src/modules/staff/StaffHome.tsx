@@ -129,8 +129,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const pointTerms = datePoint && (day === datePoint.today ? datePoint.pay_today :
     day === addDays(datePoint.today, -1) ? datePoint.pay_yesterday : undefined);
   const terms = shift ? shift.pay_policy ?? policy : pointTerms ?? (point && day === point.today ? policy : undefined);
-  const payMismatch = !shift && !closedShift && pointTerms?.point_pay_error === 'automatic_fallback_mismatch';
-  const showEstimate = !payMismatch && Boolean(shift || pointTerms || (point && day === point.today));
+  const showEstimate = Boolean(shift || pointTerms || (point && day === point.today));
   const automatic = terms && 'tiers' in terms && Boolean(terms.automatic);
   const earned = showEstimate && !exceedsLimit && !automatic ? calculatePay(total, rate, fee, terms) : null;
   const m = useMutation({
@@ -204,9 +203,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
       {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
         <div className="day-total-line"><span>{t('Выручка смены', 'Vardiya cirosu')}</span><Money minor={total} currency={currency} strong /></div>}
       {(shift?.counts_as_exit === false || terms?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
-      {payMismatch ? <p className="danger-text" role="alert">{t('Личный автоматический расчёт настроен для другой точки. Попросите руководителя назначить схему этой точки или обновить личные условия.',
-        'Kişisel otomatik hesaplama başka bir mağaza için ayarlı. Yöneticinizden bu mağazaya bir plan atamasını veya kişisel koşulları güncellemesini isteyin.')}</p>
-        : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
+      {automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
       {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
       <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
     </ConfirmDialog>
