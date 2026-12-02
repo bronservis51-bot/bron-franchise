@@ -9,7 +9,8 @@ const worker = options.has('worker');
 const supervisor = options.has('supervisor');
 const delegatedCreate = options.has('delegate-create');
 const traineeCreate = options.has('trainee-create');
-const coveredCreate = options.has('covered-create') || delegatedCreate || traineeCreate;
+const coverageRetry = options.has('coverage-retry');
+const coveredCreate = options.has('covered-create') || delegatedCreate || traineeCreate || coverageRetry;
 const role = worker ? 'staff' : supervisor ? 'team&staff-view=allow' : delegatedCreate ? 'team&staff-create=allow' : 'franchisee';
 frame.src = `/tests/ui/responsive-app.html?${supervisor ? 'access-refresh&' : ''}role=${role}&access=filled&text=${options.get('text') === '200' ? '200' : '100'}#/${worker ? 'kb' : ''}`;
 
@@ -52,7 +53,7 @@ try {
           { location_id: point, location_name: 'Первый островок', currency: 'RUB', today, my_today: null,
             pay_today: { ...named, point_pay: { location_id: point, effective_from: today, scheme_id: 'qa-scheme', scheme_version: 3 } } },
           { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, my_today: null,
-            pay_today: initialAutomatic },
+            pay_today: { ...initialAutomatic, point_pay_error: 'automatic_fallback_mismatch' } },
         ],
       });
       return original(request, init);
@@ -68,11 +69,16 @@ try {
     }, 'Нет доступной сдачи смены')).click();
     const dialog = await until(openDialog, 'Нет формы сдачи смены');
     fill(field('Торговая точка', dialog), otherPoint);
-    await until(() => dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены'),
-      'На точке без схемы изменилось поведение личного автоматического расчёта');
+    await until(() => dialog.querySelector('[role="alert"]')?.textContent.includes('назначить схему этой точки или обновить личные условия'),
+      'Сотруднику не объяснили, как исправить несовместимый личный расчёт');
+    check(!dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены')
+      && !dialog.textContent.includes('Ожидаемое начисление'), 'Для несовместимого расчёта показан прогноз');
+    fill(field('Наличные', dialog), '150');
+    await until(() => button('Закрыть смену', dialog)?.disabled === false, 'Предупреждение блокирует серверную проверку сдачи');
     fill(field('Торговая точка', dialog), point);
     await until(() => dialog.textContent.includes('Ожидаемое начисление'), 'Схема фактической точки не показана сотруднику');
-    check(!dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены'),
+    check(!dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены')
+      && !dialog.textContent.includes('назначить схему этой точки или обновить личные условия'),
       'Схему точки подменил личный автоматический расчёт');
     result.textContent = 'PASS';
   } else {
@@ -88,6 +94,7 @@ try {
   const writes = [];
   const checkedLocations = [];
   let pointReads = 0;
+  let coverageAvailable = !coverageRetry;
   app.fetch = async (request, init) => {
     const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
     const rpc = url.pathname.split('/').at(-1);
@@ -95,6 +102,9 @@ try {
     if (rpc === 'staff_location_pay_covered') {
       const body = JSON.parse(init.body);
       checkedLocations.push(body.p_locations);
+      if (body.p_locations.length === 2 && !coverageAvailable) {
+        return app.Response.json({ message: 'external-unavailable' }, { status: 503 });
+      }
       return app.Response.json(body.p_locations.length === 2);
     }
     if (rpc === 'location_pay_policy_list') {
@@ -135,7 +145,14 @@ try {
     check(assigned.length === 2 && !assigned.some(item => item.checked), 'В новой карточке неверный список точек');
     assigned[1].click();
     assigned[0].click();
+    if (coverageRetry) {
+      await until(() => form.innerText.includes('Не удалось проверить схемы выбранных точек'), 'Ошибка проверки схем не видна');
+      check(button('Перейти к оплате', form) && !writes.length, 'После ошибки пропал маршрут к личным условиям');
+      coverageAvailable = true;
+      button('Повторить', form).click();
+    }
     await until(() => form.textContent.includes('Оплата по схеме точки'), 'Не указано, откуда берётся оплата сотрудника');
+    check(!form.innerText.includes('Не удалось проверить схемы выбранных точек'), 'После повтора осталась ошибка проверки');
     if (traineeCreate) {
       fill(field('Статус сотрудника', form), 'trainee');
       button('Оплата', form).click();

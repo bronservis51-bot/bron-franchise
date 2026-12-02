@@ -7,7 +7,7 @@ import { dayLabel, formatDate, monthStart } from '../../platform/dates';
 import { formatMoneyShort, minorToDecimal, sumMinor, type MinorInput } from '../../platform/money';
 import { sameJson } from '../../platform/offline';
 import { useSession } from '../../platform/session';
-import { ActionError, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataState, EmptyState, Field, Input, KV, MoneyInput, PageHeader, Select } from '../../ui';
+import { ActionError, Alert, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataState, EmptyState, Field, Input, KV, MoneyInput, PageHeader, Select } from '../../ui';
 import { CopyCredential, CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import { CustomPayFields, FixedPayFields, currencySymbol, customPayDraft, customPayPolicy, fixedPayDraft, fixedPayPolicy, maxPolicyMinor, tierPolicy, validPolicyMoney } from './CustomPayFields';
@@ -332,6 +332,9 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, canSetCustomPa
         onConfirm={continueToPay ? openPaySetup : () => m.mutate()}>
         {staff && <p style={{ marginBottom: 'var(--space-3)', overflowWrap: 'anywhere' }}><strong>{staff.full_name}</strong></p>}
         {!payOnly && <Chips options={cardSections.filter(item => item.id !== 'login' || staff || canSetAccess).map(item => ({ id: item.id, label: t(item.label, item.tr) }))} value={section} onChange={setSection} label={t('Настройки сотрудника', 'Çalışan ayarları')} />}
+        {!staff && coverageLocations.length > 0 && coverage.isError && <Alert tone="warning"
+          title={t('Не удалось проверить схемы выбранных точек', 'Seçilen mağazaların ücret planları kontrol edilemedi')}
+          action={<Button size="sm" disabled={checkingPointPay} onClick={() => void coverage.refetch()}>{t('Повторить', 'Tekrar dene')}</Button>} />}
         {!payOnly && <div hidden={!editable || section !== 'profile'}>
           <Field label={t('Имя', 'Ad')} required>{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Например, Дина', 'Örneğin Deniz')} maxLength={160} />}</Field>
           {!staff && (

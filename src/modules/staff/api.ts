@@ -6,6 +6,7 @@ import { sendOrQueue } from '../../platform/outbox';
 
 type PointShiftPolicy = ShiftPolicy & {
   point_pay?: { location_id: string; effective_from: string; scheme_id: string; scheme_version: number };
+  point_pay_error?: 'automatic_fallback_mismatch';
 };
 
 export interface Shift { counts_as_exit?: boolean; revision: number; id: string; location_id: string; location_name?: string; day: string; status: 'open' | 'closed'; opened_at: string; closed_at: string | null;
