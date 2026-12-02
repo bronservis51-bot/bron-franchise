@@ -8,6 +8,7 @@ frame.width = String(Number(options.get('width')) || 390);
 const worker = options.has('worker');
 const supervisor = options.has('supervisor');
 const report = options.has('report');
+const authoring = options.get('authoring');
 const role = worker ? 'staff' : supervisor ? 'team&staff-view=allow' : 'franchisee';
 frame.src = `/tests/ui/responsive-app.html?${supervisor ? 'access-refresh&' : ''}role=${role}&access=filled&text=${options.get('text') === '200' ? '200' : '100'}#/${worker ? 'kb' : ''}`;
 
@@ -134,11 +135,15 @@ try {
   } else {
     const schemes = [
       { id: 'qa-scheme', version: 3, active: true, policy: named },
-      { id: 'qa-archived', version: 2, active: false, policy: { ...named, name: 'Архив' } },
+      { id: 'qa-archived', version: 2, active: false, policy: { ...named,
+        name: authoring === 'fixed' ? 'Фикс + процент · Первый островок' : 'Архив' } },
       { id: 'qa-wrong-point', version: 1, active: true, policy: { ...initialAutomatic, name: 'Другой островок', automatic: { ...initialAutomatic.automatic, location_id: otherPoint } } },
     ];
+    if (authoring === 'saved-conflict') schemes.push({ id: 'qa-other-scheme', version: 1, active: true,
+      policy: { ...named, name: 'Другой фикс' } });
     const points = [
-      { location_id: point, location_name: 'Первый островок', currency: 'RUB', today, revision: 2, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
+      { location_id: point, location_name: 'Первый островок', currency: authoring === 'foreign' ? 'TRY' : 'RUB', today,
+        revision: 2, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
       { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, revision: 0, policy: null, effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
     ];
     const shift = {
@@ -147,6 +152,8 @@ try {
       cash_minor: 15000, card_minor: 0, total_minor: 15000, earned_minor: null, pay_pending_reason: 'missing_scheme',
       counts_as_exit: true, can_correct: true, revision: 4,
     };
+    const starterPolicy = { ...initialAutomatic, automatic: { ...initialAutomatic.automatic, source: 'starter' } };
+    const quotes = [];
     const writes = [];
     let pointReads = 0;
     app.fetch = async (request, init) => {
@@ -157,12 +164,29 @@ try {
         pointReads += 1;
         return app.Response.json(points);
       }
-      if (rpc === 'location_pay_policy_set') {
+      if (rpc === 'automatic_pay_preview') {
+        quotes.push(JSON.parse(init.body).p_location);
+        return app.Response.json({ sample_days: 5, policy: starterPolicy });
+      }
+      if (['location_pay_policy_set', 'location_pay_policy_create', 'pay_scheme_save'].includes(rpc)) {
         const body = JSON.parse(init.body);
-        writes.push(body);
+        writes.push({ rpc, body });
         const row = points.find(item => item.location_id === body.p_location);
+        if (rpc === 'pay_scheme_save') return app.Response.json({ message: 'validation' }, { status: 400 });
+        if (authoring === 'saved-conflict' && writes.length === 1) {
+          schemes[0] = { ...schemes[0], version: 4 };
+          return app.Response.json({ message: 'version-conflict', details: 'Сохранённая схема уже изменена' }, { status: 409 });
+        }
         row.revision += 1;
-        row.scheduled = [{ effective_from: body.p_effective_from, policy: named, scheme_id: 'qa-scheme', scheme_version: 3 }];
+        const created = rpc === 'location_pay_policy_create'
+          ? { id: 'qa-new-scheme', version: 1, active: true, policy: body.p_policy } : schemes.find(scheme => scheme.id === body.p_scheme);
+        if (authoring === 'conflict' && writes.length === 1) {
+          row.scheduled = [{ effective_from: '2026-12-03', policy: named, scheme_id: 'qa-scheme', scheme_version: 3 }];
+          return app.Response.json({ message: 'version-conflict', details: 'Условия точки уже изменились. Обновите список точек' }, { status: 409 });
+        }
+        if (rpc === 'location_pay_policy_create') schemes.push(created);
+        row.scheduled = [{ effective_from: body.p_effective_from, policy: created.policy, scheme_id: created.id, scheme_version: created.version }];
+        if (authoring === 'lost-response') throw new TypeError('Failed to fetch');
         return app.Response.json(null);
       }
       const response = await original(request, init);
@@ -201,11 +225,99 @@ try {
       await until(() => button('Создать схему'), 'Пропал каталог именованных схем');
       pointButton.click();
       const pointDialog = await until(openDialog, 'Нет редактора оплаты точки');
+      const method = field('Способ расчёта', pointDialog);
+      check(method && ['Сохранённая схема', 'Автоматический расчёт', 'Фикс', 'Фикс + процент', 'Свои ступени']
+        .every(label => [...method.options].some(option => option.textContent === label)),
+      'В редакторе точки нет выбора между сохранённой схемой и всеми способами расчёта');
+      if (authoring === 'foreign') {
+        check(method.querySelector('[value="automatic"]').disabled && !quotes.length, 'Автоматический расчёт доступен без рублёвой кассы');
+      } else if (authoring && authoring !== 'saved-conflict') {
+        const mode = ['cancel', 'conflict', 'lost-response'].includes(authoring) ? 'fixed-only' : authoring;
+        fill(method, mode);
+        const name = await until(() => field('Название схемы', pointDialog), 'Нет поля названия новой схемы');
+        check(name.value.includes('Первый островок'), 'Название новой схемы не указывает её точку');
+        let expected;
+        if (mode === 'automatic') {
+          const consent = await until(() => field('Применить стартовые ступени', pointDialog), 'Нет подтверждения стартовых ступеней');
+          check(quotes.join() === point && !field('Торговая точка', pointDialog), 'Автоматическая схема рассчитана для произвольной точки');
+          check(button('Сохранить', pointDialog).disabled, 'Стартовые ступени можно назначить без подтверждения');
+          consent.click();
+          expected = { ...starterPolicy, name: name.value };
+        } else if (mode === 'tiers') {
+          fill(field('Гарантия за смену', pointDialog), '900');
+          fill(field('Ступень 1. Доля выручки', pointDialog), '13');
+          fill(field('Ступень 1. Премия', pointDialog), '100');
+          expected = { name: name.value, floor_minor: 90000, tiers: [{ from_minor: 0, rate_bp: 1300, bonus_minor: 10000 }] };
+        } else {
+          fill(field('Ставка за выход', pointDialog), '700');
+          expected = { name: name.value, mode: 'legacy', fee_minor: 70000, rate_bp: 0 };
+          if (mode === 'fixed') {
+            check(name.value.endsWith('(2)'), 'Предложенное название занято архивной схемой');
+            button('Добавить ступень', pointDialog).click();
+            const threshold = await until(() => field('Ступень 2. Выручка от', pointDialog), 'Нет поля порога выручки');
+            check(button('Сохранить', pointDialog).disabled, 'Допустим одинаковый порог двух ступеней');
+            fill(threshold, '10000');
+            fill(field('Ступень 2. Доля выручки', pointDialog), '7,25');
+            await until(() => pointDialog.querySelector('.pay-result strong')?.textContent.replace(/\s/g, '') === '1425₽',
+              'В примере процент ступени не применяется ко всей выручке');
+            expected.rate_tiers = [{ from_minor: 0, rate_bp: 0 }, { from_minor: 1000000, rate_bp: 725 }];
+          }
+        }
+        fill(field('Действует с', pointDialog), effectiveDate);
+        check(pointDialog.scrollWidth <= pointDialog.clientWidth + 2, 'Редактор схемы шире экрана');
+        if (authoring === 'cancel') {
+          button('Отмена', pointDialog).click();
+          (await until(() => button('Отбросить изменения', pointDialog), 'Нет подтверждения отмены')).click();
+          await until(() => !openDialog(), 'Несохранённый редактор не закрылся');
+          check(!writes.length && !points[0].scheduled.length, 'Отмена изменила оплату точки');
+        } else {
+          const currentReads = pointReads;
+          (await until(() => {
+            const action = button('Сохранить', pointDialog);
+            return action && !action.disabled && action;
+          }, 'Новую схему нельзя создать')).click();
+          const write = await until(() => writes[0], 'Нет записи новой схемы');
+          check(writes.length === 1 && write.rpc === 'location_pay_policy_create' &&
+            write.body.p_location === point && write.body.p_expected_revision === 2 && write.body.p_effective_from === effectiveDate,
+          'Создание и назначение должны быть одной записью для выбранной точки, даты и версии');
+          for (const [key, value] of Object.entries(expected)) {
+            check(JSON.stringify(write.body.p_policy[key]) === JSON.stringify(value), 'Потеряно поле новой схемы: ' + key);
+          }
+          if (authoring === 'conflict') {
+            await until(() => pointDialog.innerText.includes('Условия точки уже изменились') && pointReads > currentReads,
+              'При конфликте версия точки не обновилась или потеряно сообщение');
+            check(field('Ставка за выход', pointDialog).value === '700' && points[0].scheduled[0].policy === named,
+              'При конфликте потерян черновик или новое назначение сохранилось');
+            const refresh = await until(() => button('Принять актуальную версию', pointDialog), 'Нет продолжения с новым номером версии');
+            check(pointDialog.innerText.includes('03.12.2026') && button('Сохранить', pointDialog).disabled, 'Новое назначение не предъявлено для сверки');
+            refresh.click();
+            check(writes.length === 1 && field('Ставка за выход', pointDialog).value === '700', 'Обновление версии применило черновик');
+            (await until(() => {
+              const action = button('Сохранить', pointDialog);
+              return action && !action.disabled && action;
+            }, 'После сверки сохранение недоступно')).click();
+            await until(() => !openDialog(), 'После сверки схему нельзя сохранить');
+            check(writes.length === 2 && writes[1].body.p_expected_revision === 3 && writes[1].body.p_policy.fee_minor === 70000,
+              'Повтор потерял черновик или актуальную версию');
+          } else if (authoring === 'lost-response') {
+            const done = await until(() => button('Закрыть', pointDialog), 'Не распознано успешное назначение после потери ответа');
+            check(pointReads > currentReads && pointDialog.innerText.includes('Схема уже назначена') && !button('Сохранить', pointDialog),
+              'При потере ответа экран предлагает записать назначение снова');
+            done.click();
+            await until(() => !openDialog(), 'Подтверждённое назначение не закрылось');
+            check(writes.length === 1, 'Потеря ответа создала вторую запись');
+          } else {
+            await until(() => !openDialog(), 'Создание схемы не завершилось');
+            await until(() => doc.body.textContent.includes(expected.name) && doc.body.textContent.includes('04.12.2026'),
+              'Новая схема не появилась на точке с выбранной датой');
+          }
+        }
+      } else {
       const scheme = await until(() => {
         const select = field('Схема оплаты точки', pointDialog);
         return select?.querySelector('[value="qa-scheme"]') && select;
       }, 'Нет списка схем точки');
-      check(scheme.options.length === 2 && !scheme.querySelector('[value="qa-archived"], [value="qa-wrong-point"]')
+      check(scheme.options.length === (authoring === 'saved-conflict' ? 3 : 2) && !scheme.querySelector('[value="qa-archived"], [value="qa-wrong-point"]')
         && button('Сохранить', pointDialog).disabled, 'Точке можно назначить неподходящую или пустую схему');
       fill(scheme, 'qa-scheme');
       fill(field('Действует с', pointDialog), effectiveDate);
@@ -213,12 +325,28 @@ try {
         const action = button('Сохранить', pointDialog);
         return action && !action.disabled && action;
       }, 'Редактор не разрешает сохранить выбранную схему')).click();
+      if (authoring === 'saved-conflict') {
+        const accept = await until(() => button('Принять актуальную версию', pointDialog), 'Нет сверки изменённой схемы');
+        fill(scheme, 'qa-other-scheme');
+        check(!accept.disabled, 'Выбор другой схемы заблокировал принятие актуальной версии');
+        accept.click();
+        (await until(() => {
+          const action = button('Сохранить', pointDialog);
+          return action && !action.disabled && action;
+        }, 'Другую схему нельзя назначить после сверки')).click();
+      }
       await until(() => !openDialog(), 'Оплата точки не сохранена');
-      const write = writes[0];
-      check(writes.length === 1 && write.p_location === point && write.p_scheme === 'qa-scheme' && write.p_scheme_version === 3
-        && write.p_expected_revision === 2 && write.p_effective_from === effectiveDate, 'Не переданы точка, дата и версии');
-      await until(() => doc.body.textContent.includes('Основная схема точки') && doc.body.textContent.includes('04.12.2026'),
+      const { rpc, body: write } = writes[0];
+      check(writes.length === (authoring === 'saved-conflict' ? 2 : 1) && rpc === 'location_pay_policy_set' && write.p_location === point && write.p_scheme === 'qa-scheme'
+        && write.p_scheme_version === 3 && write.p_expected_revision === 2 && write.p_effective_from === effectiveDate, 'Не переданы точка, дата и версии');
+      if (authoring === 'saved-conflict') {
+        check(writes[1].body.p_scheme === 'qa-other-scheme' && writes[1].body.p_scheme_version === 1 && writes[1].body.p_expected_revision === 2,
+          'Выбранная после конфликта сохранённая схема потеряна');
+      }
+      await until(() => doc.body.textContent.includes(authoring === 'saved-conflict' ? 'Другой фикс' : 'Основная схема точки')
+        && doc.body.textContent.includes('04.12.2026'),
         'Не видна запланированная схема точки');
+      }
     }
     check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 2, 'Страница оплаты шире экрана');
     result.textContent = 'PASS';
