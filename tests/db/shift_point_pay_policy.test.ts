@@ -87,7 +87,7 @@ it('3.4 applies dated terms automatically at both actual points and pays one exi
   expect(corrected).toMatchObject({ earned_minor: 52000, rate_bp: 500, pay_policy: leftPolicy });
 });
 
-it('3.4 locks pay terms for shifts opened before their point was configured', async () => {
+it('3.4 closes a previously opened shift with its saved terms when the new fallback is incompatible', async () => {
   const login = 'point-pay-open-shift';
   const email = login + '@access.bron.local';
   const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
@@ -95,11 +95,13 @@ it('3.4 locks pay terms for shifts opened before their point was configured', as
   await db.as(owner, 'select public.staff_pay_save($1,$2,400,13000,false,null,$3,0,null)', [partner, id, today]);
   const [{ id: shift }] = await db.as<{ id: string }>(email, 'select (public.shift_open($1)).id', [third]);
 
-  await db.as(owner, assignPoint, [third, leftScheme, 1, today, 0]);
+  const [{ quote }] = await db.as<{ quote: { policy: unknown } }>(owner,
+    'select public.automatic_pay_preview($1) quote', [left]);
+  await db.as(owner, 'select public.staff_pay_save($1,$2,0,0,false,$3,$4,1,null)', [partner, id, quote.policy, today]);
   const [{ data }] = await db.as<{ data: { open_shift: Shift; locations: { pay_today: unknown }[] } }>(email, 'select public.staff_home(null) data');
   const openedPolicy = { mode: 'legacy', rate_bp: 400, fee_minor: 13000 };
   expect(data.open_shift.pay_policy).toEqual(openedPolicy);
-  expect(data.locations[0].pay_today).toMatchObject(leftPolicy);
+  expect(data.locations[0].pay_today).toMatchObject({ point_pay_error: 'automatic_fallback_mismatch' });
   const [{ result }] = await db.as<{ result: { shift: Shift } }>(email, 'select public.shift_close($1,20000,0,null) result', [shift]);
   expect(result.shift).toMatchObject({ earned_minor: 13800, rate_bp: 400, pay_policy: openedPolicy });
 });
@@ -166,7 +168,7 @@ it('3.4 retains the trainee fixed amount while using the point percentage', asyn
   });
 });
 
-it('3.4 preserves personal automatic fallback at an unconfigured point without reviving archived activation', async () => {
+it('3.4 requires usable automatic fallback or configured point terms before accepting a new shift', async () => {
   const [{ id: point }] = await db.admin<{ id: string }>(`insert into public.location(code,name,city,partner_id,currency,opened_on,timezone)
     values ('qa-pay-location-unconfigured','Без схемы','Город',$1,'RUB','2020-01-01','UTC') returning id`, [partner]);
   const [{ quote }] = await db.as<{ quote: { policy: unknown } }>(owner,
@@ -178,13 +180,18 @@ it('3.4 preserves personal automatic fallback at an unconfigured point without r
   const [{ id }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid,$4::uuid],false) id`, [partner, login, left, point]);
   await db.as(owner, 'select public.staff_pay_save($1,$2,0,0,false,$3,$4,0,null)', [partner, id, quote.policy, today]);
-  await db.admin('insert into app_private.staff_location_pay_version(employee_id,effective_from,revision,enabled) values($1,$2,1,true)', [id, today]);
   const email = login + '@access.bron.local';
   const [{ data: home }] = await db.as<{ data: { locations: { location_id: string; pay_today: unknown }[] } }>(email,
     'select public.staff_home(null) data');
-  expect(home.locations.find(item => item.location_id === point)?.pay_today).toEqual(quote.policy);
-  expect(await submit(email, point, today, 20000)).toMatchObject({ earned_minor: null, rate_bp: null,
-    pay_policy: { automatic: { location_id: left } },
+  expect(home.locations.find(item => item.location_id === left)?.pay_today).toEqual(quote.policy);
+  expect(home.locations.find(item => item.location_id === point)?.pay_today).toMatchObject({ point_pay_error: 'automatic_fallback_mismatch' });
+  const operation = crypto.randomUUID();
+  const detail = await db.expectError(email, 'select public.shift_submit($1,$2,20000,0,$3)', 'validation', [point, today, operation]);
+  expect(detail).toContain('личный автоматический расчёт настроен для другой точки');
+  expect(await db.admin('select id from public.work_shift where employee_id=$1 and location_id=$2', [id, point])).toEqual([]);
+  await db.as(owner, assignPoint, [point, leftScheme, 1, today, 0]);
+  expect(await submit(email, point, today, 20000, operation)).toMatchObject({ earned_minor: 51000, rate_bp: 500,
+    pay_policy: { ...leftPolicy, point_pay: { location_id: point } },
   });
 });
 
