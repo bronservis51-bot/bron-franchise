@@ -92,6 +92,8 @@ export const staffList = (partner: string, month: string) => command<StaffRow[]>
 export const locationPayPolicies = (partner: string) => command<LocationPayPolicy[]>('location_pay_policy_list', { partner });
 export const locationPayUpdate = (args: { location: string; policy: LocationPayTerms;
   effective_from: string | null; expected_revision: number }) => command('location_pay_policy_update', args);
+export const locationPayMoveStart = (args: { location: string; from: string;
+  effective_from: string; expected_revision: number }) => command('location_pay_policy_move_start', args);
 export const staffSetActive = (user: string, active: boolean) => command('staff_set_active', { user, active });
 export const userSetPassword = (user: string, password: string) => command('user_set_password', { user, password });
 
