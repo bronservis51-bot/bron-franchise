@@ -139,12 +139,23 @@ try {
       tiers: [{ from_minor: 0, rate_bp: 1300, bonus_minor: 10000 }, { from_minor: 2000000, rate_bp: 1500, bonus_minor: 30000 }] };
     const prior = {
       'prefill-fixed': migratedFixed, 'prefill-tiers': migratedTiers, 'preserve-auto': initialAutomatic,
-      'recalculate-auto': initialAutomatic, 'switch-auto': migratedFixed,
+      'recalculate-auto': initialAutomatic, 'switch-auto': migratedFixed, move: migratedFixed, 'return-after-future': migratedFixed,
     }[authoring] ?? null;
+    const moving = authoring === 'move' || authoring === 'preserve-auto';
+    const pointToday = moving ? '2026-12-05' : today;
+    const originalDate = moving ? '2026-12-04' : today;
+    const pastDate = '2026-12-01';
+    const later = { effective_from: '2026-12-17', policy: { ...prior, name: 'Запланированная версия',
+      ...(authoring === 'preserve-auto' && { automatic: { ...prior.automatic, source: 'starter' } }) },
+      scheme_id: null, scheme_version: null };
+    const different = { ...later, effective_from: '2026-12-20', policy: { ...migratedFixed,
+      rate_tiers: [migratedFixed.rate_tiers[0], { from_minor: 1000000, rate_bp: 800 }] } };
+    const scheduled = authoring === 'move' ? [later, different, { ...later, effective_from: '2026-12-24' }]
+      : moving ? [later] : authoring === 'return-after-future' ? [different] : [];
     const points = [
-      { location_id: point, location_name: 'Первый островок', currency: authoring === 'foreign' ? 'TRY' : 'RUB', today,
-        revision: 2, policy: prior, effective_from: prior ? today : null, scheme_id: prior ? 'qa-migrated' : null,
-        scheme_version: prior ? 3 : null, scheduled: [] },
+      { location_id: point, location_name: 'Первый островок', currency: authoring === 'foreign' ? 'TRY' : 'RUB', today: pointToday,
+        revision: 2, policy: prior, effective_from: prior ? originalDate : null, scheme_id: prior ? 'qa-migrated' : null,
+        scheme_version: prior ? 3 : null, scheduled },
       { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, revision: 0, policy: null,
         effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
     ];
@@ -175,6 +186,14 @@ try {
       if (rpc === 'automatic_pay_preview') {
         quotes.push(JSON.parse(init.body).p_location);
         return app.Response.json({ sample_days: 5, policy: starterPolicy });
+      }
+      if (rpc === 'location_pay_policy_move_start') {
+        const body = JSON.parse(init.body);
+        writes.push(body);
+        const row = points.find(item => item.location_id === body.p_location);
+        row.revision += 1;
+        row.effective_from = body.p_effective_from;
+        return app.Response.json(null);
       }
       if (rpc === 'location_pay_policy_update') {
         const body = JSON.parse(init.body);
@@ -241,7 +260,44 @@ try {
       check(method.value === initialMode && start.value === '' && button('Сохранить', pointDialog).disabled,
         'Неверный исходный режим, полю даты назначено значение или неизменённую схему можно сохранить');
       check(!field('Название схемы', pointDialog) && !quotes.length, 'Редактор запросил название шаблона или пересчитал действующую схему');
-      if (authoring === 'foreign') {
+      if (moving) {
+        if (authoring === 'preserve-auto') check(pointDialog.querySelector('.pay-preview-tiers') && !field('Применить стартовые ступени', pointDialog),
+          'Не показаны сохранённые ступени автоматической схемы');
+        const sameSchedule = [...pointRow.querySelectorAll('.faint')].filter(row => row.textContent.includes('те же условия'));
+        check(sameSchedule.length === 1 && sameSchedule[0].textContent.includes('17.12.2026'),
+          'Одинаковые условия определены по названию или текущей схеме вместо сравнения с соседним назначением');
+        fill(start, '2026-12-16');
+        await until(() => pointDialog.innerText.includes('На выбранную дату уже действуют эти условия.')
+          && button('Сохранить', pointDialog)?.disabled, 'Сохранение тех же условий создало бы лишнюю версию');
+        fill(start, pastDate);
+        check(start.type === 'date' && !start.min && start.value === pastDate && start.checkValidity(),
+          'Календарь отклоняет дату до местного сегодня');
+        const move = await until(() => button('Перенести начало', pointDialog), 'Нет отдельного переноса действующей схемы на прошлую дату');
+        check(!move.disabled && pointDialog.innerText.includes('04.12.2026') && pointDialog.innerText.includes('01.12.2026')
+          && pointDialog.innerText.includes('Для досданных смен и смен без начисления в этом периоде будет действовать эта схема.'),
+          'Перед переносом не видны даты или область изменения оплаты');
+        move.click();
+        await until(() => !openDialog(), 'Перенос начала не завершился');
+        check(writes.length === 1 && Object.keys(writes[0]).length === 4 && writes[0].p_location === point
+          && writes[0].p_from === originalDate && writes[0].p_effective_from === pastDate && writes[0].p_expected_revision === 2,
+          'Вместо переноса начала создана отдельная схема или потеряна версия');
+        check(!quotes.length && points[0].policy === prior && points[0].scheduled[0] === later,
+          'Перенос даты поменял условия или будущее назначение');
+        await until(() => pointRow.innerText.includes('Действует с 01.12.2026') && pointRow.innerText.includes('Запланировано с 17.12.2026'),
+          'В списке не различаются начало действующей и дата будущей схемы');
+      } else if (authoring === 'return-after-future') {
+        fill(start, '2026-12-21');
+        const save = await until(() => {
+          const action = button('Сохранить', pointDialog);
+          return action && !action.disabled && action;
+        }, 'Возврат к действующим условиям после другой запланированной версии заблокирован');
+        check(pointDialog.innerText.includes('Будет сохранена новая версия с 21.12.2026.'), 'Новое назначение выглядит как перенос начала');
+        save.click();
+        await until(() => !openDialog(), 'Возврат к прежним условиям не сохранён');
+        check(writes.length === 1 && writes[0].p_effective_from === '2026-12-21' && !writes[0].p_from
+          && JSON.stringify(writes[0].p_policy.rate_tiers) === JSON.stringify(migratedFixed.rate_tiers),
+          'Возврат потерял ставки или перенёс прежнюю версию');
+      } else if (authoring === 'foreign') {
         check(method.querySelector('[value="automatic"]').disabled, 'Автоматический расчёт доступен без рублёвой кассы');
       } else {
         let expected;
@@ -257,10 +313,6 @@ try {
             'Не подставлены гарантия, премия, порог или доля действующей схемы');
           fill(field('Ступень 1. Премия', pointDialog), '150');
           expected = { ...migratedTiers, tiers: [{ ...migratedTiers.tiers[0], bonus_minor: 15000 }, migratedTiers.tiers[1]] };
-        } else if (authoring === 'preserve-auto') {
-          check(pointDialog.querySelector('.pay-preview-tiers') && !field('Применить стартовые ступени', pointDialog),
-            'Автоматический режим не показал сохранённые ступени');
-          expected = initialAutomatic;
         } else {
           const mode = ['automatic', 'recalculate-auto', 'switch-auto'].includes(authoring) ? 'automatic'
             : authoring === 'fixed' ? 'fixed' : ['tiers', 'zero'].includes(authoring) ? 'tiers' : 'fixed-only';
@@ -325,7 +377,6 @@ try {
           for (const [key, value] of Object.entries(expected)) {
             check(JSON.stringify(write.p_policy[key]) === JSON.stringify(value), 'Потеряно поле схемы: ' + key);
           }
-          if (authoring === 'preserve-auto') check(!quotes.length, 'Для смены даты перезапрошены текущие ступени');
           if (authoring === 'conflict') {
             await until(() => pointDialog.innerText.includes('Условия точки уже изменились') && pointReads > currentReads,
               'При конфликте версия точки не обновилась или потеряно сообщение');

@@ -6,7 +6,7 @@ import { useLocale } from '../../platform/locale';
 import { sameJson } from '../../platform/offline';
 import { Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
-import { locationPayPolicies, locationPayUpdate, type LocationPayPolicy, type LocationPayTerms } from './api';
+import { locationPayMoveStart, locationPayPolicies, locationPayUpdate, type LocationPayPolicy, type LocationPayTerms } from './api';
 import { PayExample, fixedPayHasPercent } from './Motivation';
 import { AutomaticPayDraftPreview, ManualPayFields, isManualPayMethod, useAutomaticPayDraft, usePayDraft } from './PointPayFields';
 
@@ -30,7 +30,29 @@ function isZeroPay(policy: LocationPayTerms) {
     : !policy.floor_minor && !policy.tiers.some(tier => tier.rate_bp || tier.bonus_minor);
 }
 
-type PointSave = { policy: LocationPayTerms; effectiveFrom: string | null; revision: number };
+function payFormula(policy: LocationPayTerms) {
+  if ('mode' in policy) {
+    const { mode, fee_minor, rate_bp, rate_tiers } = policy;
+    return { mode, fee_minor, rate_bp, rate_tiers };
+  }
+  const { floor_minor, tiers, automatic } = policy;
+  return { floor_minor, tiers, automatic: automatic && {
+    location_id: automatic.location_id, currency: automatic.currency, staffing: automatic.staffing,
+  } };
+}
+
+function samePayFormula(left?: LocationPayTerms | null, right?: LocationPayTerms | null) {
+  return Boolean(left && right && sameJson(payFormula(left), payFormula(right)));
+}
+
+function payVersionAt(point: LocationPayPolicy, date: string) {
+  return [point, ...point.scheduled].filter(row => row.effective_from && row.effective_from <= date)
+    .sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
+}
+
+type PointSave = { policy: LocationPayTerms; revision: number } & (
+  { action: 'update'; effectiveFrom: string | null } | { action: 'move'; from: string; effectiveFrom: string }
+);
 
 function uncertainSave(code?: ErrorCode) {
   return code === 'external-unavailable' || code === 'offline';
@@ -39,7 +61,8 @@ function uncertainSave(code?: ErrorCode) {
 function isAssigned(point: LocationPayPolicy, request: PointSave) {
   if (point.revision <= request.revision) return false;
   const effective = request.effectiveFrom ?? point.today;
-  return [point, ...point.scheduled].some(row => row.effective_from === effective && sameJson(row.policy, request.policy));
+  return [point, ...point.scheduled].some(row => row.effective_from === effective && (request.action === 'move'
+    ? samePayFormula(row.policy, request.policy) : sameJson(row.policy, request.policy)));
 }
 
 function LocationPayEditor({ partner, point, latestPoint, onClose }: {
@@ -66,6 +89,12 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   } : null;
   const changed = method !== initialMethod || !sameJson(policy, point.policy);
   const dirty = Boolean(date || changed || recalculate);
+  const timeline = latestPoint?.revision === revision ? latestPoint : point;
+  const targetDate = date || timeline.today;
+  const moveFrom = date && point.effective_from && date < point.effective_from && samePayFormula(policy, point.policy)
+    ? point.effective_from : null;
+  const canMove = moveFrom === timeline.effective_from && samePayFormula(timeline.policy, point.policy);
+  const alreadyEffective = !moveFrom && samePayFormula(policy, payVersionAt(timeline, targetDate)?.policy);
   const needsZeroConfirmation = !point.policy && policy && isManualPayMethod(method) && isZeroPay(policy);
   const quoteReady = method !== 'automatic' || (automaticAllowed && (!usesQuote || (!waitingForQuote && automaticDraft.canSave)));
   const refreshQuote = () => {
@@ -73,17 +102,24 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
     void qc.invalidateQueries({ queryKey: ['automatic-pay-preview', point.location_id], refetchType: 'none' });
   };
   const save = useMutation({
-    mutationFn: ({ policy, effectiveFrom, revision }: PointSave) => locationPayUpdate({
-      location: point.location_id, policy, effective_from: effectiveFrom, expected_revision: revision,
-    }),
-    onSuccess: async () => {
+    mutationFn: (request: PointSave) => {
+      const location = point.location_id;
+      const expected_revision = request.revision;
+      if (request.action === 'move') {
+        return locationPayMoveStart({ location, from: request.from, effective_from: request.effectiveFrom, expected_revision });
+      }
+      return locationPayUpdate({ location, policy: request.policy, effective_from: request.effectiveFrom, expected_revision });
+    },
+    onSuccess: async (_, request) => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['location-pay', partner] }),
         qc.invalidateQueries({ queryKey: ['staff-list', partner] }),
         qc.invalidateQueries({ queryKey: ['automatic-pay-days', partner] }),
         qc.invalidateQueries({ queryKey: ['staff'] }),
       ]);
-      toast(t('Схема оплаты точки сохранена', 'Mağaza ücret planı kaydedildi'));
+      toast(request.action === 'move'
+        ? t('Дата начала схемы перенесена', 'Ücret planının başlangıç tarihi taşındı')
+        : t('Схема оплаты точки сохранена', 'Mağaza ücret planı kaydedildi'));
       onClose();
     },
     onError: async error => {
@@ -97,15 +133,18 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   const newVersion = latestPoint && latestPoint.revision !== revision;
   const needsReview = error === 'version-conflict' || (uncertainSave(error) && Boolean(newVersion));
   const alreadyAssigned = uncertainSave(error) && latestPoint && save.variables && isAssigned(latestPoint, save.variables);
-  const canSave = Boolean(policy && (date || changed) && quoteReady && (!needsZeroConfirmation || zeroConfirmed)
+  const dateChangeAllowed = moveFrom ? canMove : !alreadyEffective && (date || changed);
+  const canSave = Boolean(policy && dateChangeAllowed && quoteReady && (!needsZeroConfirmation || zeroConfirmed)
     && !needsReview && !alreadyAssigned);
   return <ConfirmDialog open title={t('Схема оплаты точки', 'Mağaza ücret planı')}
-    confirmLabel={alreadyAssigned ? undefined : t('Сохранить', 'Kaydet')}
+    confirmLabel={alreadyAssigned ? undefined : moveFrom ? t('Перенести начало', 'Başlangıcı taşı') : t('Сохранить', 'Kaydet')}
     cancelLabel={alreadyAssigned ? t('Закрыть', 'Kapat') : undefined}
     disabled={!canSave} dirty={!alreadyAssigned && dirty}
     busy={save.isPending} error={alreadyAssigned ? undefined : save.error}
     onClose={onClose} onConfirm={() => {
-      if (canSave && policy) save.mutate({ policy, revision, effectiveFrom: date || null });
+      if (!canSave || !policy) return;
+      if (moveFrom) save.mutate({ action: 'move', from: moveFrom, policy, revision, effectiveFrom: date });
+      else save.mutate({ action: 'update', policy, revision, effectiveFrom: date || null });
     }}>
     <div className="pay-settings"><div className="pay-layout">
       <p><strong>{point.location_name}</strong></p>
@@ -156,12 +195,22 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
         {needsZeroConfirmation && <Checkbox label={t('Подтверждаю нулевую оплату по этой схеме', 'Bu planda ücretin sıfır olduğunu onaylıyorum')}
           checked={zeroConfirmed} onChange={setZeroConfirmed} />}
         <Field label={t('Действует с', 'Başlangıç tarihi')}
-          hint={!date ? t(`По умолчанию ${formatDate(point.today, locale)}`, `Varsayılan tarih ${formatDate(point.today, locale)}`) : undefined}
+          hint={!date ? t(`По умолчанию ${formatDate(timeline.today, locale)}`, `Varsayılan tarih ${formatDate(timeline.today, locale)}`) : undefined}
           help={t('Для смен без схемы учитывается дата смены. Рассчитанные смены сохраняют свои условия.',
             'Ücret planı olmayan vardiyalarda vardiya tarihi dikkate alınır. Hesaplanan vardiyaların koşulları korunur.')}>
           {(id, describedBy) => <Input id={id} type="date" value={date} aria-describedby={describedBy}
             onChange={event => setDate(event.target.value)} />}
         </Field>
+        {moveFrom && <p className="pay-help" role="status">{canMove
+          ? <>{t(`Начало действующей схемы будет перенесено с ${formatDate(moveFrom, locale)} на ${formatDate(date, locale)}.`,
+            `Geçerli planın başlangıcı ${formatDate(moveFrom, locale)} tarihinden ${formatDate(date, locale)} tarihine taşınacak.`)}{' '}
+            {t('Для досданных смен и смен без начисления в этом периоде будет действовать эта схема.',
+              'Bu dönemde sonradan girilen ve kazancı henüz hesaplanmayan vardiyalarda bu plan uygulanacak.')}</>
+          : t('Действующая схема изменилась. Откройте настройки заново, чтобы перенести её начало.',
+            'Geçerli plan değişti. Başlangıcı taşımak için ayarları yeniden açın.')}</p>}
+        {!moveFrom && date && policy && <p className="pay-help" role="status">{alreadyEffective
+          ? t('На выбранную дату уже действуют эти условия.', 'Bu koşullar seçilen tarihte zaten geçerli.')
+          : t(`Будет сохранена новая версия с ${formatDate(date, locale)}.`, `${formatDate(date, locale)} tarihinden itibaren yeni sürüm kaydedilecek.`)}</p>}
       </>}
     </div></div>
   </ConfirmDialog>;
@@ -169,8 +218,7 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
 
 function LatestPayPreview({ point, date }: { point: LocationPayPolicy; date: string }) {
   const { t, locale } = useLocale();
-  const version = [point, ...point.scheduled].filter(row => row.effective_from && row.effective_from <= date)
-    .sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
+  const version = payVersionAt(point, date);
   return <section className="pay-fields" aria-label={t('Актуальный расчёт', 'Güncel hesaplama')}>
     <p>{t(`Актуальный расчёт на ${formatDate(date, locale)}`, `${formatDate(date, locale)} tarihindeki güncel hesaplama`)}</p>
     {version?.policy ? <PayExample key={version.effective_from} currency={point.currency} policy={version.policy}
@@ -190,11 +238,14 @@ function PointPaySummary({ point }: { point: LocationPayPolicy }) {
     return t(ru, tr);
   };
   return <>
-    <div className="faint">{label(point.policy)}
-      {point.effective_from && ` · ${t('с', 'başlangıç')} ${formatDate(point.effective_from, locale)}`}
+    <div className="faint">
+      {point.policy && point.effective_from && `${t('Действует с', 'Başlangıç')} ${formatDate(point.effective_from, locale)} · `}
+      {label(point.policy)}
     </div>
-    {point.scheduled.map(assignment => <div key={assignment.effective_from} className="faint">
-      {t('С', 'Başlangıç')} {formatDate(assignment.effective_from, locale)} · {label(assignment.policy)}
+    {point.scheduled.map((assignment, index) => <div key={assignment.effective_from} className="faint">
+      {t('Запланировано с', 'Planlanan başlangıç')} {formatDate(assignment.effective_from, locale)} · {label(assignment.policy)}
+      {samePayFormula(index === 0 ? point.policy : point.scheduled[index - 1].policy, assignment.policy)
+        && ` · ${t('те же условия', 'aynı koşullar')}`}
     </div>)}
   </>;
 }

@@ -68,6 +68,7 @@ export const CONTRACT = {
   learning_visit: { args: [], returns: 'void' },
   location_pay_policy_create: { args: ['location', 'policy', 'effective_from', 'expected_revision'], returns: 'void' },
   location_pay_policy_list: { args: ['partner'], returns: 'scalar' },
+  location_pay_policy_move_start: { args: ['location', 'from', 'effective_from', 'expected_revision'], returns: 'void' },
   location_pay_policy_set: { args: ['location', 'scheme', 'scheme_version', 'effective_from', 'expected_revision'], returns: 'void' },
   location_pay_policy_update: { args: ['location', 'policy', 'effective_from', 'expected_revision'], returns: 'void' },
   location_save: { args: ['id', 'partner', 'name', 'city', 'address', 'status', 'opened_on'], returns: 'scalar' },
