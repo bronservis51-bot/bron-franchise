@@ -140,21 +140,26 @@ try {
     const prior = {
       'prefill-fixed': migratedFixed, 'prefill-tiers': migratedTiers, 'preserve-auto': initialAutomatic,
       'recalculate-auto': initialAutomatic, 'switch-auto': migratedFixed, move: migratedFixed, 'return-after-future': migratedFixed,
+      'active-duplicate': migratedTiers, 'blank-date-edit': migratedTiers, 'bounded-edit': migratedTiers,
     }[authoring] ?? null;
     const moving = authoring === 'move' || authoring === 'preserve-auto';
-    const pointToday = moving ? '2026-12-05' : today;
-    const originalDate = moving ? '2026-12-04' : today;
-    const pastDate = '2026-12-01';
+    const activeDuplicate = authoring === 'active-duplicate' || authoring === 'blank-date-edit';
+    const boundedEdit = authoring === 'bounded-edit';
+    const pointToday = activeDuplicate ? '2026-12-18' : moving || boundedEdit ? '2026-12-05' : today;
+    const originalDate = activeDuplicate ? '2026-12-17' : moving ? '2026-12-04' : boundedEdit ? '2026-12-01' : today;
+    const continuousStart = activeDuplicate ? '2026-12-01' : originalDate;
+    const pastDate = activeDuplicate ? '2026-11-30' : '2026-12-01';
     const later = { effective_from: '2026-12-17', policy: { ...prior, name: 'Запланированная версия',
       ...(authoring === 'preserve-auto' && { automatic: { ...prior.automatic, source: 'starter' } }) },
       scheme_id: null, scheme_version: null };
     const different = { ...later, effective_from: '2026-12-20', policy: { ...migratedFixed,
       rate_tiers: [migratedFixed.rate_tiers[0], { from_minor: 1000000, rate_bp: 800 }] } };
     const scheduled = authoring === 'move' ? [later, different, { ...later, effective_from: '2026-12-24' }]
-      : moving ? [later] : authoring === 'return-after-future' ? [different] : [];
+      : moving || boundedEdit ? [later] : authoring === 'return-after-future' ? [different] : [];
     const points = [
       { location_id: point, location_name: 'Первый островок', currency: authoring === 'foreign' ? 'TRY' : 'RUB', today: pointToday,
-        revision: 2, policy: prior, effective_from: prior ? originalDate : null, scheme_id: prior ? 'qa-migrated' : null,
+        revision: 2, policy: prior, effective_from: prior ? originalDate : null, terms_since: prior ? continuousStart : null,
+        scheme_id: prior ? 'qa-migrated' : null,
         scheme_version: prior ? 3 : null, scheduled },
       { location_id: otherPoint, location_name: 'Второй островок', currency: 'RUB', today, revision: 0, policy: null,
         effective_from: null, scheme_id: null, scheme_version: null, scheduled: [] },
@@ -193,6 +198,7 @@ try {
         const row = points.find(item => item.location_id === body.p_location);
         row.revision += 1;
         row.effective_from = body.p_effective_from;
+        row.terms_since = body.p_effective_from;
         return app.Response.json(null);
       }
       if (rpc === 'location_pay_policy_update') {
@@ -204,10 +210,13 @@ try {
           row.scheduled = [{ effective_from: '2026-12-03', policy: changedFixed, scheme_id: 'qa-other', scheme_version: 3 }];
           return app.Response.json({ message: 'version-conflict', details: 'Условия точки уже изменились. Обновите список точек' }, { status: 409 });
         }
-        const effective_from = body.p_effective_from ?? today;
+        const effective_from = body.p_effective_from ?? row.today;
         const version = { effective_from, policy: body.p_policy, scheme_id: null, scheme_version: null };
-        if (effective_from <= today) Object.assign(row, version);
-        else row.scheduled.push(version);
+        if (effective_from <= row.today) Object.assign(row, { ...version, terms_since: effective_from });
+        else {
+          row.scheduled.push(version);
+          row.scheduled.sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+        }
         if (authoring === 'lost-response') throw new TypeError('Failed to fetch');
         return app.Response.json(null);
       }
@@ -259,21 +268,35 @@ try {
       const start = field('Действует с', pointDialog);
       check(method.value === initialMode && start.value === '' && button('Сохранить', pointDialog).disabled,
         'Неверный исходный режим, полю даты назначено значение или неизменённую схему можно сохранить');
+      check(!pointDialog.innerText.includes('По умолчанию'), 'Редактор подменяет дату действующих условий сегодняшней датой');
       check(!field('Название схемы', pointDialog) && !quotes.length, 'Редактор запросил название шаблона или пересчитал действующую схему');
-      if (moving) {
+      if (activeDuplicate || boundedEdit) check(pointRow.innerText.includes('Действует с 01.12.2026')
+        && !pointRow.innerText.includes('17.12.2026') && pointDialog.innerText.includes('Текущая схема действует с 01.12.2026.'),
+        'Вступление дубля подменило реальное начало условий');
+      if (moving || authoring === 'active-duplicate') {
         if (authoring === 'preserve-auto') check(pointDialog.querySelector('.pay-preview-tiers') && !field('Применить стартовые ступени', pointDialog),
           'Не показаны сохранённые ступени автоматической схемы');
-        const sameSchedule = [...pointRow.querySelectorAll('.faint')].filter(row => row.textContent.includes('те же условия'));
-        check(sameSchedule.length === 1 && sameSchedule[0].textContent.includes('17.12.2026'),
-          'Одинаковые условия определены по названию или текущей схеме вместо сравнения с соседним назначением');
+        check(!pointRow.innerText.includes('17.12.2026') && !pointRow.innerText.includes('те же условия'),
+          'Дата будущего назначения повторяет текущие условия');
+        if (authoring === 'move') check(pointRow.innerText.includes('Запланировано с 20.12.2026 · Новые условия')
+          && pointRow.innerText.includes('Запланировано с 24.12.2026 · Новые условия'), 'Скрыты новые условия или возврат к прежним');
         fill(start, '2026-12-16');
         await until(() => pointDialog.innerText.includes('На выбранную дату уже действуют эти условия.')
           && button('Сохранить', pointDialog)?.disabled, 'Сохранение тех же условий создало бы лишнюю версию');
+        if (activeDuplicate) {
+          const guarantee = field('Гарантия за смену', pointDialog);
+          fill(guarantee, '1100');
+          await until(() => pointDialog.innerText.includes('Действующие версии с более поздними датами сохранятся.')
+            && !pointDialog.innerText.includes('С 17.12.2026 действуют'), 'Редактор обещает точный срок по неполной истории');
+          fill(guarantee, '900');
+        }
         fill(start, pastDate);
         check(start.type === 'date' && !start.min && start.value === pastDate && start.checkValidity(),
           'Календарь отклоняет дату до местного сегодня');
         const move = await until(() => button('Перенести начало', pointDialog), 'Нет отдельного переноса действующей схемы на прошлую дату');
-        check(!move.disabled && pointDialog.innerText.includes('04.12.2026') && pointDialog.innerText.includes('01.12.2026')
+        check(!move.disabled && pointDialog.innerText.includes(activeDuplicate ? '01.12.2026' : '04.12.2026')
+          && pointDialog.innerText.includes(activeDuplicate ? '30.11.2026' : '01.12.2026')
+          && !pointDialog.innerText.includes('17.12.2026')
           && pointDialog.innerText.includes('Для досданных смен и смен без начисления в этом периоде будет действовать эта схема.'),
           'Перед переносом не видны даты или область изменения оплаты');
         move.click();
@@ -281,10 +304,24 @@ try {
         check(writes.length === 1 && Object.keys(writes[0]).length === 4 && writes[0].p_location === point
           && writes[0].p_from === originalDate && writes[0].p_effective_from === pastDate && writes[0].p_expected_revision === 2,
           'Вместо переноса начала создана отдельная схема или потеряна версия');
-        check(!quotes.length && points[0].policy === prior && points[0].scheduled[0] === later,
+        check(!quotes.length && points[0].policy === prior && (activeDuplicate || points[0].scheduled[0] === later),
           'Перенос даты поменял условия или будущее назначение');
-        await until(() => pointRow.innerText.includes('Действует с 01.12.2026') && pointRow.innerText.includes('Запланировано с 17.12.2026'),
-          'В списке не различаются начало действующей и дата будущей схемы');
+        await until(() => pointRow.innerText.includes(activeDuplicate ? 'Действует с 30.11.2026' : 'Действует с 01.12.2026')
+          && !pointRow.innerText.includes('17.12.2026'),
+          'После переноса не показано действительное начало или остался дубль будущей даты');
+      } else if (authoring === 'blank-date-edit' || boundedEdit) {
+        fill(field('Гарантия за смену', pointDialog), '1100');
+        const chosen = boundedEdit ? '2026-12-12' : null;
+        if (chosen) fill(start, chosen);
+        const message = start.closest('.field').querySelector('[role="status"]')?.textContent;
+        check(boundedEdit ? message === 'Будет сохранена новая версия с 12.12.2026. С 17.12.2026 действуют запланированные условия.'
+          : start.value === '' && message === 'Новые условия вступят в силу сегодня.', 'Дата или срок новых условий не объяснены');
+        button('Сохранить', pointDialog).click();
+        await until(() => !openDialog(), 'Изменение условий не сохранено');
+        check(writes.length === 1 && writes[0].p_effective_from === chosen && !writes[0].p_from
+          && writes[0].p_policy.floor_minor === 110000, 'Дата действующей схемы ошибочно перенесена в запись новых условий');
+        if (boundedEdit) await until(() => pointRow.innerText.includes('Запланировано с 12.12.2026 · Новые условия')
+          && pointRow.innerText.includes('Запланировано с 17.12.2026 · Новые условия'), 'После правки потерян возврат в запланированную версию');
       } else if (authoring === 'return-after-future') {
         fill(start, '2026-12-21');
         const save = await until(() => {
