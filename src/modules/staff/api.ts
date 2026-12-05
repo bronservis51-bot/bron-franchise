@@ -39,6 +39,7 @@ export interface LocationPayPolicy extends LocationPayAssignment {
   today: string;
   revision: number;
   effective_from: string | null;
+  terms_since?: string | null;
   scheduled: (LocationPayAssignment & { effective_from: string })[];
 }
 

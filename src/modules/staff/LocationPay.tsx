@@ -45,9 +45,14 @@ function samePayFormula(left?: LocationPayTerms | null, right?: LocationPayTerms
   return Boolean(left && right && sameJson(payFormula(left), payFormula(right)));
 }
 
+function currentTermsStart(point: LocationPayPolicy) {
+  return point.terms_since ?? point.effective_from;
+}
+
 function payVersionAt(point: LocationPayPolicy, date: string) {
-  return [point, ...point.scheduled].filter(row => row.effective_from && row.effective_from <= date)
-    .sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
+  const scheduled = [...point.scheduled].reverse().find(row => row.effective_from <= date);
+  const currentStart = currentTermsStart(point);
+  return scheduled ?? (currentStart && currentStart <= date ? point : undefined);
 }
 
 type PointSave = { policy: LocationPayTerms; revision: number } & (
@@ -91,7 +96,8 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   const dirty = Boolean(date || changed || recalculate);
   const timeline = latestPoint?.revision === revision ? latestPoint : point;
   const targetDate = date || timeline.today;
-  const moveFrom = date && point.effective_from && date < point.effective_from && samePayFormula(policy, point.policy)
+  const currentStart = currentTermsStart(timeline);
+  const moveFrom = date && currentStart && date < currentStart && samePayFormula(policy, point.policy)
     ? point.effective_from : null;
   const canMove = moveFrom === timeline.effective_from && samePayFormula(timeline.policy, point.policy);
   const alreadyEffective = !moveFrom && samePayFormula(policy, payVersionAt(timeline, targetDate)?.policy);
@@ -136,6 +142,31 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   const dateChangeAllowed = moveFrom ? canMove : !alreadyEffective && (date || changed);
   const canSave = Boolean(policy && dateChangeAllowed && quoteReady && (!needsZeroConfirmation || zeroConfirmed)
     && !needsReview && !alreadyAssigned);
+  let dateHint: string | undefined;
+  if (moveFrom && currentStart) {
+    dateHint = canMove
+      ? t(`Начало действующей схемы будет перенесено с ${formatDate(currentStart, locale)} на ${formatDate(date, locale)}. Для досданных смен и смен без начисления в этом периоде будет действовать эта схема.`,
+        `Geçerli planın başlangıcı ${formatDate(currentStart, locale)} tarihinden ${formatDate(date, locale)} tarihine taşınacak. Bu dönemde sonradan girilen ve kazancı henüz hesaplanmayan vardiyalarda bu plan uygulanacak.`)
+      : t('Действующая схема изменилась. Откройте настройки заново, чтобы перенести её начало.',
+        'Geçerli plan değişti. Başlangıcı taşımak için ayarları yeniden açın.');
+  } else if (date && alreadyEffective) {
+    dateHint = t('На выбранную дату уже действуют эти условия.', 'Bu koşullar seçilen tarihte zaten geçerli.');
+  } else if (canSave) {
+    dateHint = date
+      ? t(`Будет сохранена новая версия с ${formatDate(date, locale)}.`, `${formatDate(date, locale)} tarihinden itibaren yeni sürüm kaydedilecek.`)
+      : t('Новые условия вступят в силу сегодня.', 'Yeni koşullar bugün yürürlüğe girecek.');
+    if (timeline.effective_from && targetDate < timeline.effective_from) {
+      dateHint += ' ' + t('Действующие версии с более поздними датами сохранятся.', 'Daha sonraki tarihli geçerli sürümler korunacak.');
+    } else {
+      const nextVersion = timeline.scheduled.find(row => row.effective_from > targetDate && !samePayFormula(row.policy, policy));
+      if (nextVersion) {
+        dateHint += ' ' + t(`С ${formatDate(nextVersion.effective_from, locale)} действуют запланированные условия.`,
+          `${formatDate(nextVersion.effective_from, locale)} tarihinden itibaren planlanan koşullar geçerli olacak.`);
+      }
+    }
+  } else if (!date && currentStart && timeline.policy) {
+    dateHint = t(`Текущая схема действует с ${formatDate(currentStart, locale)}.`, `Geçerli plan ${formatDate(currentStart, locale)} tarihinden beri uygulanıyor.`);
+  }
   return <ConfirmDialog open title={t('Схема оплаты точки', 'Mağaza ücret planı')}
     confirmLabel={alreadyAssigned ? undefined : moveFrom ? t('Перенести начало', 'Başlangıcı taşı') : t('Сохранить', 'Kaydet')}
     cancelLabel={alreadyAssigned ? t('Закрыть', 'Kapat') : undefined}
@@ -195,22 +226,12 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
         {needsZeroConfirmation && <Checkbox label={t('Подтверждаю нулевую оплату по этой схеме', 'Bu planda ücretin sıfır olduğunu onaylıyorum')}
           checked={zeroConfirmed} onChange={setZeroConfirmed} />}
         <Field label={t('Действует с', 'Başlangıç tarihi')}
-          hint={!date ? t(`По умолчанию ${formatDate(timeline.today, locale)}`, `Varsayılan tarih ${formatDate(timeline.today, locale)}`) : undefined}
+          hint={dateHint && <span role="status">{dateHint}</span>}
           help={t('Для смен без схемы учитывается дата смены. Рассчитанные смены сохраняют свои условия.',
             'Ücret planı olmayan vardiyalarda vardiya tarihi dikkate alınır. Hesaplanan vardiyaların koşulları korunur.')}>
           {(id, describedBy) => <Input id={id} type="date" value={date} aria-describedby={describedBy}
             onChange={event => setDate(event.target.value)} />}
         </Field>
-        {moveFrom && <p className="pay-help" role="status">{canMove
-          ? <>{t(`Начало действующей схемы будет перенесено с ${formatDate(moveFrom, locale)} на ${formatDate(date, locale)}.`,
-            `Geçerli planın başlangıcı ${formatDate(moveFrom, locale)} tarihinden ${formatDate(date, locale)} tarihine taşınacak.`)}{' '}
-            {t('Для досданных смен и смен без начисления в этом периоде будет действовать эта схема.',
-              'Bu dönemde sonradan girilen ve kazancı henüz hesaplanmayan vardiyalarda bu plan uygulanacak.')}</>
-          : t('Действующая схема изменилась. Откройте настройки заново, чтобы перенести её начало.',
-            'Geçerli plan değişti. Başlangıcı taşımak için ayarları yeniden açın.')}</p>}
-        {!moveFrom && date && policy && <p className="pay-help" role="status">{alreadyEffective
-          ? t('На выбранную дату уже действуют эти условия.', 'Bu koşullar seçilen tarihte zaten geçerli.')
-          : t(`Будет сохранена новая версия с ${formatDate(date, locale)}.`, `${formatDate(date, locale)} tarihinden itibaren yeni sürüm kaydedilecek.`)}</p>}
       </>}
     </div></div>
   </ConfirmDialog>;
@@ -231,6 +252,7 @@ function LatestPayPreview({ point, date }: { point: LocationPayPolicy; date: str
 
 function PointPaySummary({ point }: { point: LocationPayPolicy }) {
   const { t, locale } = useLocale();
+  const currentStart = currentTermsStart(point);
   const label = (policy: LocationPayTerms | null) => {
     const method = payMethod(policy);
     if (!method) return t('Схема не назначена', 'Ücret planı atanmamış');
@@ -239,14 +261,19 @@ function PointPaySummary({ point }: { point: LocationPayPolicy }) {
   };
   return <>
     <div className="faint">
-      {point.policy && point.effective_from && `${t('Действует с', 'Başlangıç')} ${formatDate(point.effective_from, locale)} · `}
+      {point.policy && currentStart && `${t('Действует с', 'Başlangıç')} ${formatDate(currentStart, locale)} · `}
       {label(point.policy)}
     </div>
-    {point.scheduled.map((assignment, index) => <div key={assignment.effective_from} className="faint">
-      {t('Запланировано с', 'Planlanan başlangıç')} {formatDate(assignment.effective_from, locale)} · {label(assignment.policy)}
-      {samePayFormula(index === 0 ? point.policy : point.scheduled[index - 1].policy, assignment.policy)
-        && ` · ${t('те же условия', 'aynı koşullar')}`}
-    </div>)}
+    {point.scheduled.map((assignment, index) => {
+      const previous = index === 0 ? point.policy : point.scheduled[index - 1].policy;
+      if (previous === assignment.policy || samePayFormula(previous, assignment.policy)) return null;
+      const mechanism = payMethod(assignment.policy);
+      const description = mechanism && mechanism === payMethod(previous)
+        ? t('Новые условия', 'Yeni koşullar') : label(assignment.policy);
+      return <div key={assignment.effective_from} className="faint">
+        {t('Запланировано с', 'Planlanan başlangıç')} {formatDate(assignment.effective_from, locale)} · {description}
+      </div>;
+    })}
   </>;
 }
 
