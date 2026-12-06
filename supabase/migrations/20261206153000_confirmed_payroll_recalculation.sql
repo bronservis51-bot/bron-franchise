@@ -102,7 +102,7 @@ returns jsonb language sql stable set search_path=pg_catalog,public,app_private,
     'version',md5(rows::text),'rows',rows) from items
 $$;
 
-create function public.payroll_recalculation_preview(p_location uuid,p_from date,p_through date,
+create function public.staff_payroll_recalculation_preview(p_location uuid,p_from date,p_through date,
   p_policy jsonb default null,p_move_from date default null,p_expected_revision integer default null)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public,app_private,pg_temp as $$
 declare point public.location; today date; until_day date; next_change date; current_revision integer;
@@ -164,7 +164,7 @@ end $$;
 create trigger shift_pay_apply_confirmed before update on public.work_shift
   for each row when (old.status='closed' and new.status='closed') execute function app_private.shift_pay_apply_confirmed();
 
-create function public.payroll_recalculation_apply(p_location uuid,p_from date,p_through date,p_expected_version text,
+create function public.staff_payroll_recalculation_apply(p_location uuid,p_from date,p_through date,p_expected_version text,
   p_paid uuid[],p_reason text,p_operation uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,public,app_private,pg_temp as $$
 declare actor uuid:=app_private.require_user(); point public.location; today date; until_day date;
@@ -184,7 +184,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(actor::text||p_operation::text,0));
   select * into receipt from app_private.operation_receipt where user_id=actor and operation_id=p_operation;
   if found then
-    if receipt.command<>'payroll_recalculation_apply' or receipt.payload<>payload then
+    if receipt.command<>'staff_payroll_recalculation_apply' or receipt.payload<>payload then
       perform app_private.fail('idempotency-conflict','Операция содержит другие данные');
     end if;
     return receipt.result;
@@ -231,7 +231,7 @@ begin
   end loop;
   result:=jsonb_build_object('updated',updated);
   insert into app_private.operation_receipt(user_id,operation_id,command,payload,result)
-    values(actor,p_operation,'payroll_recalculation_apply',payload,result);
+    values(actor,p_operation,'staff_payroll_recalculation_apply',payload,result);
   return result;
 end $$;
 
@@ -256,8 +256,8 @@ $$;
 revoke all on function app_private.shift_pay_components(jsonb,bigint,integer,integer,bigint),
   app_private.payroll_recalculation_point(uuid),app_private.payroll_recalculation_rows(public.location,date,date,jsonb),
   app_private.payroll_recalculation_plan(public.location,date,date,jsonb),app_private.shift_pay_apply_confirmed(),
-  app_private.shift_pay_statement(public.work_shift),public.payroll_recalculation_preview(uuid,date,date,jsonb,date,integer),
-  public.payroll_recalculation_apply(uuid,date,date,text,uuid[],text,uuid) from public,anon,authenticated,service_role;
+  app_private.shift_pay_statement(public.work_shift),public.staff_payroll_recalculation_preview(uuid,date,date,jsonb,date,integer),
+  public.staff_payroll_recalculation_apply(uuid,date,date,text,uuid[],text,uuid) from public,anon,authenticated,service_role;
 -- Existing payroll RPCs and triggers can execute under a different trusted owner.
 do $acl$
 declare trusted name;
@@ -268,11 +268,11 @@ begin
       app_private.shift_pay_statement(public.work_shift) to %I',trusted);
   end loop;
 end $acl$;
-grant execute on function public.payroll_recalculation_preview(uuid,date,date,jsonb,date,integer),
-  public.payroll_recalculation_apply(uuid,date,date,text,uuid[],text,uuid) to authenticated;
+grant execute on function public.staff_payroll_recalculation_preview(uuid,date,date,jsonb,date,integer),
+  public.staff_payroll_recalculation_apply(uuid,date,date,text,uuid[],text,uuid) to authenticated;
 insert into app_private.client_command(fn) values
-  ('public.payroll_recalculation_preview(uuid,date,date,jsonb,date,integer)'),
-  ('public.payroll_recalculation_apply(uuid,date,date,text,uuid[],text,uuid)');
+  ('public.staff_payroll_recalculation_preview(uuid,date,date,jsonb,date,integer)'),
+  ('public.staff_payroll_recalculation_apply(uuid,date,date,text,uuid[],text,uuid)');
 
 create or replace function public.staff_list(p_partner uuid,p_month date) returns jsonb
 language plpgsql stable security definer set search_path=pg_catalog,public,app_private,pg_temp as $$

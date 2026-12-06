@@ -194,14 +194,14 @@ try {
         quotes.push(JSON.parse(init.body).p_location);
         return app.Response.json({ sample_days: 5, policy: starterPolicy });
       }
-      if (rpc === 'payroll_recalculation_preview') {
+      if (rpc === 'staff_payroll_recalculation_preview') {
         const body = JSON.parse(init.body);
         const reportRow = { shift_id: 'qa-paid-shift', day: body.p_from, employee: 'Тестовый сотрудник',
           before_minor: 120000, after_minor: 145000, basis_minor: 15000, staff_count: null, blocked: null };
         return app.Response.json({ from: body.p_from, through: body.p_through ?? '2026-12-03', currency: 'RUB', version: 'qa-payroll-preview',
           rows: recalculation && !payrollWrite ? [reportRow] : [] });
       }
-      if (rpc === 'payroll_recalculation_apply') {
+      if (rpc === 'staff_payroll_recalculation_apply') {
         payrollWrite = JSON.parse(init.body);
         return app.Response.json({ updated: 1 });
       }

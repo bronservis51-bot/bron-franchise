@@ -118,13 +118,13 @@ export interface PayrollRecalculationPlan {
 interface PayrollRange { location: string; from: string; through: string | null }
 export const payrollRecalculationPreview = (args: PayrollRange & {
   policy?: LocationPayTerms; move_from?: string; expected_revision?: number;
-}) => command<PayrollRecalculationPlan>('payroll_recalculation_preview', { ...args });
+}) => command<PayrollRecalculationPlan>('staff_payroll_recalculation_preview', { ...args });
 export async function payrollRecalculationApply(userId: string, args: PayrollRange & {
   expected_version: string; paid: string[]; reason: string;
 }) {
   const actor = await captureSession(userId);
-  const receipt = await operationKey(userId, 'payroll_recalculation_apply', args);
-  const result = await command<{ updated: number }>('payroll_recalculation_apply', { ...args, operation: receipt.id },
+  const receipt = await operationKey(userId, 'staff_payroll_recalculation_apply', args);
+  const result = await command<{ updated: number }>('staff_payroll_recalculation_apply', { ...args, operation: receipt.id },
     { accessToken: actor.access_token });
   receipt.complete();
   return result;
