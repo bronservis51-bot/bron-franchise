@@ -149,6 +149,8 @@ export const CONTRACT = {
   staff_home: { args: ['month'], returns: 'scalar' },
   staff_list: { args: ['partner', 'month'], returns: 'scalar' },
   staff_open_shifts: { args: ['partner'], returns: 'scalar' },
+  staff_payroll_recalculation_apply: { args: ['location', 'from', 'through', 'expected_version', 'paid', 'reason', 'operation'], returns: 'scalar' },
+  staff_payroll_recalculation_preview: { args: ['location', 'from', 'through', 'policy', 'move_from', 'expected_revision'], returns: 'scalar' },
   staff_roster_save_phone: { args: ['user', 'partner', 'full_name', 'phone', 'password', 'locations', 'settings'], returns: 'scalar' },
   staff_set_active: { args: ['user', 'active'], returns: 'void' },
   staff_shift_correct: { args: ['shift', 'cash', 'card', 'expected_revision', 'reason', 'operation'], returns: 'scalar' },

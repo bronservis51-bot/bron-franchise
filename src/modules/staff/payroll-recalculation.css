@@ -1,0 +1,9 @@
+.payroll-recalculation .grid > * { min-width: 0; }
+.payroll-recalculation input[type='date'] { max-width: 100%; }
+.payroll-impact li, .payroll-correction { padding-block: .5rem; overflow-wrap: anywhere; }
+.payroll-terms { max-width: 100%; margin-top: .25rem; }
+.payroll-terms ul { margin-block: .35rem; padding-inline-start: 1.25rem; }
+.payroll-correction .faint { margin-top: .25rem; }
+@media (max-width: 380px) {
+  .payroll-recalculation .grid-2 { grid-template-columns: minmax(0, 1fr); }
+}

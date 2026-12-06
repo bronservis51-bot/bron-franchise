@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Download, Plus } from 'lucide-react';
 import { command, from, rows } from '../../platform/backend';
-import { dayLabel, formatDate, monthStart } from '../../platform/dates';
-import { formatMoneyShort, minorToDecimal, sumMinor, type MinorInput } from '../../platform/money';
+import { addDays, dayLabel, formatDate, monthStart, shiftMonth } from '../../platform/dates';
+import { formatMoneyShort, minorToDecimal, sumMinor, toBigInt, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
 import { ActionError, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataState, EmptyState, Field, Input, KV, PageHeader, Select } from '../../ui';
 import { CopyCredential, CredentialFields } from '../../ui/CredentialFields';
@@ -21,6 +21,7 @@ import { formatPhone, randomPassword, staffList, staffSetActive, userSetPassword
 import { phoneLoginDigits } from '../../platform/login';
 import { NewAccountCredentials } from './NewAccountCredentials';
 import { PayrollSchedule } from './PayrollSchedule';
+import { PayrollRecalculationDialog, PayrollTerms, type PayrollReviewRange } from './PayrollRecalculation';
 import { payrollPeriodLabel, payrollPeriods, splitPayroll } from './payrollPeriods';
 
 interface Loc { id: string; name: string; currency: string; status: string }
@@ -278,6 +279,16 @@ async function downloadPayroll(list: PayrollRow[], month: string, currency: stri
   const periodHeadings = payrollPeriods(month).map(period => `${payrollPeriodLabel(period)} · выплата ${formatDate(period.payOn)}`);
   const totals = [sumMinor(list.map(row => row.payHalves[0])), sumMinor(list.map(row => row.payHalves[1]))];
   const shiftsWithoutScheme = list.reduce((count, row) => count + row.shiftsWithoutScheme, 0);
+  const paymentCorrections = list.flatMap(staff => staff.shifts.flatMap(shift => {
+    const statement = shift.pay_statement;
+    if (!statement) return [];
+    const amount = (value: MinorInput) => ({ ...money(value), value: Number(minorToDecimal(value, statement.currency)) });
+    return statement.corrections.filter(correction => correction.prior_payment).map(correction => [
+      staff.full_name, shift.day, shift.location_name, statement.currency, amount(correction.before_minor),
+      amount(correction.after_minor), amount(toBigInt(correction.after_minor) - toBigInt(correction.before_minor)),
+      formatDate(correction.at), correction.author, correction.reason,
+    ]);
+  }));
   await writeXlsxFile([
     { sheet: 'Ведомость', columns: [26, 16, 10, 16, 31, 24, 40, 40].map(width => ({ width })),
       data: [['Сотрудник', 'Телефон', 'Выходов', 'Выручка смен', shiftsWithoutScheme ? awaitingCalculatedShifts : 'Начислено за месяц',
@@ -291,6 +302,10 @@ async function downloadPayroll(list: PayrollRow[], month: string, currency: stri
       data: [['Сотрудник', 'Дата', 'Точка', 'Выручка', 'Заработок'].map(head),
         ...list.flatMap((s) => s.shifts.map((x) => [s.full_name, x.day, x.location_name, money(x.total_minor),
           x.earned_minor !== null ? money(x.earned_minor) : lacksPointScheme(x) ? awaitingPointScheme : 'Ожидает расчёта']))] },
+    ...(paymentCorrections.length ? [{ sheet: 'Корректировки выплат',
+      columns: [26, 14, 24, 10, 16, 16, 16, 22, 24, 32].map(width => ({ width })),
+      data: [['Сотрудник', 'Смена', 'Точка', 'Валюта', 'Было', 'Стало', 'Разница', 'Дата перерасчёта', 'Автор', 'Причина'].map(head),
+        ...paymentCorrections] }] : []),
   ]).toFile(`vedomost-${month.slice(0, 7)}.xlsx`);
 }
 
@@ -330,6 +345,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
   const [edit, setEdit] = useState<{ staff: StaffRow; section: CardSection } | 'new' | null>(null);
   const [access, setAccess] = useState<{ staff: StaffRow; dirty: boolean } | null>(null);
   const [correction, setCorrection] = useState<{ employee: string; shift: PayrollShift } | null>(null);
+  const [payrollReview, setPayrollReview] = useState<PayrollReviewRange | null>(null);
   const locs = useQuery({ queryKey: ['locations', partnerId], enabled: canManageEmployees || canCreateStaff, queryFn: () => locationsOf(partnerId) });
   const q = useQuery({ queryKey: ['staff-list', partnerId, month, canManageEmployees, canViewLegacyPayRoster], enabled: canViewStaff, queryFn: () => staffList(partnerId, month),
     refetchInterval: visibleSection === 'shifts' ? 120_000 : false });
@@ -377,6 +393,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
       return next;
     }, { replace: true });
   }, [requestedEmployee, canManageEmployees, q.isSuccess, q.data, me?.user.id, setParams]);
+  const reviewPointPay = (range: PayrollReviewRange) => { setSection('shifts'); setPayrollReview(range); };
   const changeAccess = (staff: StaffRow, dirty = false) => { setActive.reset(); setAccess({ staff, dirty }); };
   const selectedStaff = edit && edit !== 'new' ? q.data?.find(staff => staff.user_id === edit.staff.user_id) : undefined;
   const canOpenEdit = edit === 'new' ? canCreateStaff : selectedStaff && canManageStaff(selectedStaff);
@@ -427,9 +444,16 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
         {canSetAccess && <AutomaticPayReview partner={partnerId} month={month} />}
         <div className="row between">
           <MonthNav month={month} onChange={setMonth} max={monthStart()} />
-          <Button size="sm" onClick={() => exp.mutate()} loading={exp.isPending} disabled={!payroll.length || !payrollCurrency}>
-            <Download size={15} aria-hidden />Скачать ведомость Excel
-          </Button>
+          <div className="row wrap">
+            {canSetAccess && canManageEmployees && (locs.data?.length ?? 0) > 0 && <Button size="sm"
+              onClick={() => setPayrollReview({ location: locs.data?.length === 1 ? locs.data[0].id : '',
+                from: month, through: addDays(shiftMonth(month, 1), -1) })}>
+              {t('Пересчитать закрытые смены', 'Kapalı vardiyaları yeniden hesapla')}
+            </Button>}
+            <Button size="sm" onClick={() => exp.mutate()} loading={exp.isPending} disabled={!payroll.length || !payrollCurrency}>
+              <Download size={15} aria-hidden />Скачать ведомость Excel
+            </Button>
+          </div>
         </div>
         <ActionError error={exp.error} />
         <DataState query={q}>{() => <DataState query={locs} empty={points => points.length ? null :
@@ -456,9 +480,9 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
               </div>
               {staff.shifts.length > 0 && <details style={{ marginTop: 8 }}><summary>{t('Смены за месяц', 'Ayın vardiyaları')}</summary>
                 <ul className="list">{staff.shifts.map((shift) => <li key={shift.id} className="row between access-row">
-                  <span>{dayLabel(shift.day, locale)} · {shift.location_name}<span className="faint" style={{ display: 'block' }}>
+                  <div>{dayLabel(shift.day, locale)} · {shift.location_name}<span className="faint" style={{ display: 'block' }}>
                     {payrollShiftTime(shift)}{shift.counts_as_exit === false && t(' · Дополнительная точка', ' · Ek mağaza')} · {t('Выручка', 'Ciro')}: {formatMoneyShort(shift.total_minor, currency, locale)}
-                  </span></span>
+                  </span>{shift.pay_statement && <PayrollTerms statement={shift.pay_statement} />}</div>
                   <div className="row wrap">
                     {shift.earned_minor === null
                       ? <strong>{lacksPointScheme(shift) ? t(awaitingPointScheme, 'Mağaza ücret planı bekleniyor') : t('Ожидает расчёта', 'Hesaplama bekleniyor')}</strong>
@@ -472,8 +496,10 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
         )}</DataState>}</DataState>
       </section>}
       {visibleSection === 'pay' && canSetAccess && <section className="stack" aria-label={t('Оплата', 'Ücret')}>
-        <LocationPayPanel partner={partnerId} />
+        <LocationPayPanel partner={partnerId} onReview={canManageEmployees ? reviewPointPay : undefined} />
       </section>}
+      {payrollReview && me && canManageEmployees && canSetAccess && <PayrollRecalculationDialog
+        userId={me.user.id} points={locs.data ?? []} initial={payrollReview} onClose={() => setPayrollReview(null)} />}
       {correction && me && canManageEmployees && <ClosedShiftCorrection employee={correction.employee} shift={correction.shift}
         currency={currency} userId={me.user.id} onClose={() => setCorrection(null)} />}
       {edit && canOpenEdit && <StaffDialog key={selectedStaff?.user_id ?? 'new'} partnerId={partnerId} locations={locs} staff={selectedStaff}

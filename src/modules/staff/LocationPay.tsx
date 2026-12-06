@@ -4,10 +4,11 @@ import { toAppError, type ErrorCode } from '../../platform/backend';
 import { formatDate } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { sameJson } from '../../platform/offline';
-import { Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
+import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
-import { locationPayMoveStart, locationPayPolicies, locationPayUpdate, type LocationPayPolicy, type LocationPayTerms } from './api';
+import { locationPayMoveStart, locationPayPolicies, locationPayUpdate, payrollRecalculationPreview, type LocationPayPolicy, type LocationPayTerms } from './api';
 import { PayExample, fixedPayHasPercent } from './Motivation';
+import { PayrollImpact, type PayrollReviewRange } from './PayrollRecalculation';
 import { AutomaticPayDraftPreview, ManualPayFields, isManualPayMethod, useAutomaticPayDraft, usePayDraft } from './PointPayFields';
 
 const methodLabels = {
@@ -70,8 +71,9 @@ function isAssigned(point: LocationPayPolicy, request: PointSave) {
     ? samePayFormula(row.policy, request.policy) : sameJson(row.policy, request.policy)));
 }
 
-function LocationPayEditor({ partner, point, latestPoint, onClose }: {
+function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
   partner: string; point: LocationPayPolicy; latestPoint?: LocationPayPolicy; onClose: () => void;
+  onReview?: (range: PayrollReviewRange) => void;
 }) {
   const { t, locale } = useLocale();
   const qc = useQueryClient();
@@ -103,6 +105,12 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   const alreadyEffective = !moveFrom && samePayFormula(policy, payVersionAt(timeline, targetDate)?.policy);
   const needsZeroConfirmation = !point.policy && policy && isManualPayMethod(method) && isZeroPay(policy);
   const quoteReady = method !== 'automatic' || (automaticAllowed && (!usesQuote || (!waitingForQuote && automaticDraft.canSave)));
+  const requiresImpact = Boolean(date && date < timeline.today && policy && quoteReady &&
+    (moveFrom ? canMove : !alreadyEffective));
+  const impactArgs = { location: point.location_id, from: date, through: null,
+    policy: moveFrom ? undefined : policy ?? undefined, move_from: moveFrom ?? undefined, expected_revision: revision };
+  const impact = useQuery({ queryKey: ['payroll-change-impact', impactArgs], enabled: requiresImpact,
+    queryFn: () => payrollRecalculationPreview(impactArgs) });
   const refreshQuote = () => {
     automaticDraft.acceptStarter(false);
     void qc.invalidateQueries({ queryKey: ['automatic-pay-preview', point.location_id], refetchType: 'none' });
@@ -117,8 +125,10 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
       return locationPayUpdate({ location, policy: request.policy, effective_from: request.effectiveFrom, expected_revision });
     },
     onSuccess: async (_, request) => {
+      const impactRange = requiresImpact && impact.data?.rows.some(row => row.before_minor !== null) ? impact.data : undefined;
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['location-pay', partner] }),
+        qc.invalidateQueries({ queryKey: ['payroll-recalculation'] }),
         qc.invalidateQueries({ queryKey: ['staff-list', partner] }),
         qc.invalidateQueries({ queryKey: ['automatic-pay-days', partner] }),
         qc.invalidateQueries({ queryKey: ['staff'] }),
@@ -127,6 +137,7 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
         ? t('Дата начала схемы перенесена', 'Ücret planının başlangıç tarihi taşındı')
         : t('Схема оплаты точки сохранена', 'Mağaza ücret planı kaydedildi'));
       onClose();
+      if (impactRange && onReview) onReview({ location: point.location_id, from: impactRange.from, through: impactRange.through });
     },
     onError: async error => {
       const code = toAppError(error).code;
@@ -141,7 +152,7 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
   const alreadyAssigned = uncertainSave(error) && latestPoint && save.variables && isAssigned(latestPoint, save.variables);
   const dateChangeAllowed = moveFrom ? canMove : !alreadyEffective && (date || changed);
   const canSave = Boolean(policy && dateChangeAllowed && quoteReady && (!needsZeroConfirmation || zeroConfirmed)
-    && !needsReview && !alreadyAssigned);
+    && !needsReview && !alreadyAssigned && (!requiresImpact || (impact.isSuccess && !impact.isFetching)));
   let dateHint: string | undefined;
   if (moveFrom && currentStart) {
     dateHint = canMove
@@ -227,11 +238,17 @@ function LocationPayEditor({ partner, point, latestPoint, onClose }: {
           checked={zeroConfirmed} onChange={setZeroConfirmed} />}
         <Field label={t('Действует с', 'Başlangıç tarihi')}
           hint={dateHint && <span role="status">{dateHint}</span>}
-          help={t('Для смен без схемы учитывается дата смены. Рассчитанные смены сохраняют свои условия.',
-            'Ücret planı olmayan vardiyalarda vardiya tarihi dikkate alınır. Hesaplanan vardiyaların koşulları korunur.')}>
+          help={t('Для закрытых смен перерасчёт подтверждается отдельно.',
+            'Kapalı vardiyalar için yeniden hesaplama ayrıca onaylanır.')}>
           {(id, describedBy) => <Input id={id} type="date" value={date} aria-describedby={describedBy}
             onChange={event => setDate(event.target.value)} />}
         </Field>
+        {requiresImpact && <section className="stack" aria-label={t('Влияние на начисления', 'Kazançlara etkisi')}>
+          {impact.isFetching && <p role="status">{t('Сверяем начисления…', 'Kazançlar karşılaştırılıyor…')}</p>}
+          <ActionError error={impact.error} />
+          {impact.isError && <Button size="sm" onClick={() => void impact.refetch()}>{t('Повторить сверку', 'Karşılaştırmayı tekrarla')}</Button>}
+          {impact.data && !impact.isFetching && <PayrollImpact plan={impact.data} />}
+        </section>}
       </>}
     </div></div>
   </ConfirmDialog>;
@@ -277,7 +294,7 @@ function PointPaySummary({ point }: { point: LocationPayPolicy }) {
   </>;
 }
 
-export function LocationPayPanel({ partner }: { partner: string }) {
+export function LocationPayPanel({ partner, onReview }: { partner: string; onReview?: (range: PayrollReviewRange) => void }) {
   const { t } = useLocale();
   const query = useQuery({ queryKey: ['location-pay', partner], queryFn: () => locationPayPolicies(partner) });
   const [editing, setEditing] = useState<LocationPayPolicy | null>(null);
@@ -295,6 +312,6 @@ export function LocationPayPanel({ partner }: { partner: string }) {
       </li>)}
     </ul> : <p className="faint">{t('Нет действующих точек.', 'Aktif mağaza yok.')}</p>}</DataState>
     {editing && <LocationPayEditor partner={partner} point={editing}
-      latestPoint={query.data?.find(point => point.location_id === editing.location_id)} onClose={() => setEditing(null)} />}
+      latestPoint={query.data?.find(point => point.location_id === editing.location_id)} onClose={() => setEditing(null)} onReview={onReview} />}
   </Card>;
 }

@@ -8,6 +8,7 @@ frame.width = String(Number(options.get('width')) || 390);
 const worker = options.has('worker');
 const supervisor = options.has('supervisor');
 const report = options.has('report');
+const recalculation = report && options.has('recalculation');
 const authoring = options.get('authoring');
 const role = worker ? 'staff' : supervisor ? 'team&staff-view=allow' : 'franchisee';
 frame.src = `/tests/ui/responsive-app.html?${supervisor ? 'access-refresh&' : ''}role=${role}&access=filled&text=${options.get('text') === '200' ? '200' : '100'}#/${worker ? 'kb' : ''}`;
@@ -177,6 +178,7 @@ try {
     const legacyCalls = [];
     const writes = [];
     let pointReads = 0;
+    let payrollWrite;
     app.fetch = async (request, init) => {
       const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
       const rpc = url.pathname.split('/').at(-1);
@@ -191,6 +193,17 @@ try {
       if (rpc === 'automatic_pay_preview') {
         quotes.push(JSON.parse(init.body).p_location);
         return app.Response.json({ sample_days: 5, policy: starterPolicy });
+      }
+      if (rpc === 'staff_payroll_recalculation_preview') {
+        const body = JSON.parse(init.body);
+        const reportRow = { shift_id: 'qa-paid-shift', day: body.p_from, employee: 'Тестовый сотрудник',
+          before_minor: 120000, after_minor: 145000, basis_minor: 15000, staff_count: null, blocked: null };
+        return app.Response.json({ from: body.p_from, through: body.p_through ?? '2026-12-03', currency: 'RUB', version: 'qa-payroll-preview',
+          rows: recalculation && !payrollWrite ? [reportRow] : [] });
+      }
+      if (rpc === 'staff_payroll_recalculation_apply') {
+        payrollWrite = JSON.parse(init.body);
+        return app.Response.json({ updated: 1 });
       }
       if (rpc === 'location_pay_policy_move_start') {
         const body = JSON.parse(init.body);
@@ -223,9 +236,13 @@ try {
       const response = await original(request, init);
       if (rpc === 'staff_list') {
         const [sample] = await response.json();
-        if (report) return app.Response.json([{ ...sample, can_manage: true, month_shifts: 2, month_earned_minor: 120000,
+        if (report) return app.Response.json([{ ...sample, can_manage: true, month_shifts: 2, month_earned_minor: payrollWrite ? 145000 : 120000,
           month_revenue_minor: 30000, shifts: [shift, { ...shift, id: 'qa-paid-shift', location_name: 'Первый островок',
-            earned_minor: 120000, pay_pending_reason: null }] }]);
+            earned_minor: payrollWrite ? 145000 : 120000, pay_pending_reason: null, pay_statement: {
+              currency: 'RUB', mode: 'tiers', effective_from: '2026-12-01', basis_minor: 15000,
+              rate_bp: 1800, base_pay_minor: 100000, bonus_minor: 45000, corrections: payrollWrite ? [{ at: '2026-12-05T13:00:00Z',
+                before_minor: 120000, after_minor: 145000, prior_payment: true, reason: payrollWrite.p_reason, author: 'Руководитель' }] : [],
+            } }] }]);
         return app.Response.json([{ ...sample, can_manage: !supervisor, can_edit_pay: true }]);
       }
       return response;
@@ -246,6 +263,30 @@ try {
         'Неполная месячная сумма не отличается от окончательной');
       const pendingRow = [...details.querySelectorAll('li')].find(item => item.innerText.includes('Второй островок'));
       check(pendingRow && button('Исправить смену', pendingRow), 'Смену без схемы нельзя исправить');
+      if (recalculation) {
+        (await until(() => button('Пересчитать закрытые смены'), 'Нет действия перерасчёта')).click();
+        const dialog = await until(openDialog, 'Нет окна перерасчёта');
+        const pointInput = field('Точка', dialog);
+        if (!pointInput.value) fill(pointInput, [...pointInput.options].find(option => option.value).value);
+        await until(() => dialog.innerText.includes('Тестовый сотрудник'), 'В сверке не видны затронутые начисления');
+        const apply = button('Применить перерасчёт', dialog);
+        check(apply.disabled, 'Перерасчёт можно провести без причины');
+        field('По этой смене уже была выплата', dialog).click();
+        fill(field('Причина перерасчёта', dialog), 'Сверка ставки и даты');
+        await until(() => !apply.disabled, 'Подтверждение перерасчёта недоступно');
+        check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1, 'Перерасчёт раздвигает экран');
+        apply.click();
+        await until(() => !openDialog(), 'Подтверждение не сохранилось');
+        check(payrollWrite?.p_expected_version === 'qa-payroll-preview' && payrollWrite.p_paid[0] === 'qa-paid-shift'
+          && payrollWrite.p_reason === 'Сверка ставки и даты' && payrollWrite.p_operation,
+          'Не передано подтверждение уже выплаченной смены или версии сверки');
+        const breakdown = await until(() => [...doc.querySelectorAll('.payroll-terms')].find(item => item.textContent.includes('Корректировка выплаты')),
+          'В ведомости нет корректировки выплаты');
+        breakdown.open = true;
+        check(breakdown.innerText.includes('Схема действует с 01.12.2026') && breakdown.innerText.includes('Премия')
+          && breakdown.innerText.includes('Сверка ставки и даты'), 'Ведомость не раскрывает расчёт и историю');
+      }
+
     } else {
       (await until(() => button('Оплата'), 'Нет раздела оплаты')).click();
       const pointButton = await until(() => doc.querySelector('button[aria-label="Изменить схему точки Первый островок"]'), 'В оплате нет схемы по точкам');
@@ -293,7 +334,10 @@ try {
         fill(start, pastDate);
         check(start.type === 'date' && !start.min && start.value === pastDate && start.checkValidity(),
           'Календарь отклоняет дату до местного сегодня');
-        const move = await until(() => button('Перенести начало', pointDialog), 'Нет отдельного переноса действующей схемы на прошлую дату');
+        const move = await until(() => {
+          const action = button('Перенести начало', pointDialog);
+          return action && !action.disabled && action;
+        }, 'Нет отдельного переноса действующей схемы на прошлую дату');
         check(!move.disabled && pointDialog.innerText.includes(activeDuplicate ? '01.12.2026' : '04.12.2026')
           && pointDialog.innerText.includes(activeDuplicate ? '30.11.2026' : '01.12.2026')
           && !pointDialog.innerText.includes('17.12.2026')
