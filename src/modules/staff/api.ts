@@ -43,10 +43,21 @@ export interface LocationPayPolicy extends LocationPayAssignment {
   scheduled: (LocationPayAssignment & { effective_from: string })[];
 }
 
+export interface PayCorrection {
+  at: string; author: string; reason: string; before_minor: number | null; after_minor: number; prior_payment: boolean;
+}
+
+export interface PayStatement {
+  currency: string; mode: 'fixed' | 'tiers' | 'automatic' | null; effective_from: string | null;
+  basis_minor: number | null; rate_bp: number | null; base_pay_minor: number | null; bonus_minor: number | null;
+  corrections: PayCorrection[];
+}
+
 export interface PayrollShift {
   counts_as_exit?: boolean;
   id: string; day: string; location_name: string; timezone?: string; total_minor: number; earned_minor: number | null;
   pay_pending_reason?: 'missing_scheme' | null;
+  pay_statement?: PayStatement;
   opened_at: string; closed_at: string; submitted_without_open?: boolean;
   cash_minor: number; card_minor: number; return_minor?: number; revision: number; can_correct?: boolean;
 }
@@ -95,6 +106,30 @@ export const locationPayUpdate = (args: { location: string; policy: LocationPayT
   effective_from: string | null; expected_revision: number }) => command('location_pay_policy_update', args);
 export const locationPayMoveStart = (args: { location: string; from: string;
   effective_from: string; expected_revision: number }) => command('location_pay_policy_move_start', args);
+export interface PayrollRecalculationRow {
+  shift_id: string; day: string; employee: string; before_minor: number | null; after_minor: number | null;
+  basis_minor: number | null; staff_count: number | null; blocked: 'automatic_basis' | null;
+}
+
+export interface PayrollRecalculationPlan {
+  from: string; through: string; currency: string; version: string; rows: PayrollRecalculationRow[];
+}
+
+interface PayrollRange { location: string; from: string; through: string | null }
+export const payrollRecalculationPreview = (args: PayrollRange & {
+  policy?: LocationPayTerms; move_from?: string; expected_revision?: number;
+}) => command<PayrollRecalculationPlan>('payroll_recalculation_preview', { ...args });
+export async function payrollRecalculationApply(userId: string, args: PayrollRange & {
+  expected_version: string; paid: string[]; reason: string;
+}) {
+  const actor = await captureSession(userId);
+  const receipt = await operationKey(userId, 'payroll_recalculation_apply', args);
+  const result = await command<{ updated: number }>('payroll_recalculation_apply', { ...args, operation: receipt.id },
+    { accessToken: actor.access_token });
+  receipt.complete();
+  return result;
+}
+
 export const staffSetActive = (user: string, active: boolean) => command('staff_set_active', { user, active });
 export const userSetPassword = (user: string, password: string) => command('user_set_password', { user, password });
 

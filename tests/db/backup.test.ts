@@ -66,6 +66,12 @@ describe('резервная копия и восстановление', () => 
       select user_id,date '2020-01-01',location_ids[1] from public.staff_member limit 1;`);
     await src.exec(`insert into app_private.automatic_pay_basis(employee_id,location_id,day,total_minor,staff_count,roster_hash)
       select employee_id,location_id,day,2150000,1,md5(id::text) from public.work_shift where status='closed' limit 1;
+      insert into app_private.shift_pay_correction(shift_id,source_revision,before_minor,after_minor,before_policy,after_policy,
+        rate_bp,base_pay_minor,prior_payment,actor_id,reason)
+      select w.id,w.revision-1,100000,120000,w.pay_policy,app_private.motivation_default(l.currency),
+        2000,100000,true,u.id,'Проверка истории выплаты'
+      from public.work_shift w join public.location l on l.id=w.location_id
+      cross join public.app_user u where w.status='closed' and u.email='alpha.owner@demo.example.com' limit 1;
       insert into app_private.expense_repeat_schedule(series_id,partner_id,from_month,active,location_id,category,amount_minor,changed_by)
       select '10000000-0000-0000-0000-000000000089',l.partner_id,date '2026-09-01',true,l.id,'Аренда',250000,u.id
       from public.location l,public.app_user u where l.code='ALPHA-1' and u.email='alpha.owner@demo.example.com';
@@ -112,6 +118,7 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.location_pay_policy_version).toHaveLength(4);
     expect(dump.private_tables.staff_location_pay_version).toHaveLength(2);
     expect(dump.private_tables.automatic_pay_basis).toHaveLength(1);
+    expect(dump.private_tables.shift_pay_correction).toHaveLength(1);
     expect(dump.private_tables.expense_repeat_schedule).toHaveLength(1);
     expect(dump.private_tables.expense_repeat_omission).toHaveLength(1);
     expect(dump.private_tables).not.toHaveProperty('manager_recovery_account');
@@ -147,6 +154,8 @@ describe('резервная копия и восстановление', () => 
     expect((await dst.query(`select to_jsonb(royalty_extra_holidays) periods from public.partner where code='ALPHA'`)).rows[0].periods)
       .toEqual(['[2040-11-02,2040-11-06)', '[2041-01-01,2041-01-02)']);
     expect(await payState(dst)).toEqual(await payState(src));
+    const restoredCorrection = (await dst.query('select to_jsonb(c) as row from app_private.shift_pay_correction c')).rows[0].row;
+    expect(restoredCorrection).toEqual({ ...dump.private_tables.shift_pay_correction[0], actor_id: restoredOwner });
     const sourceBasis = dump.private_tables.automatic_pay_basis[0];
     const sourceEmployee = dump.users.find((user: { id: string }) => user.id === sourceBasis.employee_id);
     const restoredEmployee = (await dst.query(`select id from public.app_user where email=$1`, [sourceEmployee.email])).rows[0].id;

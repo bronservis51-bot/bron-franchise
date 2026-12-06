@@ -105,6 +105,8 @@ export const CONTRACT = {
   partner_save_preparation_checked: { args: ['id', 'name', 'country', 'contact_name', 'contact_phone', 'contact_email', 'status', 'preparation_stage', 'expected_updated_at'], returns: 'scalar' },
   pay_scheme_list: { args: ['partner'], returns: 'scalar' },
   pay_scheme_save: { args: ['partner', 'scheme', 'expected_version', 'policy', 'active'], returns: 'scalar' },
+  payroll_recalculation_apply: { args: ['location', 'from', 'through', 'expected_version', 'paid', 'reason', 'operation'], returns: 'scalar' },
+  payroll_recalculation_preview: { args: ['location', 'from', 'through', 'policy', 'move_from', 'expected_revision'], returns: 'scalar' },
   plan_suggest: { args: ['month', 'stretch_bp'], returns: 'scalar' },
   procurement_action: { args: ['id', 'expected_version', 'action', 'data', 'operation'], returns: 'scalar' },
   procurement_catalog: { args: [], returns: 'scalar' },
