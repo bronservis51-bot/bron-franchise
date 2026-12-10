@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 4
     outputs:
       failed_checks: ${{ steps.public_checks.outputs.failed_checks }}
+      backup_healthy: ${{ steps.public_checks.outputs.backup_healthy }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,6 +42,9 @@ jobs:
     if: always() && (github.event_name == 'workflow_dispatch' || (needs.check.result == 'failure' && vars.BRON_MONITORING_ENABLED == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - name: Probe Telegram HTTPS without credentials
@@ -99,31 +103,65 @@ jobs:
               raise SystemExit(1)
           PY
       - name: Send operational Telegram alert
+        id: telegram_alert
         if: github.event.inputs.probe_only != 'true' && github.event.inputs.token_check_only != 'true'
         env:
           BRON_TELEGRAM_BOT_TOKEN: ${{ secrets.BRON_TELEGRAM_BOT_TOKEN }}
           BRON_TELEGRAM_CHAT_ID: ${{ secrets.BRON_TELEGRAM_CHAT_ID }}
           BRON_TELEGRAM_TEST_DELIVERY: ${{ github.event_name == 'workflow_dispatch' }}
           BRON_FAILED_CHECKS: ${{ needs.check.outputs.failed_checks }}
-        run: |
-          python3 - <<'PY'
-          import importlib.util, os, re
-          try:
-              token = os.environ['BRON_TELEGRAM_BOT_TOKEN']
-              chat = os.environ['BRON_TELEGRAM_CHAT_ID']
-              if not token or not chat:
-                  print('TELEGRAM_ALERT_NOT_CONFIGURED')
-                  raise SystemExit(1)
-              if not re.fullmatch(r'[0-9]{5,15}:[A-Za-z0-9_-]{20,100}', token):
-                  raise ValueError()
-              if not re.fullmatch(r'-?[1-9][0-9]{0,19}', chat):
-                  raise ValueError()
-              spec = importlib.util.spec_from_file_location('telegram_alert', 'deploy/timeweb/backup-alert-telegram.py')
-              alert = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(alert)
-              alert.send(token, chat, test=os.environ.get('BRON_TELEGRAM_TEST_DELIVERY') == 'true')
-              print('TELEGRAM_ALERT_ACCEPTED')
-          except Exception:
-              print('TELEGRAM_ALERT_FAILED')
-              raise SystemExit(1)
-          PY
+        run: python3 deploy/timeweb/backup-alert-telegram.py --availability-alert
+      - name: Check whether to record a backup alert
+        id: backup_alert
+        if: >-
+          (github.event_name == 'schedule' || github.event_name == 'push') && github.run_attempt == '1' &&
+          steps.telegram_alert.outcome == 'success' && needs.check.outputs.backup_healthy == 'false' &&
+          contains(format(',{0},', needs.check.outputs.failed_checks), ',backup,')
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/backup-recovery.py bron-backup-alert-v1
+      - name: Record confirmed backup alert
+        if: steps.backup_alert.outputs.needed == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bron-backup-alert-v1
+          path: ${{ runner.temp }}/bron-backup-state
+          if-no-files-found: error
+          retention-days: 30
+  backup_recovery:
+    needs: check
+    if: >-
+      !cancelled() && (github.event_name == 'schedule' || github.event_name == 'push') && github.run_attempt == '1' &&
+      vars.BRON_MONITORING_ENABLED == 'true' && needs.check.outputs.backup_healthy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check whether a backup recovery notice is due
+        id: recovery
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/backup-recovery.py bron-backup-recovery-v1
+      - name: Claim one recovery notice
+        id: recovery_claim
+        if: steps.recovery.outputs.needed == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bron-backup-recovery-v1
+          path: ${{ runner.temp }}/bron-backup-state
+          if-no-files-found: error
+          retention-days: 30
+      - name: Send backup recovery notice
+        if: steps.recovery_claim.outcome == 'success'
+        continue-on-error: true
+        env:
+          BRON_TELEGRAM_BOT_TOKEN: ${{ secrets.BRON_TELEGRAM_BOT_TOKEN }}
+          BRON_TELEGRAM_CHAT_ID: ${{ secrets.BRON_TELEGRAM_CHAT_ID }}
+        run: python3 deploy/timeweb/backup-alert-telegram.py --availability-recovery

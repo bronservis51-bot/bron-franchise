@@ -59,11 +59,13 @@ def read_config(path):
     return config['token'], str(int(config['chat_id']))
 
 
-def send(token, chat_id, *, test=False):
+def send(token, chat_id, *, test=False, recovery=False):
     now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
     failures = os.environ.get('BRON_FAILED_CHECKS')
     if test:
         message = '«Бронь Сервис»: тестовое уведомление через GitHub Actions.'
+    elif recovery:
+        message = '«Бронь Сервис»: резервное копирование восстановлено. Свежесть резервной копии подтверждена.'
     elif failures is None:
         message = ('Тревога «Бронь Сервис»: проверка сервера или резервной копии завершилась ошибкой. '
                    'Требуется проверить состояние сервера.')
@@ -107,5 +109,27 @@ def main():
         return 1
 
 
+def actions_main(*, recovery=False):
+    try:
+        token = os.environ.get('BRON_TELEGRAM_BOT_TOKEN', '')
+        chat = os.environ.get('BRON_TELEGRAM_CHAT_ID', '')
+        if not token or not chat:
+            print('TELEGRAM_ALERT_NOT_CONFIGURED')
+            return 1
+        if (not re.fullmatch(r'[0-9]{5,15}:[A-Za-z0-9_-]{20,100}', token)
+                or not re.fullmatch(r'-?[1-9][0-9]{0,19}', chat)):
+            raise AlertError('TELEGRAM_CONFIG_INVALID')
+        test = not recovery and os.environ.get('BRON_TELEGRAM_TEST_DELIVERY') == 'true'
+        send(token, chat, test=test, recovery=recovery)
+        print('TELEGRAM_ALERT_ACCEPTED')
+        return 0
+    except Exception:
+        print('TELEGRAM_ALERT_FAILED')
+        return 1
+
+
 if __name__ == '__main__':
+    command = sys.argv[1:]
+    if command in (['--availability-alert'], ['--availability-recovery']):
+        sys.exit(actions_main(recovery=command == ['--availability-recovery']))
     sys.exit(main())
