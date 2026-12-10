@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Все точки в карточке франчайзи</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет менеджера с вымышленными данными" height="850"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+frame.width = params.get('width') ?? '390';
+const partnerId = 'qa-partner';
+const locationA = 'qa-location';
+const locationB = 'qa-location-rotation';
+const nameA = 'Торговый центр с очень длинным названием';
+const nameB = 'Вторая точка для подмен и ротации с очень длинным названием';
+const unexpected = ['Точка другого франчайзи', 'Точка вне списка менеджера'];
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message) {
+  const deadline = performance.now() + 10000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+const routeParams = () => new URLSearchParams(frame.contentWindow.location.hash.split('?')[1]);
+const find = selector => frame.contentDocument.querySelector(selector);
+const findAll = selector => [...frame.contentDocument.querySelectorAll(selector)];
+const chip = label => findAll('.partner-point-switch button').find(button => button.textContent.trim() === label);
+const visiblePoints = () => findAll('.point-list .point-name').map(element => element.textContent.trim());
+const fact = () => find('.plan-fact')?.textContent.replace(/\D/g, '');
+
+try {
+  const fixture = new URLSearchParams({ role: 'manager', access: 'filled', 'access-refresh': '1', text: params.get('text') ?? '100' });
+  frame.src = `/tests/ui/responsive-app.html?${fixture}#/leads`;
+  await until(() => find('a[href="#/"]'), 'Кабинет менеджера не открылся');
+  const app = frame.contentWindow;
+  const original = app.fetch;
+  let baseMonth;
+  let priorMonth;
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    if (!['revenue_month', 'revenue_overview'].includes(name)) return original(request, init);
+    const { p_month: month, p_location: locationId } = JSON.parse(init.body);
+    baseMonth ??= month;
+    if (month !== baseMonth) priorMonth ??= month;
+    const historical = month !== baseMonth;
+    const mixed = historical && month !== priorMonth;
+    const row = (id, locationName, owner, currency, factMinor, planMinor) => ({
+      location_id: id, location_name: locationName, partner_id: owner, partner_name: 'Вымышленный франчайзи',
+      city: 'Вымышленный город', status: 'active', currency, month, today: `${baseMonth.slice(0, 7)}-11`,
+      fact_minor: factMinor, plan_minor: planMinor, cash_minor: 0, card_minor: 0, pct: planMinor ? factMinor * 100 / planMinor : null,
+      days_in_month: 28, days_left: 0, need_per_day_minor: null, last_day: null, missing_days: [],
+      editable_days: [], days_off: [], days: [],
+    });
+    const rows = [
+      row(locationA, nameA, partnerId, 'RUB', historical ? 35000 : 24000, 80000),
+      row(locationB, nameB, partnerId, mixed ? 'TRY' : 'RUB', historical ? 140000 : 76000, historical ? null : 120000),
+      row('outside', unexpected[0], 'another-partner', 'RUB', 999000, 999000),
+      row('unlisted', unexpected[1], partnerId, 'RUB', 999000, 999000),
+    ];
+    return app.Response.json(name === 'revenue_month' ? rows.find(point => point.location_id === locationId)
+      : { month, rows, fact_rub_minor: 2098000, plan_rub_minor: 2198000, missing_fx: [] });
+  };
+  app.location.hash = '#/';
+  (await until(() => find(`a[href="#/partners/${partnerId}"]`), 'Нет ссылки на карточку франчайзи')).click();
+  await until(() => chip(nameA)?.getAttribute('aria-pressed') === 'true' && find('.partner-point-heading h2')?.textContent === nameA,
+    'При открытии карточка не сохранила первую точку по умолчанию');
+  (await until(() => chip('Все точки'), 'Нет кнопки «Все точки»')).click();
+  await until(() => chip('Все точки')?.getAttribute('aria-pressed') === 'true' && fact() === '1000',
+    'Карточка франчайзи не показывает общий итог двух точек');
+  assert(visiblePoints().join('|') === [nameA, nameB].join('|'), 'Сводка показывает лишние точки или скрывает доступные');
+  assert(find('.plan-of').textContent.replace(/\D/g, '') === '2000', 'Неверный общий план');
+  findAll('.point-main')[1].click();
+  await until(() => chip(nameB)?.getAttribute('aria-pressed') === 'true' && find('.partner-point-heading h2')?.textContent === nameB,
+    'Сводка не открывает нужную точку');
+  assert(routeParams().get('location') === locationB, 'URL потерял выбранную точку');
+  chip('Все точки').click();
+  await until(() => fact() === '1000', 'Фильтр не возвращает сводку');
+  find('[aria-label="Предыдущий месяц"]').click();
+  await until(() => chip('Все точки')?.getAttribute('aria-pressed') === 'true' && fact() === '1750',
+    'При смене месяца потерялась сводка или остались старые данные');
+  assert(find('.plan-of').textContent.trim() === 'План не задан', 'План одной точки показан как общий');
+  find('[aria-label="Предыдущий месяц"]').click();
+  await until(() => visiblePoints().length === 2 && !find('.plan-card'), 'Приложение сложило разные валюты');
+  assert(findAll('.point-nums').some(element => element.textContent.includes('₺')), 'Валюта второй точки скрыта');
+  const viewport = app.document.documentElement;
+  assert(viewport.scrollWidth <= viewport.clientWidth + 1, 'Карточка шире экрана');
+  app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['org.manage', 'kb.read'] }));
+  await until(() => chip(nameB) && !chip('Все точки') && !find('.point-list'), 'Сводка осталась без права чтения выручки');
+  result.dataset.status = 'passed';
+  result.textContent = 'Сводка показывает доступные точки франчайзи и учитывает месяц, планы и валюты.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>

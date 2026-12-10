@@ -4,7 +4,7 @@ import { ArrowLeft, Check, Clock, ExternalLink, Package, RefreshCw, Search, Shop
 import { toAppError } from '../../platform/backend';
 import { formatMoney, minorToDecimal, parseMoney } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { ActionError, Badge, Button, EmptyState, ErrorState, Field, Input, PageHeader, Select, Skeleton, Tabs, Textarea, type Tone } from '../../ui';
+import { ActionError, Badge, Button, DateInput, EmptyState, ErrorState, Field, Input, PageHeader, Select, Skeleton, Tabs, Textarea, type Tone } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { useOwnPartnerLifecycle } from '../revenue/partnerLifecycle';
 import { PersonalStoreLink } from './OrderLink';
@@ -193,7 +193,7 @@ function OfferForm({ request, counterparties, busy, onOffer }: { request: Procur
     <div className="procurement-form-grid">
       <Field label="Контрагент МойСклад" required>{id => <Select id={id} required value={counterparty} disabled={busy} onChange={e => setCounterparty(e.target.value)}><option value="">Выберите контрагента</option>{counterparties.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>}</Field>
       <Field label="Валюта" required>{id => <Select id={id} value={currency} disabled={busy} onChange={e => setCurrency(e.target.value)}>{['RUB', 'KZT', 'TRY'].map(c => <option key={c}>{c}</option>)}</Select>}</Field>
-      <Field label="Предложение действует до" required>{id => <Input id={id} type="datetime-local" required value={validUntil} disabled={busy} onChange={e => setValidUntil(e.target.value)} />}</Field>
+      <Field label="Предложение действует до" required>{id => <DateInput id={id} withTime required value={validUntil} disabled={busy} onChange={setValidUntil} />}</Field>
     </div>
     {!counterparties.length && <p className="error">У франчайзи нет проверенной привязки к контрагенту МойСклад. Сначала проверьте и добавьте её в разделе «Экономика».</p>}
     {lines.map((l, index) => <fieldset className="procurement-line" key={l.product_id} disabled={busy}><legend>{request.items[index].name} · {qty(request.items[index].quantity)} {request.items[index].uom}</legend><div className="procurement-form-grid">
@@ -201,7 +201,7 @@ function OfferForm({ request, counterparties, busy, onOffer }: { request: Procur
       <Field label={`Цена из наличия, ${currency} за ${request.items[index].uom}`}>{id => <Input id={id} inputMode="decimal" value={l.nowPrice} onChange={e => change(l.product_id, 'nowPrice', e.target.value)} />}</Field>
       <Field label="Под заказ">{id => <Input id={id} inputMode="decimal" value={l.later} onChange={e => change(l.product_id, 'later', e.target.value)} />}</Field>
       <Field label={`Цена под заказ, ${currency} за ${request.items[index].uom}`}>{id => <Input id={id} inputMode="decimal" value={l.laterPrice} onChange={e => change(l.product_id, 'laterPrice', e.target.value)} />}</Field>
-      <Field label="Ожидаемая дата поступления">{id => <Input id={id} type="date" value={l.eta} onChange={e => change(l.product_id, 'eta', e.target.value)} />}</Field>
+      <Field label="Ожидаемая дата поступления">{id => <DateInput id={id} value={l.eta} onChange={value => change(l.product_id, 'eta', value)} />}</Field>
       <Field label="Отказать в количестве">{id => <Input id={id} inputMode="decimal" value={l.refused} onChange={e => change(l.product_id, 'refused', e.target.value)} />}</Field>
       <div className="wide"><Field label="Причина отказа">{id => <Input id={id} maxLength={1000} value={l.reason} onChange={e => change(l.product_id, 'reason', e.target.value)} />}</Field></div>
     </div></fieldset>)}
@@ -288,7 +288,7 @@ function IncomingManager({ catalog, user, onSaved }: { catalog: ProcurementCatal
       <h3>{version ? 'Изменить поставку' : 'Подтвердить поставку'}</h3>
       <Field label="Товар">{id => <Select id={id} value={product} disabled={busy || version > 0} onChange={e => setProduct(e.target.value)}><option value="">Выберите товар</option>{catalog.items.map(p => <option key={p.product_id} value={p.product_id}>{p.name} · {p.code}</option>)}</Select>}</Field>
       <Field label="UUID заказа поставщику в МойСклад">{id => <Input id={id} value={po} disabled={busy || version > 0} onChange={e => setPo(e.target.value.trim())} />}</Field>
-      <div className="procurement-form-grid"><Field label="Осталось получить" hint="0 — закрыть ожидание по этой поставке.">{id => <Input id={id} inputMode="decimal" value={quantity} disabled={busy} onChange={e => setQuantity(e.target.value)} />}</Field><Field label="Подтверждённая дата">{id => <Input id={id} type="date" value={eta} disabled={busy} onChange={e => setEta(e.target.value)} />}</Field></div>
+      <div className="procurement-form-grid"><Field label="Осталось получить" hint="0 — закрыть ожидание по этой поставке.">{id => <Input id={id} inputMode="decimal" value={quantity} disabled={busy} onChange={e => setQuantity(e.target.value)} />}</Field><Field label="Подтверждённая дата">{id => <DateInput id={id} value={eta} disabled={busy} onChange={setEta} />}</Field></div>
       <Field label="Основание подтверждения" hint="Кто и когда подтвердил поставку; комментарий к изменению.">{id => <Textarea id={id} value={note} rows={2} maxLength={2000} disabled={busy} onChange={e => setNote(e.target.value)} />}</Field>
       <ActionError error={error} /><div className="procurement-actions"><Button type="submit" variant="primary" loading={busy}>Сохранить</Button><Button disabled={busy} onClick={reset}>Сбросить форму</Button></div>
     </form>

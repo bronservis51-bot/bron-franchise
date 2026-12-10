@@ -216,6 +216,7 @@ export function Field({ label, hint, error, required, help, helpLabel, children,
 }
 
 export const Input = (p: ComponentProps<'input'>) => <input {...p} className={['input', p.className].filter(Boolean).join(' ')} />;
+export { DateInput } from './DateInput';
 export const Textarea = (p: ComponentProps<'textarea'>) => <textarea {...p} className={['textarea', p.className].filter(Boolean).join(' ')} />;
 export const Select = (p: ComponentProps<'select'>) => <select {...p} className={['select', p.className].filter(Boolean).join(' ')} />;
 
@@ -352,6 +353,10 @@ export function ConfirmDialog({ open, title, summary, confirmLabel, cancelLabel,
     }
   }, [discard]);
   const resume = () => setDiscard(false);
+  const confirm = () => {
+    const invalidDate = body.current?.querySelector<HTMLInputElement>('.date-entry-text:invalid');
+    if (!invalidDate || invalidDate.reportValidity()) onConfirm?.();
+  };
   const requestClose = () => {
     if (busy) return;
     if (discard) resume();
@@ -386,7 +391,7 @@ export function ConfirmDialog({ open, title, summary, confirmLabel, cancelLabel,
           </> : <>
             <Button onClick={requestClose} disabled={busy}>{cancelLabel ?? t('Отмена', 'İptal')}</Button>
             {onBack && <Button variant="ghost" onClick={onBack} disabled={busy}>{t('Назад', 'Geri')}</Button>}
-            {confirmLabel && onConfirm && <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={busy} disabled={disabled}>{confirmLabel}</Button>}
+            {confirmLabel && onConfirm && <Button variant={danger ? 'danger' : 'primary'} onClick={confirm} loading={busy} disabled={disabled}>{confirmLabel}</Button>}
           </>}
         </div>
       </div>

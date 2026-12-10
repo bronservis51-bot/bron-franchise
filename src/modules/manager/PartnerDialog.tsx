@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { monthLabel } from '../../platform/dates';
-import { ConfirmDialog, Field, Input, MoneyInput, Select } from '../../ui';
+import { ConfirmDialog, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
 import { CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import { toAppError } from '../../platform/backend';
@@ -102,7 +102,7 @@ export function LocationDialog({ partnerId, location, onClose, onSaved }: {
       <Field label="Название точки" required hint="Например: Волгоград Европа">{(id) => <Input id={id} value={f.name} onChange={set('name')} />}</Field>
       <div className="grid grid-2" style={{ gap: 12 }}>
         <Field label="Город" required>{(id) => <Input id={id} value={f.city} onChange={set('city')} />}</Field>
-        <Field label="Дата открытия" hint="С этого дня доступны новые смены и считаются пропуски">{(id) => <Input id={id} type="date" value={f.opened_on} onChange={set('opened_on')} />}</Field>
+        <Field label="Дата открытия" hint="С этого дня доступны новые смены и считаются пропуски">{(id) => <DateInput id={id} value={f.opened_on} onChange={opened_on => setF(current => ({ ...current, opened_on }))} />}</Field>
       </div>
       <Field label="Адрес">{(id) => <Input id={id} value={f.address} onChange={set('address')} />}</Field>
       {location && <Field label="Статус точки">{(id) => (

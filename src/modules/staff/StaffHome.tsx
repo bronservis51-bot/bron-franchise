@@ -7,7 +7,7 @@ import { addDays, dayLabel, formatDate, monthLabel, monthStart, shiftMonth } fro
 import { localized, useLocale, type Language } from '../../platform/locale';
 import { formatMoneyShort, sumMinor, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { ActionError, Alert, Button, ConfirmDialog, DataState, EmptyState, Field, Input, Money, MoneyInput, Checkbox, Select } from '../../ui';
+import { ActionError, Alert, Button, ConfirmDialog, DataState, DateInput, EmptyState, Field, Input, Money, MoneyInput, Checkbox, Select } from '../../ui';
 import { MissingRevenue } from '../../ui/MissingRevenue';
 import {onOutboxChange,queuedOps} from '../../platform/outbox';
 import { shiftCancel, shiftClose, shiftSubmit, staffHome, type CloseResult, type Shift, type StaffHomeData } from './api';
@@ -168,10 +168,10 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
           </Select>
         )}</Field> : point && <p className="muted">{point.location_name}</p>}
         {point && <Field label={t('Дата смены', 'Vardiya tarihi')} required error={restriction || undefined}>{(id, describedBy) => (
-          <Input id={id} type="date" aria-describedby={describedBy} value={day} min={point.opened_on ?? undefined}
-            max={point.today} disabled={m.isPending} onChange={event => {
+          <DateInput id={id} required aria-describedby={describedBy} value={day} min={point.opened_on ?? undefined}
+            max={point.today} disabled={m.isPending} onChange={value => {
               dateWasChosen.current = true;
-              setSelectedDay(event.target.value);
+              setSelectedDay(value);
             }} />
         )}</Field>}
         {closedShift && (canCorrect(closedShift)

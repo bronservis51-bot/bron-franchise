@@ -6,7 +6,7 @@ import { command } from '../../platform/backend';
 import { formatDate, formatDateTime, isoDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
 import { formatMoneyShort } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { Badge, Button, Card, ConfirmDialog, DataState, Field, Input, MoneyInput, Select } from '../../ui';
+import { Badge, Button, Card, ConfirmDialog, DataState, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { saveFinancialOperation } from '../finance/financeOperations';
 import { manualAdd, manualDelete, paymentDelete, pct, royaltyPartner } from './api';
@@ -81,7 +81,7 @@ export function PaymentDialog({ partner, currency, month, suggested, hasUndated 
               {monthOptions().map((x) => <option key={x} value={x}>{monthLabel(x)}</option>)}
             </Select>
           )}</Field>
-          <Field label="Дата оплаты" required>{(id) => <Input id={id} type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />}</Field>
+          <Field label="Дата оплаты" required>{(id) => <DateInput id={id} required value={paidOn} onChange={setPaidOn} />}</Field>
         </div>
         <Field label={`Сумма, ${currency}`} required error={!amountValid ? 'Проверьте сумму оплаты.' : undefined}>
           {(id, describedBy) => <MoneyInput id={id} describedBy={describedBy} value={amount} onChange={setEnteredAmount}

@@ -4,7 +4,7 @@ import { toAppError, type ErrorCode } from '../../platform/backend';
 import { formatDate } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { sameJson } from '../../platform/offline';
-import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
+import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, DateInput, Field, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { locationPayMoveStart, locationPayPolicies, locationPayUpdate, payrollRecalculationPreview, type LocationPayPolicy, type LocationPayTerms } from './api';
 import { PayExample, fixedPayHasPercent } from './Motivation';
@@ -240,8 +240,7 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
           hint={dateHint && <span role="status">{dateHint}</span>}
           help={t('Для закрытых смен перерасчёт подтверждается отдельно.',
             'Kapalı vardiyalar için yeniden hesaplama ayrıca onaylanır.')}>
-          {(id, describedBy) => <Input id={id} type="date" value={date} aria-describedby={describedBy}
-            onChange={event => setDate(event.target.value)} />}
+          {(id, describedBy) => <DateInput id={id} value={date} aria-describedby={describedBy} onChange={setDate} />}
         </Field>
         {requiresImpact && <section className="stack" aria-label={t('Влияние на начисления', 'Kazançlara etkisi')}>
           {impact.isFetching && <p role="status">{t('Сверяем начисления…', 'Kazançlar karşılaştırılıyor…')}</p>}

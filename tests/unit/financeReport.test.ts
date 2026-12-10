@@ -33,10 +33,11 @@ describe('monthly operating statement', () => {
       [expect.stringMatching(/16.*30.*ноя.*1.*дек/i), -3000n, 2],
       ['Роялти по ставке', -1400n, 1], ['Внесённые расходы', -4500n, 1],
       ['Аренда', -4000n, 2], ['Нестандартная статья', -500n, 2],
-      ['Остаток по внесённым данным', 9100n, 0],
+      ['Чистая прибыль', 9100n, 0],
     ]);
     expect(rows.find(row => row.label === 'Аренда')?.detail).toBe('Есть регулярные');
     expect(rows.find(row => row.label === 'Нестандартная статья')?.detail).toBe('Регулярные');
+    expect(rows.at(-1)?.detail).toBe('По внесённой выручке и расходам');
   });
 
   it('labels unclassified historic revenue without fabricating cash or card for inconsistent data', () => {
@@ -63,7 +64,7 @@ describe('monthly operating statement', () => {
       ['Внесённые расходы', -4500n, 1],
       ['Аренда', -3000n, 2],
       ['Реклама', -1500n, 2],
-      ['Остаток по внесённым данным', 10100n, 0],
+      ['Чистая прибыль', 10100n, 0],
     ]);
   });
 
