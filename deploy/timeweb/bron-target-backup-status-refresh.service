@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh Bron backup status after verified backup
+After=bron-target-watchdog.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block start bron-target-watchdog.service
