@@ -92,7 +92,8 @@ export async function checkAvailability(env=process.env,fetchImpl=fetch,publicCo
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const report=await checkAvailability(process.env,fetch,readPublicConfig());
  writeFileSync(process.env.STATUS_OUTPUT??'/tmp/bron-status.json',JSON.stringify(report,null,2)+'\n');
- if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`failed_checks=${report.failed_checks.join(',')}\n`);
+ if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,
+  `failed_checks=${report.failed_checks.join(',')}\nbackup_healthy=${report.checks.backup.ok}\n`);
  console.log(JSON.stringify(report));
  if(report.failed_checks.length)process.exitCode=1;
 }

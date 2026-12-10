@@ -143,6 +143,25 @@ class TelegramAlertTests(unittest.TestCase):
             self.assertEqual(alert.main(), 1)
         config.assert_not_called()
 
+    def test_recovery_uses_existing_transport_and_never_uses_test_message(self):
+        response = mock.MagicMock()
+        response.getcode.return_value = 200
+        response.read.return_value = json.dumps({'ok': True, 'result': {'chat': {'id': int(CHAT_ID)}}}).encode()
+        opener = mock.MagicMock()
+        opener.open.return_value.__enter__.return_value = response
+        with mock.patch.dict(os.environ, {'BRON_TELEGRAM_BOT_TOKEN': TOKEN, 'BRON_TELEGRAM_CHAT_ID': CHAT_ID,
+                                         'BRON_TELEGRAM_TEST_DELIVERY': 'true', 'BRON_FAILED_CHECKS': 'backup'}), \
+             mock.patch.object(alert.urllib.request, 'build_opener', return_value=opener), \
+             mock.patch('sys.stdout', io.StringIO()) as output:
+            self.assertEqual(alert.actions_main(recovery=True), 0)
+            self.assertEqual(alert.actions_main(), 0)
+        recovery, manual = (json.loads(call.args[0].data) for call in opener.open.call_args_list)
+        self.assertIn('Свежесть резервной копии подтверждена.', recovery['text'])
+        self.assertNotIn('тестовое', recovery['text'])
+        self.assertEqual(recovery['chat_id'], CHAT_ID)
+        self.assertIn('тестовое уведомление', manual['text'])
+        self.assertEqual(output.getvalue(), 'TELEGRAM_ALERT_ACCEPTED\n' * 2)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -169,7 +169,7 @@ test('incorrect fallback origins, JWT algorithms and roles leave public probes i
  }
 });
 
-test('the workflow entry point loads the pinned public config and exports only failed check codes',()=>{
+test('the workflow entry point exports backup health independently of other service failures',()=>{
  const temporary=mkdtempSync(join(tmpdir(),'bron-monitor-'));
  const output=join(temporary,'github-output');
  const report=join(temporary,'status.json');
@@ -186,7 +186,7 @@ test('the workflow entry point loads the pinned public config and exports only f
    encoding:'utf8',env:{...process.env,BRON_AVAILABILITY_API_PUBLISHABLE_KEY:'',GITHUB_OUTPUT:output,STATUS_OUTPUT:report},
   });
   assert.equal(result.status,1);
-  assert.equal(readFileSync(output,'utf8'),'failed_checks=data\n');
+  assert.equal(readFileSync(output,'utf8'),'failed_checks=data\nbackup_healthy=true\n');
   assert.deepEqual(JSON.parse(readFileSync(report,'utf8')).failed_checks,['data']);
   assert.equal(result.stdout.includes('PRIVATE'),false);
   assert.equal(result.stdout.includes('eyJ'),false);
