@@ -10,6 +10,7 @@ import { useSession } from '../../platform/session';
 import { Alert, Button, DataState, EmptyState, ErrorState, PageHeader, Skeleton } from '../../ui';
 import { MissingRevenue } from '../../ui/MissingRevenue';
 import { MonthNav, PlanCard } from './components';
+import { PointsSummary } from './PointsSummary';
 import { LaunchChecklist, LaunchNotScheduled, usePartnerLaunch } from './LaunchChecklist';
 import { canEditRevenueDay, revenueMonth, revenueOverview, type DayRow, type LocationMonth, type MonthDetail } from './api';
 import { FRANCHISEE_CARD_AMBIGUITY, franchiseePartnerCards, isPartnerReadOnly, usePartnerLifecycle } from './partnerLifecycle';
@@ -71,57 +72,6 @@ function RevenueReminders({ points, month, showLocation }: {
     {failedReports.length > 0 && <Alert tone="warning" title={t('Не удалось обновить пропуски выручки', 'Eksik ciro günleri güncellenemedi')}
       action={<Button size="sm" onClick={() => failedReports.forEach(report => void report.refetch())}>{t('Повторить', 'Tekrar dene')}</Button>} />}
   </>;
-}
-
-function AllPoints({ points, month, readOnly, onPick, onEnter }: {
-  points: LocationMonth[]; month: string; readOnly: boolean; onPick: (id: string) => void;
-  onEnter: (point: LocationMonth, detail: MonthDetail, day: string, row?: DayRow) => void;
-}) {
-  const { t, locale } = useLocale();
-  const details = useQueries({ queries: points.map((p) => ({
-    queryKey: ['revenue', 'month', p.location_id, month],
-    queryFn: () => revenueMonth(p.location_id, month),
-    enabled: !readOnly && p.status === 'active' && monthOf(p.today) === month,
-  })) });
-  const sameCurrency = points.every((p) => p.currency === points[0].currency);
-  const sameDay = points.every((p) => p.today === points[0].today);
-  const sum = (f: (p: LocationMonth) => number | null) => points.reduce((a, p) => a + Number(f(p) ?? 0), 0);
-  const plan = points.every((p) => p.plan_minor !== null) ? sum((p) => p.plan_minor) : null;
-  const fact = sum((p) => p.fact_minor);
-  const total = {
-    ...points[0], month, today: points.find(p => monthOf(p.today) === month)?.today ?? points[0].today,
-    fact_minor: fact, plan_minor: plan, pct: plan ? Math.round((fact * 1000) / plan) / 10 : null,
-    need_per_day_minor: sameDay && plan && points[0].days_left > 0 ? Math.ceil(Math.max(0, plan - fact) / points[0].days_left) : null,
-  };
-  return (
-    <>
-      {sameCurrency && <PlanCard m={total} />}
-      <section aria-label={t('Точки', 'Şubeler')}>
-        <ul className="point-list">
-          {points.map((point, index) => {
-            const detail = details[index].data;
-            const today = detail?.days.find((row) => row.day === detail.today);
-            const todayOff = detail?.days_off?.includes(detail.today);
-            const pct = Number(point.pct ?? 0);
-            return (
-              <li key={point.location_id} className="point-row">
-                <button type="button" className="point-main" onClick={() => onPick(point.location_id)}>
-                  <span className="point-name">{point.location_name}</span>
-                  <span className="point-nums"><strong className="num">{formatMoneyShort(point.fact_minor, point.currency, locale)}</strong>
-                    <span className="faint">{point.plan_minor ? ` / ${formatMoneyShort(point.plan_minor, point.currency, locale)} · ${pct.toLocaleString(locale)} %` : ''}</span></span>
-                  {point.plan_minor ? <span className="point-bar" aria-hidden><span style={{ width: `${Math.min(100, pct)}%` }} /></span> : null}
-                </button>
-                {!readOnly && point.status === 'active' && detail && canEditRevenueDay(detail, detail.today) && monthOf(detail.today) === month && (today
-                  ? <button type="button" className="point-today ok" onClick={() => onEnter(point, detail, detail.today, today)}><Check size={15} aria-hidden />{formatMoneyShort(today.total_minor, point.currency, locale)}</button>
-                  : todayOff ? <Button size="sm" onClick={() => onEnter(point, detail, detail.today)}>{t('Выходной', 'Kapalı gün')}</Button>
-                  : <Button size="sm" variant="primary" onClick={() => onEnter(point, detail, detail.today)}><Plus size={15} aria-hidden />{t('Внести', 'Gelir gir')}</Button>)}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-    </>
-  );
 }
 
 export function FranchiseeHome() {
@@ -216,7 +166,8 @@ export function FranchiseeHome() {
                 ))}
               </div>
             )}
-            {all ? <AllPoints points={points} month={month} readOnly={readOnly} onPick={pick} onEnter={(point, detail, day, row) => setEnter({ point, detail, day, row })} /> : (
+            {all ? <PointsSummary points={points} month={month} onPick={pick}
+              onEnter={readOnly ? undefined : (point, detail, day, row) => setEnter({ point, detail, day, row })} /> : (
             <DataState query={detail} skeleton={3}>
               {(d) => (
                 <>

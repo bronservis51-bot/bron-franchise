@@ -4,7 +4,7 @@ import { toAppError } from '../../platform/backend';
 import { formatDate, formatDateTime } from '../../platform/dates';
 import { formatMoneyShort, toBigInt } from '../../platform/money';
 import { useLocale } from '../../platform/locale';
-import { ActionError, Button, Checkbox, ConfirmDialog, Field, Input, Select } from '../../ui';
+import { ActionError, Button, Checkbox, ConfirmDialog, DateInput, Field, Input, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { payrollRecalculationApply, payrollRecalculationPreview, pctBp,
   type PayrollRecalculationPlan, type PayrollRecalculationRow, type PayStatement } from './api';
@@ -84,10 +84,8 @@ export function PayrollRecalculationDialog({ userId, points, initial, onClose }:
         {points.map(point => <option key={point.id} value={point.id}>{point.name}</option>)}
       </Select>}</Field>
       <div className="grid grid-2">
-        <Field label={t('С даты', 'Başlangıç')}>{id => <Input id={id} type="date" value={range.from} disabled={apply.isPending}
-          onChange={event => changeRange('from', event.target.value)} />}</Field>
-        <Field label={t('По дату', 'Bitiş')}>{id => <Input id={id} type="date" value={range.through} disabled={apply.isPending}
-          onChange={event => changeRange('through', event.target.value)} />}</Field>
+        <Field label={t('С даты', 'Başlangıç')}>{id => <DateInput id={id} value={range.from} disabled={apply.isPending} onChange={value => changeRange('from', value)} />}</Field>
+        <Field label={t('По дату', 'Bitiş')}>{id => <DateInput id={id} value={range.through} disabled={apply.isPending} onChange={value => changeRange('through', value)} />}</Field>
       </div>
       {preview.isFetching && <p role="status">{t('Сверяем начисления…', 'Kazançlar karşılaştırılıyor…')}</p>}
       <ActionError error={preview.error} />

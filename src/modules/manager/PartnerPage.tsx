@@ -9,9 +9,10 @@ import { CopyCredential } from '../../ui/CredentialFields';
 import { PartnerCardPanel } from './PartnerCard';
 import { useToast } from '../../ui/toast';
 import { DayList, MonthNav, PlanCard } from '../revenue/components';
+import { PointsSummary } from '../revenue/PointsSummary';
 import { RevenueDialog } from '../revenue/RevenueDialog';
 import { PartnerLaunchPreview } from '../revenue/LaunchChecklist';
-import { revenueMonth, type DayRow } from '../revenue/api';
+import { revenueMonth, revenueOverview, type DayRow } from '../revenue/api';
 import { accessRevoke, inviteCancel, locationsOf, managerPartnerStatus, managerPartnerStatusKey, partnerAccess, partners, type Location, type ManagerPartnerStatus } from './api';
 import { AccessDialog, LocationDialog, PartnerDialog, PlanDialog, SetPasswordDialog } from './PartnerDialog';
 import { StaffPanel } from '../staff/StaffPage';
@@ -33,6 +34,7 @@ const sections = [
 ] as const;
 
 const staffPermissions = ['staff.manage', 'staff.view', 'staff.create', 'staff.pay_edit', 'team.manage'];
+const ALL_LOCATIONS = 'all';
 
 function changeParams(params: URLSearchParams, fields: Record<string, string | null>) {
   const next = new URLSearchParams(params);
@@ -141,6 +143,22 @@ function LocationMonthBlock({ l, month }: { l: Location; month: string }) {
   );
 }
 
+function PartnerPointsSummary({ partnerId, locations, month, onPick }: {
+  partnerId: string; locations: Location[]; month: string; onPick: (id: string) => void;
+}) {
+  const q = useQuery({ queryKey: ['revenue', 'overview', month], queryFn: () => revenueOverview(month) });
+  const locationIds = new Set(locations.map(location => location.id));
+  return (
+    <DataState query={q}>
+      {({ rows }) => {
+        const points = rows.filter(point => point.partner_id === partnerId && locationIds.has(point.location_id));
+        return points.length ? <PointsSummary points={points} month={month} onPick={onPick} />
+          : <EmptyState title="В этом месяце записей нет" />;
+      }}
+    </DataState>
+  );
+}
+
 export function PartnerPage() {
   const { id } = useParams();
   return <PartnerWorkspace key={id} id={id ?? ''} />;
@@ -171,7 +189,11 @@ function PartnerWorkspace({ id }: { id: string }) {
   const status = useQuery({ queryKey: managerPartnerStatusKey, queryFn: managerPartnerStatus, enabled: mayManage });
   const partner = p.data?.find((x) => x.id === id);
   const current = status.data?.find(x => x.partner_id === id);
-  const sel = locs.data?.find((l) => l.id === params.get('location')) ?? locs.data?.[0];
+  const requestedLocation = params.get('location');
+  const canShowAll = mayRevenue && (locs.data?.length ?? 0) > 1;
+  const all = canShowAll && requestedLocation === ALL_LOCATIONS;
+  const sel = locs.data?.find(l => l.id === requestedLocation) ?? locs.data?.[0];
+  const selectedLocation = all ? ALL_LOCATIONS : sel?.id;
   useEffect(() => {
     if (mayTeam && params.has('employee') && requested !== 'team') {
       setParams(changeParams(params, { section: 'team' }), { replace: true });
@@ -201,13 +223,18 @@ function PartnerWorkspace({ id }: { id: string }) {
                 {rows => <>
                   <div className="row between partner-point-actions">
                     <div className="chips partner-point-switch" role="group" aria-label="Торговая точка">
-                      {rows.map(l => <button key={l.id} type="button" className="chip" aria-pressed={l.id === sel?.id}
+                      {canShowAll && <button type="button" className="chip" aria-pressed={all}
+                        onClick={() => update({ location: ALL_LOCATIONS, month })}>Все точки</button>}
+                      {rows.map(l => <button key={l.id} type="button" className="chip" aria-pressed={l.id === selectedLocation}
                         onClick={() => update({ location: l.id, month })}>{l.name}</button>)}
                     </div>
                     {mayManage && addPoint}
                   </div>
-                  {mayRevenue && sel && <MonthNav month={month} onChange={value => update({ location: sel.id, month: value }, true)} max={maxMonth} />}
-                  {sel && <LocationMonthBlock key={sel.id} l={sel} month={month} />}
+                  {mayRevenue && selectedLocation && <MonthNav month={month}
+                    onChange={value => update({ location: selectedLocation, month: value }, true)} max={maxMonth} />}
+                  {all ? <PartnerPointsSummary partnerId={id} locations={rows} month={month}
+                    onPick={location => update({ location, month })} />
+                    : sel && <LocationMonthBlock key={sel.id} l={sel} month={month} />}
                   {mayManage && <details className="partner-disclosure" open={pointHistory} onToggle={event => setPointHistory(event.currentTarget.open)}>
                     <summary>История точек</summary>
                     {pointHistory && <PartnerCardPanel partner={partner} section="locations" locations={rows} showRevenue={mayRevenue} />}

@@ -122,7 +122,8 @@ try {
     assert(doc.querySelector('main h1')?.textContent === 'Отчёт о прибылях и убытках', 'не показан заголовок ОПиУ');
     const report = doc.querySelector('.finance-statement');
     const lines = [...report.querySelectorAll('dt > span')].map(node => node.textContent);
-    assert(lines.includes('Остаток по внесённым данным') && lines.includes('Роялти по ставке'), 'нет результата или расчётного роялти');
+    assert(lines.includes('Чистая прибыль') && lines.includes('Роялти по ставке'), 'нет результата или расчётного роялти');
+    assert(report.querySelector('[data-row="result"] small')?.textContent === 'По внесённой выручке и расходам', 'нет пояснения об исходных данных');
     assert(lines.includes('Бухгалтерия') && lines.includes('Всего расходов'), 'исчезла фактическая статья или итог расходов');
     assert(['Наличные', 'Карта', 'Способ оплаты не указан'].every(method => lines.includes(method)), 'нет расшифровки выручки');
     assert(report.querySelector('[data-row="article:Бухгалтерия"] small')?.textContent === 'Регулярные', 'потерялся признак регулярного расхода');

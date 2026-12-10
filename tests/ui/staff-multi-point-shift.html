@@ -101,6 +101,17 @@ try {
   await openForm();
   const sameDay = (await choosePoint(firstPoint)).value;
   assert(/^\d{4}-\d{2}-\d{2}$/.test(sameDay), 'Для новой смены не выбрана дата');
+  const typedDate = form().querySelector('input[placeholder="дд.мм.гггг"]');
+  const shownDate = sameDay.split('-').reverse().join('.');
+  assert(typedDate?.value === shownDate, 'Поле даты не показывает русский формат');
+  fill(typedDate, '31.02.2026');
+  await until(() => !typedDate.validity.valid, 'Поле принимает дату, которой нет в календаре');
+  assert(dateField().value === sameDay, 'Неверная дата заменила сохранённое значение поля');
+  typedDate.focus();
+  fill(typedDate, shownDate.replaceAll('.', ''));
+  await until(() => typedDate.validity.valid, 'Цифровой ввод не преобразуется в дату');
+  typedDate.blur();
+  await until(() => typedDate.validity.valid && typedDate.value === shownDate, 'Цифровой ввод не преобразуется в дату');
   await submit('Закрыть смену', '125', '75');
   await until(() => receipts().some(receipt => receipt.textContent.includes(pointA)), 'Нет подтверждения по первой точке');
   const first = calls[0];

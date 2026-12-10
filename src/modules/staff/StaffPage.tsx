@@ -6,7 +6,7 @@ import { command, from, rows } from '../../platform/backend';
 import { addDays, dayLabel, formatDate, monthStart, shiftMonth } from '../../platform/dates';
 import { formatMoneyShort, minorToDecimal, sumMinor, toBigInt, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { ActionError, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataState, EmptyState, Field, Input, KV, PageHeader, Select } from '../../ui';
+import { ActionError, Badge, Button, Card, Checkbox, Chips, ConfirmDialog, DataState, DateInput, EmptyState, Field, Input, KV, PageHeader, Select } from '../../ui';
 import { CopyCredential, CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import { localized, useLocale, type Language } from '../../platform/locale';
@@ -183,9 +183,9 @@ function StaffDialog({ partnerId, locations, staff, canSetAccess, initialSection
             {(canSetAccess || position === 'manager') && <option value="manager">{t('Управляющий', 'Mağaza yöneticisi')}</option>}
           </Select>}</Field>
           {kind === 'trainee' && <div className="grid grid-2">
-            <Field label={t('Начало стажировки', 'Staj başlangıcı')} hint={t('По умолчанию сегодня по времени точки', 'Varsayılan olarak mağazanın yerel tarihine göre bugün')}>{id => <Input id={id} type="date" value={start} onChange={e => setStart(e.target.value)} />}</Field>
+            <Field label={t('Начало стажировки', 'Staj başlangıcı')} hint={t('По умолчанию сегодня по времени точки', 'Varsayılan olarak mağazanın yerel tarihine göre bugün')}>{id => <DateInput id={id} value={start} onChange={setStart} />}</Field>
             <Field label={t('Последний день', 'Son gün')} hint={t('По умолчанию один календарный месяц', 'Varsayılan süre bir takvim ayı')} error={validDates ? undefined : t('Проверьте даты стажировки', 'Staj tarihlerini kontrol edin')}>{(id, describedBy) =>
-              <Input id={id} ref={internshipEndField} aria-describedby={describedBy} type="date" min={start || undefined} value={until} onChange={e => setUntil(e.target.value)} />}</Field>
+              <DateInput id={id} ref={internshipEndField} aria-describedby={describedBy} min={start || undefined} value={until} onChange={setUntil} />}</Field>
           </div>}
           <Checkbox label={t('Обучение включено', 'Eğitim açık')} checked={learningEnabled} onChange={setLearningEnabled} />
         </div>

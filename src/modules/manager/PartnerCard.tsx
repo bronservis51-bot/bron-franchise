@@ -6,7 +6,7 @@ import { AlertTriangle, Download, Edit3, ExternalLink, FileText, Link2, Shopping
 import { command, storage } from '../../platform/backend';
 import { formatDate } from '../../platform/dates';
 import { formatMoneyShort } from '../../platform/money';
-import { ActionError, Button, Card, ConfirmDialog, DataState, Field, Input, KV, MoneyInput, Select, Textarea } from '../../ui';
+import { ActionError, Button, Card, ConfirmDialog, DataState, DateInput, Field, Input, KV, MoneyInput, Select, Textarea } from '../../ui';
 import { useToast } from '../../ui/toast';
 import type { Location, Partner } from './api';
 
@@ -65,6 +65,9 @@ function ProfileDialog({ partnerId, currency, profile, section, onClose }: {
   const text = (k: string, label: string, props: Record<string, unknown> = {}) => (
     <Field label={label}>{(id) => <Input id={id} value={f[k]} onChange={set(k)} {...props} />}</Field>
   );
+  const date = (key: string, label: string) => <Field label={label}>{id =>
+    <DateInput id={id} value={f[key]!} onChange={value => setF(current => ({ ...current, [key]: value }))} />}
+  </Field>;
   return (
     <ConfirmDialog open title={contacts ? 'Дополнительные контакты' : 'Договор и реквизиты'} confirmLabel="Сохранить" cancelLabel="Закрыть"
       busy={m.isPending} error={m.error} dirty={dirty} disabled={!dirty} onClose={onClose} onConfirm={() => m.mutate()}>
@@ -95,9 +98,9 @@ function ProfileDialog({ partnerId, currency, profile, section, onClose }: {
         <h3 className="section-title">Договор</h3>
         <div className="grid grid-2" style={{ gap: 12 }}>
           {text('contract_number', 'Номер договора')}
-          {text('contract_date', 'Дата договора', { type: 'date' })}
-          {text('contract_until', 'Действует до', { type: 'date' })}
-          {text('started_on', 'Начало работы по франшизе', { type: 'date' })}
+          {date('contract_date', 'Дата договора')}
+          {date('contract_until', 'Действует до')}
+          {date('started_on', 'Начало работы по франшизе')}
           <Field label={`Паушальный взнос, ${currency}`}>{(id) => <MoneyInput id={id} value={f.franchise_fee_minor} onChange={(v) => setF((x) => ({ ...x, franchise_fee_minor: v === '0' ? '' : v }))} currency={currency} />}</Field>
           {text('territory', 'Территория', { placeholder: 'Город / ТЦ, эксклюзив' })}
         </div>
@@ -132,7 +135,7 @@ function UploadDialog({ partnerId, file, onClose }: { partnerId: string; file: F
             {Object.entries(DOC_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
         )}</Field>
-        <Field label="Дата подписания">{(id) => <Input id={id} type="date" value={signed} onChange={(e) => setSigned(e.target.value)} />}</Field>
+        <Field label="Дата подписания">{(id) => <DateInput id={id} value={signed} onChange={setSigned} />}</Field>
       </div>
       <Field label="Название" required>{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />}</Field>
     </ConfirmDialog>
