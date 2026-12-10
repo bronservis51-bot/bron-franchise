@@ -227,6 +227,20 @@ init/roles. Архив сохраняет фактические Compose files, 
 DB/Auth/REST/Storage/Envoy и работающий web. Он обнаруживает остановку backup
 timer даже без нового запуска копирования; его собственную остановку — нет.
 
+Чтобы публичная отметка обновлялась сразу после проверенной копии, установите
+`bron-target-backup-status-refresh.service` в `/etc/systemd/system/` и
+`bron-target-backup.service.d/90-refresh-status.conf` в одноимённый подкаталог
+`/etc/systemd/system/`. После успешной копии и `--check-age` systemd запускает
+службу обновления. Если watchdog уже выполняется, она ждёт его завершения и
+ставит новую проверку в очередь. Периодический watchdog продолжает проверять
+копии и состояние приложения по своему таймеру.
+
+Проверьте оба unit через `systemd-analyze verify`, затем выполните
+`systemctl daemon-reload` и `systemctl start bron-target-backup-status-refresh.service`.
+Сверьте `last_backup_utc` публичного статуса с `last_success_utc` последней
+подтверждённой копии и проверьте `healthy=true` и оба таймера. Для отката удалите
+только добавленные файл службы и drop-in, затем выполните `systemctl daemon-reload`.
+
 Для независимой HTTPS-проверки watchdog атомарно публикует только `checked_at`,
 `last_backup_utc` и `healthy` в `bron/site/status/bron-health.json`; ошибка проверки
 записывает `healthy=false`. Перед установкой обновлённого watchdog создать каталог
