@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Исправление выручки сотрудником из истории смен</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет сотрудника с вымышленными сменами" height="900"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const firstPoint = 'Вымышленная точка А';
+const secondPoint = 'Вымышленная точка Б';
+const formerPoint = 'Вымышленная бывшая точка';
+const correctLabel = 'Исправить выручку';
+frame.width = params.get('width') ?? '390';
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message) {
+  const deadline = performance.now() + 10000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+const find = selector => frame.contentDocument.querySelector(selector);
+const findAll = selector => [...frame.contentDocument.querySelectorAll(selector)];
+const button = (root, text) => [...(root?.querySelectorAll('button') ?? [])].find(item => item.textContent.trim() === text);
+const form = () => find('dialog[open]');
+const amountDigits = element => element?.textContent.replace(/\D/g, '');
+const revenue = row => amountDigits([...(row?.querySelectorAll('.staff-history-details > span') ?? [])]
+  .find(item => item.textContent.includes('Выручка')));
+const rowFor = (point, amount) => findAll('.staff-history-row')
+  .find(row => row.textContent.includes(point) && (!amount || revenue(row) === amount));
+
+function fill(input, value) {
+  const app = frame.contentWindow;
+  Object.getOwnPropertyDescriptor(app.HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new app.Event('input', { bubbles: true }));
+}
+
+try {
+  const fixture = new URLSearchParams({ role: 'staff', 'multi-point': 'history-correction', 'access-refresh': '1',
+    text: params.get('text') ?? '100' });
+  frame.src = `/tests/ui/responsive-app.html?${fixture}#/`;
+  const period = await until(() => find('.staff-period:has(.staff-period-preview)'), 'Не показана история сотрудника');
+  const app = frame.contentWindow;
+  const original = app.fetch;
+  const start = await original('/rest/v1/rpc/staff_home', { method: 'POST', body: JSON.stringify({ p_month: null }) })
+    .then(response => response.json());
+  const target = start.shifts.find(shift => shift.location_name === secondPoint);
+  const writes = [];
+  const reads = [];
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    const response = await original(request, init);
+    if (name === 'staff_home') reads.push(await response.clone().json());
+    if (['shift_submit', 'shift_close_versioned', 'shift_record_with_return', 'staff_shift_correct'].includes(name)) {
+      writes.push({ name, args: JSON.parse(init.body), response: await response.clone().json() });
+    }
+    return response;
+  };
+
+  const summary = period.querySelector('summary');
+  assert(summary.textContent.includes('Смены и начисления') && !period.open, 'Личная история не свернута при входе');
+  summary.click();
+  const shifts = await until(() => find('.staff-history-fold summary'), 'Нет списка «Смены за месяц»');
+  assert(shifts.textContent.trim() === 'Смены за месяц', 'Не найден ожидаемый раздел истории');
+  shifts.click();
+  const correct = await until(() => {
+    const action = button(rowFor(secondPoint, '310'), correctLabel);
+    return action && !action.disabled && action;
+  }, 'Из истории нельзя исправить подходящую смену');
+  assert(rowFor(firstPoint, '200') && button(rowFor(firstPoint, '200'), correctLabel), 'Первая точка потеряла своё действие');
+  for (const [point, amount] of [[firstPoint, '640'], [formerPoint, '980']]) {
+    const row = rowFor(point, amount);
+    assert(row, 'Подтверждённая смена исчезла из истории');
+    const action = button(row, correctLabel);
+    assert(!action || action.disabled, 'Просроченная смена или смена на снятой точке доступна для правки');
+  }
+
+  correct.click();
+  const dialog = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(), 'Не открылась форма исправления');
+  const [cash, card] = dialog.querySelectorAll('.staff-payments input');
+  assert(dialog.textContent.includes(secondPoint) && cash.value === '250' && card.value === '60',
+    'Подставлена смена с другой точки за ту же дату');
+  fill(cash, '320');
+  fill(card, '60');
+  await until(() => amountDigits(dialog.querySelector('.day-total-line')) === '38000', 'Форма не пересчитала введённые суммы');
+  const save = button(dialog, 'Сохранить');
+  assert(save && !save.disabled, 'Сохранение исправления недоступно');
+  save.click();
+  await until(() => !form() && writes[0], 'Исправление не сохранилось');
+  const changed = writes[0];
+  assert(writes.length === 1 && changed.name === 'shift_close_versioned' && changed.args.p_shift === target.id
+    && changed.args.p_expected_revision === target.revision && changed.args.p_cash === '32000'
+    && changed.args.p_card === '6000' && typeof changed.args.p_operation === 'string',
+  'Запрос не обновил исходную смену с её номером версии, суммами и ключом повтора');
+  assert(changed.response.shift.revision === target.revision + 1 && changed.response.shift.closed_at === target.closed_at,
+    'Исправление изменило дату первой сдачи или не продвинуло версию');
+  await until(() => {
+    const receipt = findAll('.shift-receipt[data-state="closed"]').find(item => item.textContent.includes(secondPoint));
+    return revenue(rowFor(secondPoint)) === '380' && amountDigits(receipt?.querySelector('.shift-receipt-pay')) === '38';
+  }, 'История или подтверждение показывают прежние суммы');
+  assert(rowFor(firstPoint, '200'), 'Исправление изменило выручку другой точки');
+  await until(() => reads.some(home => home.shifts?.some(shift => shift.id === target.id && shift.revision === target.revision + 1)),
+    'Кабинет не перечитал историю после сохранения');
+
+  button(rowFor(secondPoint, '380'), correctLabel).click();
+  const reopened = await until(form, 'Исправленную смену нельзя открыть повторно');
+  assert(reopened.querySelector('.staff-payments input')?.value === '320', 'Повторное открытие взяло старую версию смены');
+  app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['kb.read'] }));
+  await until(() => find('.staff-home > .home-body .alert')?.textContent.includes('Вы можете смотреть свои начисления')
+    && (!form() || button(form(), 'Сохранить')?.disabled), 'После отзыва права исправление осталось доступно');
+  const remaining = button(rowFor(secondPoint, '380'), correctLabel);
+  assert(!remaining || remaining.disabled, 'История разрешает исправление в режиме просмотра');
+  assert(rowFor(secondPoint, '380') && writes.length === 1, 'Режим просмотра потерял историю или отправил правку');
+  const viewport = app.document.documentElement;
+  assert(viewport.scrollWidth <= viewport.clientWidth + 1, 'История шире экрана');
+  result.dataset.status = 'passed';
+  result.textContent = 'Верная смена исправлена из истории, суммы обновлены, ограничения действуют.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>
