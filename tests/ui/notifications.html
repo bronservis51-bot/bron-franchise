@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Уведомления и обновления кабинета</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет с вымышленными уведомлениями" height="900"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const scenario = params.get('scenario') || 'filled';
+const role = scenario === 'empty' ? 'staff' : scenario === 'pending' ? 'pending' : 'franchisee';
+frame.width = params.get('width') ?? '390';
+const fixture = new URLSearchParams({ role, notifications: scenario, text: params.get('text') ?? '100' });
+frame.src = `/tests/ui/responsive-app.html?${fixture}#${role === 'pending' ? '/notifications' : '/'}`;
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message) {
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+const read = selector => frame.contentDocument.querySelector(selector);
+const all = selector => [...frame.contentDocument.querySelectorAll(selector)];
+const bell = () => read('a.notification-bell');
+const count = () => read('.notification-bell-count')?.textContent;
+const unread = () => all('.notification-unread');
+const button = name => all('button').find(item => item.textContent.trim() === name);
+const format = value => value.replace(/\s/g, '');
+
+async function check() {
+  if (scenario === 'pending') {
+    await until(() => read('main h1')?.textContent.includes('Доступ ещё не выдан'), 'Не показан экран ожидания доступа');
+    assert(!bell() && !read('.notifications-page'), 'Уведомления доступны без назначений');
+    return;
+  }
+
+  await until(() => bell() && (scenario === 'empty' || count() === '2'), 'Значок уведомлений или счётчик недоступен');
+  const app = frame.contentWindow;
+  const originalFetch = app.fetch;
+  const markRequests = [];
+  app.fetch = (input, init) => {
+    const url = new URL(input instanceof app.Request ? input.url : input, app.location.href);
+    if (url.pathname.endsWith('/rpc/notifications_read')) markRequests.push(JSON.parse(init.body).p_ids);
+    return originalFetch(input, init);
+  };
+
+  bell().click();
+  await until(() => read('#notification-events-title') && bell().getAttribute('aria-current') === 'page', 'Лента не открылась из шапки');
+  if (scenario === 'empty') {
+    await until(() => read('main').textContent.includes('Уведомлений по сменам пока нет'), 'Не показано пустое состояние');
+    assert(!count() && !read('.notification-event'),
+      'Сотруднику без событий показаны чужие данные или индикатор');
+  } else {
+    assert(unread().length === 2, 'Переход в ленту сам пометил события прочитанными');
+    read('.notification-event summary').click();
+    const rows = all('.notification-event[open] tbody tr');
+    assert(rows.length === 3 && format(rows[0].textContent) === 'Выручка1000₽1000₽' &&
+      format(rows[1].textContent) === 'Наличные700₽420₽' && format(rows[2].textContent) === 'Картой300₽580₽',
+      'В событии потерялось изменение способа оплаты при одинаковой сумме');
+    if (scenario === 'read-error') {
+      await until(() => read('main [role="alert"]')?.textContent.includes('Вымышленный сбой отметки'), 'Сбой отметки скрыт');
+      assert(count() === '2' && unread().length === 2, 'Неудачная отметка изменила статус');
+    } else {
+      await until(() => count() === '1' && unread().length === 1, 'Открытие события не изменило счётчик');
+      assert(markRequests[0]?.join() === '00000000-0000-4000-8000-000000000091', 'Прочитанным отмечено другое событие');
+      button('Отметить прочитанными').click();
+      await until(() => !count() && !unread().length, 'Массовая отметка не обновила счётчик');
+      assert(markRequests[1]?.join() === '00000000-0000-4000-8000-000000000092' && all('.notification-event').length === 2,
+        'Массовая отметка потеряла события или повторно отметила прочитанное');
+      all('.notification-event summary')[1].click();
+      assert(read('.notification-actor')?.textContent.includes('Вымышленный управляющий'), 'Не указан управляющий, который исправил чужую смену');
+    }
+  }
+
+  const images = all('.notification-update img');
+  assert(all('.notification-update').length === 2 && images.length === 4, 'Не показаны иллюстрации выпусков');
+  for (const image of images) {
+    image.scrollIntoView({ block: 'center' });
+    await until(() => image.naturalWidth > 0, 'Иллюстрация выпуска не загрузилась');
+  }
+  const viewport = app.document.documentElement;
+  assert(viewport.scrollWidth <= viewport.clientWidth + 1 && read('main').scrollWidth <= read('main').clientWidth + 1,
+    'Лента шире экрана');
+  if (role === 'franchisee') assert(read('.sidebar a[href="#/finance"]'), 'Из навигации исчезли прежние разделы');
+}
+
+try {
+  await check();
+  result.dataset.status = 'passed';
+  result.textContent = 'Проверка уведомлений пройдена.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>

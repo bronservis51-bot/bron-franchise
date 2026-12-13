@@ -9,6 +9,7 @@ import {createShiftFixture} from './shift-fixture';
 import {learningFixture} from './learning-fixture';
 import { knowledgeFixture } from './knowledge-fixture';
 import {createLeadFixture} from './lead-fixture';
+import { createNotificationFixture } from './notification-fixture';
 import { opQueue } from '../../src/platform/offline';
 
 const uid = '00000000-0000-4000-8000-000000000001';
@@ -57,6 +58,7 @@ const historic = { ...detail, month: oldMonth, status: 'closed', days_in_month: 
 const profile = { owner_name: 'Вымышленный владелец', legal_name: 'Индивидуальный предприниматель с длинным наименованием', legal_address: 'Длинный адрес юридического лица для проверки мобильной карточки', notes: 'Текст для проверки. '.repeat(20), updated_at: '2026-11-04T12:00:00Z' };
 const me = { user: { ...user, full_name: 'Тест интерфейса', is_demo: false }, assignments: [{ id: 'qa-role', role: 'franchise_manager', role_name: 'Менеджер по франшизе', scope_type: 'company', scope_id: null as string | null, scope_name: 'Вся сеть', permissions: ['org.manage', 'kb.read', 'kb.edit', 'revenue.read', 'revenue.enter', 'plan.manage', 'royalty.manage', 'staff.manage', 'team.manage', 'rating.read'] }] };
 const leadFixture=createLeadFixture(qaParams);
+const notificationFixture = createNotificationFixture(qaParams);
 if (qaParams.get('theme') === 'light' || qaParams.get('theme') === 'dark') document.documentElement.dataset.theme = qaParams.get('theme')!;
 if (qaParams.get('role') === 'franchisee') {
   const owner = { id: 'qa-owner', role: 'franchisee', role_name: 'Франчайзи', scope_type: 'partner', scope_id: partner.id, scope_name: partner.name, permissions: ['kb.read', 'revenue.read', 'revenue.enter', 'staff.manage', 'team.manage', 'procurement.order'] };
@@ -108,6 +110,8 @@ window.fetch = async (input, init) => {
   const knowledgeResponse = knowledgeFixture(url, init?.body ? JSON.parse(String(init.body)) : {}, qaParams);
   if (knowledgeResponse) return knowledgeResponse;
   if (url.pathname.includes('/rpc/')) {
+    const notifications = notificationFixture(name, init?.body ? JSON.parse(String(init.body)) : {});
+    if (notifications) return notifications;
     const launchAnswer = () => ({ stage: launchStage, completed_task_ids: [...launchDone], ...(launchCycle ? { cycle: launchCycle } : {}) });
     if (name === 'partner_launch_get') return Response.json(launchStage ? launchAnswer() : null);
     if (name === 'partner_launch_task_set' || name === 'partner_launch_task_set_checked') {

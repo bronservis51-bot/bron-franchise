@@ -12,6 +12,7 @@ import { changeManagerPhoneLogin } from '../platform/managerLogin';
 import { dropOp, flushOutbox, notifyOutboxChange, onOutboxChange, queuedOperationState, queuedOps } from '../platform/outbox';
 import { activeNavFor, navFor, workspaceAccess, workspaceRole, workspaceTitleFor, type NavItem, type WorkspaceRole } from './nav';
 import { OrderTopButton } from '../modules/orders/OrderLink';
+import { NotificationBell } from '../modules/notifications/NotificationBell';
 import { ownedTeamPartner } from '../modules/staff/TeamAccounts';
 import { BrandPattern, LogoFull, LogoMark } from '../ui/brand';
 import { Button, ConfirmDialog, Field, Input } from '../ui';
@@ -316,6 +317,7 @@ export function Shell() {
             <span className="topbar-role">{workspaceTitleFor(role, language)}{config.appEnv === 'staging' && t(' · Тест', ' · Test')}</span>
           </div>
           {access.order && <OrderTopButton />}
+          {access.notifications && <NotificationBell />}
           <UserMenu key={`${me?.user.id}:${role}`} role={role} pending={outbox.ops.length} queueIssue={queueIssue} onLocalWork={() => setQueueOpen(true)}
             showTeamAccess={role === 'franchisee' && Boolean(ownedTeamPartner(me))} />
         </header>

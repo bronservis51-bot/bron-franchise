@@ -1,0 +1,56 @@
+.notifications-page { max-width: 880px; }
+.notification-section + .notification-section { margin-block-start: var(--space-6); }
+.notification-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+}
+.notification-section h2 { margin: 0; }
+.notification-list { display: grid; gap: var(--space-3); }
+.notification-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  gap: var(--space-3);
+  align-items: start;
+  padding: var(--space-4);
+  cursor: pointer;
+  list-style: none;
+}
+.notification-summary::-webkit-details-marker { display: none; }
+.notification-summary-main, .notification-summary-side { display: grid; gap: 4px; min-width: 0; }
+.notification-summary-side { justify-items: end; text-align: end; }
+.notification-summary > svg { margin-block-start: 2px; color: var(--text-2); }
+.notification-event[open] .notification-summary > svg { transform: rotate(180deg); }
+.notification-unread { color: var(--link); font-size: var(--fs-xs); font-weight: 650; }
+.notification-amounts { padding: 0 var(--space-4) var(--space-4); }
+.notification-actor { margin: 0 0 var(--space-2); }
+.notification-amounts table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.notification-amounts th, .notification-amounts td {
+  padding: 8px 4px;
+  border-block-start: 1px solid var(--border);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.notification-amounts th:first-child { width: 40%; text-align: start; }
+.notification-amounts thead th { color: var(--text-2); font-weight: 500; }
+
+.notification-update { display: grid; gap: var(--space-3); padding: var(--space-4); }
+.notification-update h3, .notification-update p, .notification-update ul { margin: 0; }
+.notification-update ul { padding-inline-start: 22px; }
+.notification-update-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+.notification-update-image { display: block; min-width: 0; }
+.notification-update-image img { display: block; max-width: 100%; max-height: 270px; width: auto; height: auto; border: 1px solid var(--border); border-radius: var(--radius-s); }
+
+@media (max-width: 560px) {
+  .notification-summary { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+  .notification-summary-side { grid-row: 2; grid-column: 1; justify-items: start; text-align: start; }
+  .notification-summary > svg { grid-row: 1; grid-column: 2; }
+}

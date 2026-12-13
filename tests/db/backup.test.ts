@@ -100,7 +100,17 @@ describe('резервная копия и восстановление', () => 
       insert into app_private.staff_location_pay_version(employee_id,effective_from,revision,enabled)
       select s.user_id,current_date+days,revision,enabled from (select user_id from public.staff_member order by user_id limit 1) s
       cross join (values (0,1,true),(30,2,false)) v(days,revision,enabled);`);
-    const dump = await exportData(src);
+    const noticeActor = (await src.query(`select id from public.app_user where email='79000000011@staff.bron.local'`)).rows[0].id;
+    const open = (await src.query(`select id,revision from public.work_shift where employee_id=$1 and status='open'`, [noticeActor])).rows[0];
+    await src.transaction(async tx => {
+      await tx.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: noticeActor, role: 'authenticated' })]);
+      await tx.exec('set local role authenticated');
+      const close = 'select public.shift_close_versioned($1,$2,10000,$3,$4) as receipt';
+      const first = (await tx.query(close, [open.id, 10000, open.revision, crypto.randomUUID()])).rows[0].receipt;
+      await tx.query(close, [open.id, 12000, first.shift.revision, crypto.randomUUID()]);
+    });
+    await src.query('update app_private.shift_correction_notification set read_at = now()');
+    const dump = await src.transaction(tx => exportData(tx));
     // Older private-table backups must receive defaults for columns added later.
     for (const key of ['for_trainees','for_franchisees','stage','position','pass_percent','quiz_size']) delete dump.private_tables.learning_config[0][key];
     expect(dump.tables.daily_revenue.length).toBeGreaterThan(0);
@@ -119,6 +129,7 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.staff_location_pay_version).toHaveLength(2);
     expect(dump.private_tables.automatic_pay_basis).toHaveLength(1);
     expect(dump.private_tables.shift_pay_correction).toHaveLength(1);
+    expect(dump.private_tables.shift_correction_notification).toHaveLength(1);
     expect(dump.private_tables.expense_repeat_schedule).toHaveLength(1);
     expect(dump.private_tables.expense_repeat_omission).toHaveLength(1);
     expect(dump.private_tables).not.toHaveProperty('manager_recovery_account');
@@ -142,6 +153,13 @@ describe('резервная копия и восстановление', () => 
     expect(restoredLesson.questions).toHaveLength(1);expect(restoredLesson.for_trainees).toBe(false);expect(restoredLesson.pass_percent).toBe(80);
     const restored = (await dst.query(`select id, number, created_by, items from app_private.procurement_request`)).rows[0];
     const restoredOwner = (await dst.query(`select id from public.app_user where email='alpha.owner@demo.example.com'`)).rows[0].id;
+    const restoredNoticeActor = (await dst.query(`select id from public.app_user where email='79000000011@staff.bron.local'`)).rows[0].id;
+    const sourceNotice = dump.private_tables.shift_correction_notification[0];
+    expect((await dst.query(`select to_jsonb(n) as row, e.actor_id from app_private.shift_correction_notification n
+      join public.audit_event e on e.id=n.audit_event_id`)).rows).toEqual([{
+      row: { ...sourceNotice, recipient_id: restoredOwner, employee_id: restoredNoticeActor },
+      actor_id: restoredNoticeActor,
+    }]);
     const restoredDayOff = (await dst.query(`select to_jsonb(d) as day_off from app_private.revenue_day_off d`)).rows[0].day_off;
     expect(restoredDayOff).toEqual({ ...dump.private_tables.revenue_day_off[0], marked_by: restoredOwner });
     const restoredLaunchTask = (await dst.query('select to_jsonb(t) as task from app_private.partner_launch_task t')).rows[0].task;
@@ -198,7 +216,7 @@ describe('резервная копия и восстановление', () => 
 
     const historical = structuredClone(dump);
     for (const name of ['team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact','pay_scheme',
-      'location_pay_policy_version','staff_location_pay_version']) delete historical.private_tables[name];
+      'location_pay_policy_version','staff_location_pay_version','shift_correction_notification']) delete historical.private_tables[name];
     for (const shift of historical.tables.work_shift) delete shift.counts_as_exit;
     for (const partner of historical.tables.partner) delete partner.royalty_extra_holidays;
     await restoreData(dst, historical, { wipe: true });
@@ -214,6 +232,7 @@ describe('резервная копия и восстановление', () => 
       .toEqual((await dst.query(`select distinct on (employee_id,day) employee_id,day::text,location_id from public.work_shift
         where status='closed' order by employee_id,day,closed_at,opened_at,id`)).rows);
     expect((await dst.query('select * from app_private.lead_recontact')).rows).toEqual([]);
+    expect((await dst.query('select id from app_private.shift_correction_notification')).rows).toEqual([]);
     await src.close();
     await dst.close();
   }, 240_000);

@@ -17,7 +17,16 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 const client = new pg.Client(databaseConfig(url));
 await client.connect();
 try {
-  const dump = await exportData(client);
+  // Keep the journal and its dependent rows on the same database snapshot.
+  await client.query('begin isolation level repeatable read read only');
+  let dump;
+  try {
+    dump = await exportData(client);
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  }
   writeFileSync(join(dir, 'data.json'), JSON.stringify(dump), { mode: 0o600 });
   const files = dump.tables.partner_document ?? [];
   console.log(`Данные: ${Object.values(dump.tables).reduce((n, r) => n + r.length, 0)} строк; файлов к выгрузке: ${files.length}`);
