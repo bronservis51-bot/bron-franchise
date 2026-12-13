@@ -20,7 +20,7 @@ export function financeOfficeMonth(now = new Date()) {
   return year + '-' + month + '-01';
 }
 
-export function financeSelection(params: URLSearchParams, currentMonth: string) {
+export function financeSelection(params: Pick<URLSearchParams, 'get'>, currentMonth: string) {
   const requestedSection = params.get('section');
   const section = requestedSection === 'royalty' ? 'expenses' : financeSections.find(value => value === requestedSection) ?? 'report';
   const requestedMonth = params.get('month');
