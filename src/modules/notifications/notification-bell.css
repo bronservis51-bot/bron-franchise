@@ -9,7 +9,7 @@
   border: 1px solid var(--surface);
   border-radius: 12px;
   background: var(--danger);
-  color: #fff;
+  color: var(--surface);
   font-size: var(--fs-xs);
   font-weight: 650;
   line-height: 1.15;
