@@ -82,9 +82,9 @@ async function check() {
   }
 
   const images = all('.notification-update img');
-  assert(all('.notification-update').length === 3 && images.length === 5, 'Не показаны иллюстрации выпусков');
-  assert(read('.notification-update h3')?.textContent === 'ОПиУ франчайзи в кабинете менеджера сети',
-    'Свежий выпуск ОПиУ не появился первым');
+  assert(all('.notification-update').length === 4 && images.length === 7, 'Не показаны иллюстрации выпусков');
+  assert(read('.notification-update h3')?.textContent === 'Светлая и тёмная темы',
+    'Последнее объявление о теме не появилось первым');
   for (const image of images) {
     image.scrollIntoView({ block: 'center' });
     await until(() => image.naturalWidth > 0, 'Иллюстрация выпуска не загрузилась');

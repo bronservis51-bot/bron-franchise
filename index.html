@@ -1,23 +1,25 @@
 <!doctype html>
-<html lang="ru" translate="no">
+<html lang="ru" translate="no" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171b24" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="Кабинет франчайзи «Бронь Сервис»: база знаний, выручка и план" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <!--CSP-->
+    <script vite-ignore src="%BASE_URL%theme-init.js"></script>
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>Бронь Сервис — кабинет франчайзи</title>
     <style>
       /* Заставка видна сразу, пока загружается код приложения; React заменяет её первым экраном */
-      html, body { margin: 0; background: #f2f5fb; }
-      @media (prefers-color-scheme: dark) { html, body { background: #0c1020; } }
+      html { color-scheme: light; --boot-bg: #f3f5f9; --boot-link: #1b3fd6; }
+      html[data-theme="dark"] { color-scheme: dark; --boot-bg: #10131a; --boot-link: #a9beff; }
+      html, body { margin: 0; background: var(--boot-bg); }
       .boot-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 22px; }
       .boot-screen img { width: 72px; height: 72px; border-radius: 16px; }
+      .boot-screen a { color: var(--boot-link); font: 14px sans-serif; }
       .boot-bar { width: 160px; height: 4px; border-radius: 2px; background: rgba(127,127,135,.22); overflow: hidden; }
       .boot-bar span { display: block; width: 40%; height: 100%; background: #2f5cff; border-radius: 2px; animation: boot 1.1s ease-in-out infinite; }
       @keyframes boot { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
@@ -25,7 +27,7 @@
     </style>
   </head>
   <body>
-    <div id="root"><div class="boot-screen" role="status" aria-label="Загрузка"><img src="./icons/icon.svg" alt="" /><div class="boot-bar"><span></span></div><a href="./help.html" style="color:#8798cf;font:14px sans-serif">Помощь при сбое</a></div></div>
+    <div id="root"><div class="boot-screen" role="status" aria-label="Загрузка"><img src="./icons/icon.svg" alt="" /><div class="boot-bar"><span></span></div><a href="./help.html">Помощь при сбое</a></div></div>
     <noscript>Для работы нужен JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

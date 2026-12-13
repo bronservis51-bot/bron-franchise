@@ -6,6 +6,7 @@ import { AppError, command } from '../platform/backend';
 import { useSession } from '../platform/session';
 import { useLocale } from '../platform/locale';
 import { LanguageSelect } from '../ui/LanguageSelect';
+import { ThemeSelect } from '../ui/ThemeSelect';
 import { config } from '../platform/config';
 import { displayLogin, phoneLoginDigits } from '../platform/login';
 import { changeManagerPhoneLogin } from '../platform/managerLogin';
@@ -210,7 +211,10 @@ function UserMenu({ pending, queueIssue, onLocalWork, showTeamAccess, role }: {
               <span>{displayLogin(me?.user.email)}</span>
             </div>
           </div>
-          <LanguageSelect automatic />
+          <div className="profile-preferences">
+            <LanguageSelect automatic />
+            <ThemeSelect />
+          </div>
           <div className="profile-actions">
             {(pending > 0 || queueIssue) && <button type="button" data-local-work
               aria-label={pending > 0 ? t(`Неотправленные записи: ${pending}`, `Gönderilmemiş kayıt: ${pending}`) : undefined} onClick={() => { close(); onLocalWork(); }}>
