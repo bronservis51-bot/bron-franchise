@@ -86,6 +86,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const [comment, setComment] = useState(shift?.comment ?? '');
   const cardInput = useRef<HTMLInputElement>(null);
   const commentInput = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
   const total = sumMinor([cash || '0', card || '0']);
   const hasSalesInput = cash !== '' || card !== '';
   const exceedsLimit = total > maxShiftTotal;
@@ -144,11 +145,16 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
     },
     onSuccess: onDone,
     onError:()=>void qc.invalidateQueries({queryKey:['staff']}),
+    onSettled: () => { submitting.current = false; },
   });
   const queued = editing ? correctionBlocked(shift) : blocked(key);
   const canSave = !readOnly && Boolean(key) && !restriction && !correctionExpired && !queued && hasSalesInput && cashValid && cardValid
     && !exceedsLimit && validShiftReturn(returned, returnValid) && (total !== 0n || zero);
-  const submit = () => { if (canSave && !m.isPending && (!editing || canCorrect(shift))) m.mutate(); };
+  const submit = () => {
+    if (!canSave || m.isPending || submitting.current || (editing && !canCorrect(shift))) return;
+    submitting.current = true;
+    m.mutate();
+  };
   const dirty = cash !== initialCash || card !== initialCard || !cashValid || !cardValid || returnChanged || !returnValid || zero || comment !== (shift?.comment ?? '');
   const openCorrection = () => {
     if (closedShift && selectedCorrectionAvailable && !m.isPending && canCorrect(closedShift)) {
@@ -231,8 +237,9 @@ type SavedShift = { shift: Shift; currency: string; pointName?: string };
 type QueuedShift = Omit<ShiftSubmission, 'response'> & { previousQueue: QueueSnapshot | undefined };
 type ShiftResult = { saved: SavedShift; queued?: never } | { saved?: never; queued: QueuedShift };
 
-function ShiftReceipt({ day, pointName, amount, currency, queued = false, missingScheme = false, announce = false, children }: {
-  day: string; pointName?: string; amount: MinorInput | null; currency: string; queued?: boolean; missingScheme?: boolean; announce?: boolean; children?: ReactNode;
+function ShiftReceipt({ day, pointName, amount, currency, queued = false, missingScheme = false, announce = false, confirmedClose = false, children }: {
+  day: string; pointName?: string; amount: MinorInput | null; currency: string; queued?: boolean; missingScheme?: boolean;
+  announce?: boolean; confirmedClose?: boolean; children?: ReactNode;
 }) {
   const { t, locale } = useLocale();
   const receipt = useRef<HTMLElement>(null);
@@ -241,7 +248,8 @@ function ShiftReceipt({ day, pointName, amount, currency, queued = false, missin
     receipt.current?.focus({ preventScroll: true });
     receipt.current?.scrollIntoView({ block: 'nearest' });
   }, [announce]);
-  return <article ref={receipt} tabIndex={announce ? -1 : undefined} className="shift-receipt" data-state={queued ? 'queued' : 'closed'}>
+  return <article ref={receipt} tabIndex={announce ? -1 : undefined} className="shift-receipt"
+    data-state={queued ? 'queued' : 'closed'} data-close-confirmation={confirmedClose || undefined}>
     <div className="shift-receipt-summary" role={announce ? 'status' : undefined}>
       <div className="shift-receipt-identity">
         <strong>{!queued && <Check size={16} aria-hidden />}{queued ? t('Итог сохранён на телефоне', 'Vardiya bu cihazda kaydedildi')
@@ -403,6 +411,12 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
     ? targetKey(String(op.payload.location), String(op.payload.day)) === key : op.payload.shift === key);
   const [closing, setClosing] = useState<{ shift?: Shift; locationId?: string; day?: string } | null>(null);
   const [result, setResult] = useState<ShiftResult | null>(null);
+  const [confirmedClose, setConfirmedClose] = useState<Shift | null>(null);
+  useEffect(() => {
+    if (!confirmedClose) return;
+    const timer = setTimeout(() => setConfirmedClose(null), 200);
+    return () => clearTimeout(timer);
+  }, [confirmedClose]);
   const queuedResult = result?.queued;
   // A cached empty queue can predate the write. Only a later successful read can retire this result.
   const queueResolved = !!queuedResult && pending.isSuccess && pending.data !== queuedResult.previousQueue && !queuedShift(queuedResult.key);
@@ -481,6 +495,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
               const notice = correctionNotice(shift.id);
               return <ShiftReceipt key={shift.id} day={shift.day} pointName={pointName} amount={shift.earned_minor}
                 currency={currency} announce={saved?.shift.id === shift.id}
+                confirmedClose={confirmedClose?.id === shift.id && confirmedClose.revision === shift.revision}
                 missingScheme={shift.earned_minor === null && shift.pay_policy?.point_pay_error === 'missing_scheme'}>
                 {notice && <p className="faint" role="status">{notice}</p>}
                 {canEdit(shift) && <Button size="sm" disabled={correctionBlocked(shift)}
@@ -571,6 +586,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
           onCorrect={openCorrection}
           onDone={({ response, ...submitted }) => {
             setClosing(null);
+            setConfirmedClose(!submitted.correction && !('queued' in response) && response.shift.status === 'closed' ? response.shift : null);
             setResult('queued' in response
               ? { queued: { ...submitted, previousQueue: qc.getQueryData<QueueSnapshot>(queueKey) } }
               : { saved: { shift: response.shift, currency: response.currency ?? submitted.currency, pointName: response.shift.location_name ?? submitted.pointName } });

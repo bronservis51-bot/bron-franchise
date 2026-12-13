@@ -37,25 +37,29 @@ const count = () => read('.notification-bell-count')?.textContent;
 const unread = () => all('.notification-unread');
 const button = name => all('button').find(item => item.textContent.trim() === name);
 const sheet = () => read('dialog.notification-sheet[open]');
+const handle = () => read('button.notification-sheet-handle');
 const format = value => value.replace(/\s/g, '');
 
 async function open(card) {
   card.focus({ preventScroll: true });
   card.click();
   const dialog = await until(sheet, 'Подробности не открылись');
-  assert(all('dialog[open]').length === 1 && dialog.contains(frame.contentDocument.activeElement), 'Фокус не перешёл в единственную панель');
+  assert(all('dialog[open]').length === 1 && handle() === frame.contentDocument.activeElement,
+    'Фокус не перешёл на полоску управления единственной панелью');
   await until(() => dialog.getAnimations().every(animation => animation.playState !== 'running'), 'Панель не закончила открываться');
   const bounds = dialog.getBoundingClientRect();
-  const body = dialog.querySelector('.dialog-body');
+  const body = dialog.querySelector('.dialog-frame');
   assert(bounds.top >= 0 && Math.abs(bounds.bottom - frame.contentWindow.innerHeight) <= 1,
     'Панель не закреплена у нижней границы');
   assert(body.scrollWidth <= body.clientWidth + 1, 'Подробности шире панели');
+  assert(dialog.querySelector('.notification-emoji[aria-hidden="true"]')?.textContent === card.querySelector('.notification-emoji')?.textContent,
+    'Значок карточки и подробностей не совпадает');
   return dialog;
 }
 
 async function close(card, escape = false) {
   if (escape) sheet().dispatchEvent(new frame.contentWindow.Event('cancel', { cancelable: true }));
-  else read('.notification-sheet-close').click();
+  else handle().click();
   await until(() => !sheet(), 'Панель не закрылась');
   assert(frame.contentDocument.activeElement === card, 'Фокус не вернулся к карточке');
 }
@@ -107,21 +111,39 @@ async function check() {
       const second = all('button.notification-event')[1];
       await open(second);
       assert(read('.notification-actor')?.textContent.includes('Вымышленный управляющий'), 'Не указан управляющий, который исправил чужую смену');
+      const expectedDelta = new app.Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'KZT' }).format(400.01);
+      assert(format(read('.notification-delta dd').textContent) === `+${format(expectedDelta)}`, 'Изменение выручки не показывает точную сумму со знаком');
       await close(second);
       assert(markRequests.length === 2, 'Прочитанное событие отметилось повторно');
     }
   }
 
   const updateCards = all('button.notification-update');
-  assert(updateCards.length === 4 && read('article[data-update-id="google-finance-readability"]'), 'Короткая новость не показана обычной карточкой');
+  assert(updateCards.length === 5 && read('article[data-update-id="google-finance-readability"]'), 'Короткая новость не показана обычной карточкой');
   assert(!read('.notifications-page img') && !app.performance.getEntriesByType('resource').some(resource =>
     resource.initiatorType === 'img' && resource.name.includes('/modules/notifications/assets/')),
     'Иллюстрации запросились до открытия подробностей');
-  assert(read('.notification-update .notification-card-title')?.textContent === 'Светлая и тёмная темы',
-    'Последнее объявление о теме не появилось первым');
+  assert(read('.notification-update .notification-card-title')?.textContent === 'Жесты и короткие анимации',
+    'Последнее объявление о жестах не появилось первым');
+  assert(all('.notification-update .notification-emoji[aria-hidden="true"]').length === 6,
+    'Не все объявления получили смысловой эмодзи');
   let totalImages = 0;
   for (const card of updateCards) {
     const dialog = await open(card);
+    if (card === updateCards[0]) {
+      const start = dialog.getBoundingClientRect();
+      const arrow = key => handle().dispatchEvent(new app.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      assert(handle().getBoundingClientRect().height >= 44 && !read('.notification-sheet-close'), 'Полоска не заменила кнопку закрытия');
+      arrow('ArrowUp');
+      await until(() => dialog.dataset.expanded === 'true' && dialog.getAnimations().every(animation => animation.playState !== 'running'),
+        'Стрелка вверх не развернула панель');
+      assert(dialog.getBoundingClientRect().top < start.top && Math.abs(dialog.getBoundingClientRect().bottom - start.bottom) <= 1,
+        'Панель не увеличилась от нижней границы');
+      arrow('ArrowDown');
+      await until(() => !dialog.dataset.expanded && dialog.getAnimations().every(animation => animation.playState !== 'running'),
+        'Стрелка вниз не вернула компактную панель');
+      assert(dialog.getBoundingClientRect().top > start.top - 1, 'Панель не свернулась');
+    }
     const images = all('.notification-sheet img');
     assert(images.length > 0, 'В подробностях нет иллюстрации');
     totalImages += images.length;
@@ -133,7 +155,7 @@ async function check() {
     await close(card);
     assert(!read('.notifications-page img'), 'После закрытия иллюстрация осталась в ленте');
   }
-  assert(totalImages === 7, 'Часть иллюстраций выпуска потерялась');
+  assert(totalImages === 9, 'Часть иллюстраций выпуска потерялась');
   const viewport = app.document.documentElement;
   assert(viewport.scrollWidth <= viewport.clientWidth + 1 && read('main').scrollWidth <= read('main').clientWidth + 1,
     'Лента шире экрана');

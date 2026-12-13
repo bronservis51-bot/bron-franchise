@@ -1,9 +1,10 @@
-import { ChevronRight, X } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { toAppError } from '../../platform/backend';
 import { formatDate, formatDateTime } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
+import { toBigInt } from '../../platform/money';
 import { ActionError, Button, DataState, EmptyState, Money, PageHeader } from '../../ui';
 import { markNotificationsRead, useNotificationFeed, type ShiftCorrectionNotice } from './api';
 import { ReleaseUpdateDetails, ReleaseUpdates, type ReleaseUpdate } from './ReleaseUpdates';
@@ -13,14 +14,22 @@ type OpenNotice = { opener: HTMLButtonElement } & (
   { kind: 'shift'; item: ShiftCorrectionNotice } | { kind: 'update'; update: ReleaseUpdate }
 );
 
-function NotificationSheet({ title, opener, onClose, children }: {
-  title: string; opener: HTMLButtonElement; onClose: () => void; children: ReactNode;
+type SheetDrag = { pointerId: number; x: number; y: number; height: number; offset: number; moved: boolean };
+
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const shiftBadge = { emoji: '🧾', tone: 'blue' } as const;
+
+function NotificationSheet({ title, badge, opener, onClose, children }: {
+  title: string; badge: Pick<ReleaseUpdate, 'emoji' | 'tone'>; opener: HTMLButtonElement; onClose: () => void; children: ReactNode;
 }) {
   const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const handle = useRef<HTMLButtonElement>(null);
   const pointerOnBackdrop = useRef(false);
+  const drag = useRef<SheetDrag | null>(null);
+  const skipClick = useRef(false);
   const titleId = useId();
+  const handleHintId = useId();
   const [closing, setClosing] = useState(false);
 
   useLayoutEffect(() => {
@@ -36,7 +45,7 @@ function NotificationSheet({ title, opener, onClose, children }: {
       if (page) page.scrollTop = pageTop;
     };
     sheet.showModal();
-    heading.current?.focus({ preventScroll: true });
+    handle.current?.focus({ preventScroll: true });
     restoreScroll();
     return () => {
       if (sheet.open) sheet.close();
@@ -53,8 +62,80 @@ function NotificationSheet({ title, opener, onClose, children }: {
   }, [closing, onClose]);
 
   const requestClose = () => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) onClose();
-    else setClosing(true);
+    const sheet = dialog.current;
+    if (!sheet || closing) return;
+    drag.current = null;
+    if (reduceMotion()) onClose();
+    else {
+      sheet.style.setProperty('--sheet-exit-transform', getComputedStyle(sheet).transform);
+      sheet.style.setProperty('--sheet-drag-height', `${sheet.getBoundingClientRect().height}px`);
+      sheet.dataset.dragging = 'true';
+      sheet.getAnimations().forEach(animation => animation.cancel());
+      setClosing(true);
+    }
+  };
+  const settle = (expanded: boolean) => {
+    const sheet = dialog.current;
+    if (!sheet || closing) return;
+    const before = sheet.getBoundingClientRect();
+    sheet.getAnimations().forEach(animation => animation.cancel());
+    delete sheet.dataset.dragging;
+    sheet.style.removeProperty('--sheet-drag-height');
+    sheet.style.removeProperty('--sheet-drag-offset');
+    if (expanded) sheet.dataset.expanded = 'true';
+    else delete sheet.dataset.expanded;
+    const after = sheet.getBoundingClientRect();
+    const offset = before.bottom - after.bottom;
+    if (reduceMotion() || (before.height === after.height && !offset)) return;
+    sheet.animate([
+      { height: `${before.height}px`, maxHeight: 'none', transform: `translateY(${offset}px)` },
+      { height: `${after.height}px`, maxHeight: 'none', transform: 'translateY(0)' },
+    ], { duration: 220, easing: 'ease-out' });
+  };
+  const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const sheet = dialog.current;
+    if (!sheet || closing || !event.isPrimary || event.button !== 0 || drag.current) return;
+    skipClick.current = false;
+    const transform = getComputedStyle(sheet).transform;
+    drag.current = {
+      pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      height: sheet.getBoundingClientRect().height,
+      offset: transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const sheet = dialog.current;
+    const current = drag.current;
+    if (!sheet || !current || current.pointerId !== event.pointerId) return;
+    const dy = event.clientY - current.y;
+    if (!current.moved) {
+      if (Math.hypot(event.clientX - current.x, dy) < 6) return;
+      current.moved = true;
+      sheet.getAnimations().forEach(animation => animation.cancel());
+      sheet.dataset.dragging = 'true';
+    }
+    const offset = current.offset + dy;
+    sheet.style.setProperty('--sheet-drag-height', `${current.height - Math.min(0, offset)}px`);
+    sheet.style.setProperty('--sheet-drag-offset', `${Math.max(0, offset)}px`);
+  };
+  const finishDrag = (event: PointerEvent<HTMLButtonElement>, cancelled = false) => {
+    const sheet = dialog.current;
+    const current = drag.current;
+    if (!sheet || !current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    if (!current.moved) return;
+    skipClick.current = true;
+    const expanded = sheet.dataset.expanded === 'true';
+    if (cancelled) {
+      settle(expanded);
+      return;
+    }
+    const dy = event.clientY - current.y;
+    const dismissDistance = Math.min(112, Math.max(72, current.height * 0.28));
+    if (dy >= dismissDistance) requestClose();
+    else settle(dy < -36 || (expanded && dy < 36));
   };
   const isBackdrop = (event: MouseEvent<HTMLDialogElement>) => {
     if (event.target !== event.currentTarget) return false;
@@ -73,14 +154,31 @@ function NotificationSheet({ title, opener, onClose, children }: {
     onAnimationEnd={event => {
       if (closing && event.target === event.currentTarget && event.animationName === 'notification-sheet-out') onClose();
     }}>
-    <div className="dialog-frame">
+    <button ref={handle} type="button" className="notification-sheet-handle" aria-label={t('Закрыть подробности', 'Ayrıntıları kapat')}
+      aria-describedby={handleHintId} aria-keyshortcuts="ArrowUp ArrowDown"
+      onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}
+      onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={event => finishDrag(event, true)}
+      onKeyDown={event => {
+        if (drag.current || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+        event.preventDefault();
+        if (event.key === 'ArrowUp') settle(true);
+        else if (dialog.current?.dataset.expanded === 'true') settle(false);
+        else requestClose();
+      }}
+      onClick={event => {
+        if (skipClick.current && event.detail > 0) skipClick.current = false;
+        else requestClose();
+      }}>
+      <span aria-hidden />
+    </button>
+    <span id={handleHintId} className="sr-only">{t('Потяните полоску или нажмите стрелку вверх, чтобы развернуть, и вниз, чтобы свернуть.',
+      'Genişletmek için tutamacı yukarı, küçültmek için aşağı sürükleyin veya ok tuşlarını kullanın.')}</span>
+    <div className="dialog-frame" tabIndex={0}>
       <header className="notification-sheet-header">
-        <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
-        <button type="button" className="notification-sheet-close" onClick={requestClose} aria-label={t('Закрыть', 'Kapat')}>
-          <X size={20} aria-hidden />
-        </button>
+        <span className="notification-emoji" data-tone={badge.tone} aria-hidden>{badge.emoji}</span>
+        <h2 id={titleId}>{title}</h2>
       </header>
-      <div className="dialog-body" tabIndex={0}>{children}</div>
+      <div className="dialog-body">{children}</div>
     </div>
   </dialog>;
 }
@@ -89,6 +187,7 @@ function ShiftCorrectionCard({ item, onOpen }: { item: ShiftCorrectionNotice; on
   const { t, locale } = useLocale();
   return <button type="button" className="notification-card notification-event" aria-haspopup="dialog"
     onClick={event => onOpen(event.currentTarget)}>
+    <span className="notification-emoji" data-tone={shiftBadge.tone} aria-hidden>{shiftBadge.emoji}</span>
     <span className="notification-card-copy">
       <strong className="notification-card-title">{t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi')}</strong>
       <span className="notification-card-description">{item.employee_name} · {item.location_name}</span>
@@ -103,6 +202,7 @@ function ShiftCorrectionCard({ item, onOpen }: { item: ShiftCorrectionNotice; on
 
 function ShiftCorrectionDetails({ item }: { item: ShiftCorrectionNotice }) {
   const { t, locale } = useLocale();
+  const change = toBigInt(item.after_minor) - toBigInt(item.before_minor);
   const amounts = [
     { label: t('Выручка', 'Ciro'), before: item.before_minor, after: item.after_minor },
     { label: t('Наличные', 'Nakit'), before: item.before_cash_minor, after: item.after_cash_minor },
@@ -118,6 +218,10 @@ function ShiftCorrectionDetails({ item }: { item: ShiftCorrectionNotice }) {
     {item.actor_name != null && <p className="notification-actor">
       {t('Изменил(а)', 'Düzelten')} <strong>{item.actor_name}</strong>
     </p>}
+    <dl className="notification-delta">
+      <dt>{t('Изменение выручки', 'Ciro farkı')}</dt>
+      <dd>{change > 0n && '+'}<Money minor={change} currency={item.currency} short /></dd>
+    </dl>
     <table aria-label={t('Как изменилась выручка', 'Ciro değişikliği')}>
       <thead><tr><th scope="col">{t('Показатель', 'Kalem')}</th><th scope="col">{t('Было', 'Önce')}</th><th scope="col">{t('Стало', 'Sonra')}</th></tr></thead>
       <tbody>{amounts.map(({ label, before, after }) => <tr key={label}>
@@ -179,7 +283,7 @@ export function NotificationsPage() {
       }}</DataState>
     </section>
     <ReleaseUpdates onOpen={(update, opener) => setSelected({ kind: 'update', update, opener })} />
-    {sheet && <NotificationSheet opener={sheet.opener} onClose={close}
+    {sheet && <NotificationSheet opener={sheet.opener} onClose={close} badge={sheet.kind === 'shift' ? shiftBadge : sheet.update}
       title={sheet.kind === 'shift' ? t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi') : t(...sheet.update.title)}>
       {sheet.kind === 'shift' ? <>
         <ActionError error={sheetError} />

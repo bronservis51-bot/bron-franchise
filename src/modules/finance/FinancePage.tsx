@@ -62,6 +62,14 @@ interface Finance {
   royalty: Royalty | null;
 }
 
+type ReportMonthChange = {
+  month: string;
+  location: string | null;
+  height: number;
+  locations: Finance['locations'];
+  reveal: boolean;
+};
+
 function financeScope(f: Finance, language: Language) {
   return f.location_id ? f.locations.find((location) => location.id === f.location_id)?.name ?? localized(language, 'Точка', 'Satış noktası') : localized(language, 'Все точки', 'Tüm noktalar');
 }
@@ -157,15 +165,18 @@ async function makeFinanceReportFile(f: Finance, userId: string, reportOnly: boo
   return new File([blob], `${reportOnly ? 'OPiU' : 'finansy'}-${f.month.slice(0, 7)}.xlsx`, { type: blob.type });
 }
 
-function FinanceStatement({ finance }: { finance: Finance }) {
+function FinanceStatement({ finance, reveal }: { finance: Finance; reveal: boolean }) {
   const { t, locale, language } = useLocale();
+  const [revealing, setRevealing] = useState(reveal);
   const totals = finance.current;
   return <Card className="finance-statement">
     {totals.plan_minor != null && <div className="finance-statement-meta">
       <span>{t('План', 'Hedef')}: <Money minor={totals.plan_minor} currency={finance.currency} short /></span>
       {totals.pct != null && <span>{t('Выполнено', 'Gerçekleşen')}: {Number(totals.pct).toLocaleString(locale)}%</span>}
     </div>}
-    <dl className="finance-lines" aria-label={t('Данные отчёта', 'Rapor verileri')}>
+    <dl className={`finance-lines${revealing ? ' finance-statement-reveal' : ''}`}
+      onAnimationEnd={revealing ? () => setRevealing(false) : undefined}
+      aria-label={t('Данные отчёта', 'Rapor verileri')}>
       {financeReportRows(totals, finance.expenses, { language }).map(row => (
         <div key={row.id} data-row={row.id} data-indent={row.indent} className={
           row.id === 'result' ? 'finance-result' : row.id === 'revenue' || row.id === 'expenses' ? 'finance-group' : undefined}>
@@ -184,6 +195,8 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
   const { t, language, locale } = useLocale();
   const qc = useQueryClient();
   const [search, setSearch] = useSearchParams();
+  const [reportMonthChange, setReportMonthChange] = useState<ReportMonthChange | null>(null);
+  const reportBody = useRef<HTMLDivElement>(null);
   const pendingSearch = useRef(search);
   useLayoutEffect(() => { pendingSearch.current = search; }, [search]);
   const param = (name: string) => partnerId ? `finance_${name}` : name;
@@ -198,6 +211,7 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
   const checkingPeriod = Boolean(calendar.isLoading && requestedMonth && requestedMonth > officeMonth);
   const { section, month, location, day } = financeSelection(selection, currentMonth);
   const navigate = (changes: Record<string, string | null>, replace = false) => {
+    if (!changes.month) setReportMonthChange(null);
     const next = new URLSearchParams(pendingSearch.current);
     for (const [key, value] of Object.entries(changes)) {
       if (value === null) next.delete(param(key));
@@ -214,6 +228,14 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
     queryFn: () => partnerId ? command<Finance>('manager_partner_finance', { partner: partnerId, month, location })
       : command<Finance>('finance_my', { month, location }),
     refetchInterval: 120_000 });
+  const activeMonthChange = section === 'report' && reportMonthChange?.month === month && reportMonthChange.location === location
+    ? reportMonthChange : null;
+  const loadingReportMonth = Boolean(activeMonthChange && (checkingPeriod || q.isPending));
+  useEffect(() => {
+    if (activeMonthChange && !loadingReportMonth) {
+      setReportMonthChange(pending => pending === activeMonthChange ? null : pending);
+    }
+  }, [activeMonthChange, loadingReportMonth]);
   const exp = useMutation({
     mutationFn: ({ report, userId, request, language }: {
       report: Finance; userId: string; request: AbortController; language: Language;
@@ -236,7 +258,14 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
   const mayReadStaffDetails = !partnerId || Boolean(me?.assignments.some(assignment =>
     assignment.scope_type === 'company' &&
     (assignment.permissions.includes('staff.view') || assignment.permissions.includes('staff.manage'))));
-  const scopeOptions = q.data?.locations ?? [];
+  const scopeOptions = q.data?.locations ?? activeMonthChange?.locations ?? [];
+  const changeMonth = (nextMonth: string) => {
+    if (section === 'report' && nextMonth !== month) {
+      setReportMonthChange({ month: nextMonth, location, height: reportBody.current?.offsetHeight ?? 0,
+        locations: scopeOptions, reveal: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
+    }
+    navigate({ month: nextMonth, day: null });
+  };
   const allPoints = t('Все точки', 'Tüm noktalar');
   const title = t('Отчёт о прибылях и убытках', 'Kâr ve zarar tablosu');
 
@@ -257,7 +286,7 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
       <FinanceDriveDialog period={monthLabel(month, true, locale)} scope={financeScope(drive.finance, language)}
         makeFile={() => makeFinanceReportFile(drive.finance, drive.userId, true, language)} onClose={() => setDrive(null)} />}
     <div className="finance-filters">
-      <MonthNav month={month} onChange={value => navigate({ month: value, day: null })} max={currentMonth} />
+      <MonthNav month={month} onChange={changeMonth} max={currentMonth} />
       {(scopeOptions.length > 0 || location) && <Field label={t('Точка', 'Satış noktası')}>
         {id => <Select id={id} value={location ?? ''} onChange={event => navigate({ location: event.target.value || null, day: null })}>
           <option value="">{allPoints}</option>
@@ -272,26 +301,30 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
         { id: 'report', label: t('Отчёт', 'Rapor') }, { id: 'days', label: t('По дням', 'Günlük') },
         { id: 'expenses', label: t('Расходы', 'Giderler') }, { id: 'payroll', label: t('Зарплата', 'Maaşlar') },
       ]} />
-    {checkingPeriod ? <Skeleton lines={4} /> : <DataState query={q} skeleton={4}>
-      {f => {
-        if (section === 'days') return <FinanceDays key={f.month + (f.location_id ?? '')} month={f.month}
-          location={f.location_id} locations={f.locations} requestedDay={day} readOnly={readOnly}
-          clearRequestedDay={() => navigate({ day: null }, true)} />;
-        if (section === 'expenses') {
-          const holiday = financeRoyaltyHolidayRow(f.current, language);
-          return <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
-            currency={f.currency} location={f.location_id} locations={f.locations}
-            expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
-            royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
-            royaltyHoliday={holiday}
-            royaltyHistory={mayReadRoyaltyHistory && !f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}
-            readOnly={readOnly || month > officeMonth} />
-        }
-        if (section === 'payroll') return <PayrollDetails finance={f} showStaffDetails={mayReadStaffDetails}
-          canOpenTeam={!partnerId && (can('staff.manage') || can('staff.view'))} />;
-        return <FinanceStatement finance={f} />;
-      }}
-    </DataState>}
+    <div ref={reportBody} className={`finance-report-body${loadingReportMonth ? ' finance-report-loading' : ''}`}
+      style={loadingReportMonth ? { minHeight: activeMonthChange?.height } : undefined}>
+      {checkingPeriod || loadingReportMonth ? <Skeleton lines={4} /> : <DataState query={q} skeleton={4}>
+        {f => {
+          if (section === 'days') return <FinanceDays key={f.month + (f.location_id ?? '')} month={f.month}
+            location={f.location_id} locations={f.locations} requestedDay={day} readOnly={readOnly}
+            clearRequestedDay={() => navigate({ day: null }, true)} />;
+          if (section === 'expenses') {
+            const holiday = financeRoyaltyHolidayRow(f.current, language);
+            return <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
+              currency={f.currency} location={f.location_id} locations={f.locations}
+              expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
+              royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
+              royaltyHoliday={holiday}
+              royaltyHistory={mayReadRoyaltyHistory && !f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}
+              readOnly={readOnly || month > officeMonth} />
+          }
+          if (section === 'payroll') return <PayrollDetails finance={f} showStaffDetails={mayReadStaffDetails}
+            canOpenTeam={!partnerId && (can('staff.manage') || can('staff.view'))} />;
+          return <FinanceStatement key={f.month + (f.location_id ?? '')} finance={f}
+            reveal={Boolean(activeMonthChange?.reveal && !q.error && f.month === month && f.location_id === location)} />;
+        }}
+      </DataState>}
+    </div>
   </div>;
 }
 

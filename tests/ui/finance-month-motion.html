@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Смена месяца в ОПиУ</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="ОПиУ с вымышленными данными" height="950"></iframe>
+<script type="module">
+const params = new URLSearchParams(location.search);
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const manager = params.get('role') === 'manager';
+const manual = params.has('manual');
+const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 7) + '-01';
+const priorDate = new Date(month + 'T12:00:00Z');
+priorDate.setUTCMonth(priorDate.getUTCMonth() - 1);
+const prior = priorDate.toISOString().slice(0, 10);
+const point = { id: 'cb952096-9771-40c8-a182-0cdca77d759c', name: 'Торговый центр с длинным названием', status: 'active' };
+frame.width = params.get('width') ?? '390';
+
+const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function until(read, message) {
+  const deadline = performance.now() + 12000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await wait(20);
+  }
+  throw new Error(message);
+}
+const find = selector => frame.contentDocument.querySelector(selector);
+const amount = () => find('.finance-statement [data-row="result"] dd')?.textContent.replace(/\D/g, '');
+const region = () => find('.finance-report-body');
+const monthButton = name => find(`.finance-page button[aria-label="${name}"]`);
+const tab = name => [...find('.finance-page').querySelectorAll('button')].find(button => button.textContent.trim() === name);
+const fitsViewport = () => {
+  const viewport = frame.contentDocument.documentElement;
+  return viewport.scrollWidth <= viewport.clientWidth + 1;
+};
+
+try {
+  const fixture = new URLSearchParams({ role: manager ? 'manager' : 'franchisee', theme: 'light', text: params.get('text') ?? '100' });
+  frame.src = `/tests/ui/responsive-app.html?${fixture}#/${manager ? 'leads' : ''}`;
+  await until(() => find(manager ? 'a[href="#/"]' : 'a[href="#/finance"]'), 'Кабинет не открылся');
+  const app = frame.contentWindow;
+  const original = app.fetch;
+  const reads = [];
+  let releasePrior;
+  let updated = false;
+  const priorReady = new Promise(resolve => { releasePrior = resolve; });
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    if (name !== 'finance_my' && name !== 'manager_partner_finance') return original(request, init);
+    const { p_month: selected, p_location: scope, p_partner: partner } = JSON.parse(init.body);
+    reads.push({ selected, scope, partner });
+    if (selected === prior && !scope) {
+      if (manual) await wait(Number(params.get('delay') ?? 350));
+      else await priorReady;
+    }
+    const revenue = scope ? 90000 : selected === prior ? 260000 : 270000;
+    const expenses = scope ? 11000 : updated && selected === prior ? 18000 : 19000;
+    const current = { month: selected, revenue_minor: revenue, cash_minor: revenue - 9000, card_minor: 9000,
+      plan_minor: null, pct: null, payroll_minor: 0, shifts: 0, rate_bp: 0, royalty_minor: 0,
+      expenses_minor: expenses, net_minor: revenue - expenses, is_open: true };
+    return app.Response.json({ partner_name: 'Демо-франчайзи', currency: 'RUB', month: selected,
+      location_id: scope, current, months: [current], locations: [point], by_location: null, by_staff: [],
+      expenses: [{ id: 'qa-expense', category: 'Аренда помещения', amount_minor: expenses }],
+      expense_categories: [], prev_expenses_count: 0, royalty: null });
+  };
+  if (manager) {
+    app.location.hash = '#/partners/qa-partner';
+    const finance = await until(() => [...frame.contentDocument.querySelectorAll('.partner-section-nav a')]
+      .find(link => link.textContent.trim() === 'Финансы'), 'Нет вкладки «Финансы»');
+    finance.click();
+  } else {
+    app.location.hash = '#/finance';
+  }
+  await until(() => amount() === '2510', 'Первый отчёт не загрузился');
+  if (manual) {
+    result.dataset.status = 'ready';
+    result.textContent = 'Готово к переключению месяца';
+  } else {
+    const reduced = app.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const starts = [];
+    app.document.addEventListener('animationstart', event => {
+      if (event.animationName !== 'finance-statement-in') return;
+      const animation = event.target.getAnimations().find(item => item.animationName === event.animationName);
+      starts.push({ amount: amount(), duration: animation?.effect.getTiming().duration });
+    });
+    assert(!find('.finance-statement-reveal'), 'Первый отчёт открылся с анимацией');
+    const previousHeight = region().offsetHeight;
+    const originalOptions = find('.finance-filters select').options.length;
+    monthButton('Предыдущий месяц').click();
+    await until(() => reads.some(read => read.selected === prior && read.scope === null) && region().querySelector('[aria-busy="true"]'),
+      'Медленный запрос не показал нейтральное состояние загрузки');
+    assert(!find('.finance-statement') && find('.finance-filters select').options.length === originalOptions,
+      'При смене месяца видны старые суммы или пропал селектор точек');
+    assert(region().offsetHeight >= previousHeight && fitsViewport(), 'Во время загрузки отчёт сдвинул страницу');
+    assert(app.getComputedStyle(region().querySelector('.skeleton')).animationName === 'none', 'Во время загрузки запущено мерцание');
+    releasePrior();
+    await until(() => amount() === '2410', 'После ответа не появились готовые суммы нового месяца');
+    if (!reduced) {
+      await until(() => starts.length === 1, 'Новый отчёт не проявился');
+      assert(starts[0].duration === 140 && starts[0].amount === '2410', 'Анимация подменила итог или длительность');
+      await until(() => !find('.finance-statement-reveal'), 'Анимация не завершилась');
+    }
+    assert(!find('.finance-statement-reveal') && fitsViewport(), 'Готовый отчёт шире экрана или сохраняет переход');
+
+    updated = true;
+    const now = app.Date.now;
+    app.Date.now = () => now() + 121000;
+    app.dispatchEvent(new app.Event('visibilitychange'));
+    await until(() => amount() === '2420', 'Фоновое обновление отчёта не применилось');
+    app.Date.now = now;
+    const scope = find('.finance-filters select');
+    scope.value = point.id;
+    scope.dispatchEvent(new app.Event('change', { bubbles: true }));
+    await until(() => amount() === '790', 'Фильтр точки перестал работать');
+    tab('Расходы').click();
+    await until(() => find('.expense-list'), 'Расходы не открылись');
+    monthButton('Следующий месяц').click();
+    await until(() => reads.some(read => read.selected === month && read.scope === point.id), 'Из расходов не переключился месяц');
+    tab('Отчёт').click();
+    await until(() => amount() === '790', 'Возврат в отчёт не показал данные');
+    await wait(200);
+    assert(starts.length === (reduced ? 0 : 1), 'Отчёт анимировался при обновлении, выборе точки, возврате или уменьшенном движении');
+    assert(!manager || reads.every(read => read.partner === 'qa-partner'), 'Запрос вышел за пределы выбранного франчайзи');
+    result.dataset.status = 'passed';
+    result.textContent = 'Отчёт проявляется только после смены месяца и при разрешённом движении.';
+  }
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>
