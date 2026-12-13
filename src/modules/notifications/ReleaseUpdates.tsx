@@ -3,6 +3,7 @@ import staffCorrection from './assets/staff-revenue-correction.webp';
 import shiftNotification from './assets/shift-notification.webp';
 import allLocations from './assets/all-locations.webp';
 import profit from './assets/net-profit.webp';
+import managerFinance from './assets/manager-partner-finance.webp';
 
 type Text = readonly [russian: string, turkish: string];
 
@@ -14,6 +15,19 @@ interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'manager-partner-finance',
+    title: ['ОПиУ франчайзи в кабинете менеджера сети', 'Ağ yöneticisi için franchise gelir tablosu'],
+    changes: [
+      ['В карточке франчайзи откройте «Финансы». Выберите месяц, отдельную точку или «Все точки».',
+        'Franchise işletmecisinin kartında Finans bölümünü açın. Ayı, bir mağazayı veya Tüm mağazalar seçeneğini belirleyin.'],
+      ['В отчёте видны чистая прибыль, расходы и выручка по дням. Начисления и оплаты роялти отображаются по вашим правам доступа.',
+        'Raporda net kârı, giderleri ve günlük ciroyu görebilirsiniz. Kazançlar ve royalty ödemeleri erişim izinlerinize göre gösterilir.'],
+    ],
+    images: [
+      { url: managerFinance, caption: ['Вкладка «Финансы» в карточке франчайзи', 'Franchise işletmecisi kartındaki Finans sekmesi'] },
+    ],
+  },
   {
     id: 'staff-revenue-correction',
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
