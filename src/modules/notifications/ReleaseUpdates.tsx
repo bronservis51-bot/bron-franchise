@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useLocale } from '../../platform/locale';
 import staffCorrection from './assets/staff-revenue-correction.webp';
 import shiftNotification from './assets/shift-notification.webp';
@@ -9,17 +10,19 @@ import appearanceDark from './assets/appearance-dark.webp';
 
 type Text = readonly [russian: string, turkish: string];
 
-interface ReleaseUpdate {
+export interface ReleaseUpdate {
   id: string;
   title: Text;
-  changes: Text[];
-  images: { url: string; caption: Text }[];
+  description: Text;
+  changes?: Text[];
+  images?: { url: string; caption: Text }[];
 }
 
 const updates: ReleaseUpdate[] = [
   {
     id: 'appearance-theme',
     title: ['Светлая и тёмная темы', 'Açık ve koyu temalar'],
+    description: ['Оформление кабинета можно выбрать в профиле.', 'Panelin görünümünü profilden seçebilirsiniz.'],
     changes: [
       ['Кабинет теперь открывается в светлой теме. Чтобы поменять оформление, откройте «Профиль» и выберите нужный вариант в поле «Тема».',
         'Panel varsayılan olarak açık temayla açılır. Görünümü değiştirmek için Profil bölümündeki Tema alanından istediğiniz seçeneği belirleyin.'],
@@ -32,8 +35,15 @@ const updates: ReleaseUpdate[] = [
     ],
   },
   {
+    id: 'google-finance-readability',
+    title: ['Финансовая выгрузка в Google Таблицах', 'Google E-Tablolar’da finans raporu'],
+    description: ['В сводке и операциях закреплены заголовки и доступен фильтр отчёта.',
+      'Özet ve işlem sayfalarında başlıklar sabitlendi ve rapor filtresi eklendi.'],
+  },
+  {
     id: 'manager-partner-finance',
     title: ['ОПиУ франчайзи в кабинете менеджера сети', 'Ağ yöneticisi için franchise gelir tablosu'],
+    description: ['Менеджер сети может открыть отчёт по месяцу и точке.', 'Ağ yöneticisi aylık ve mağaza bazında rapor açabilir.'],
     changes: [
       ['В карточке франчайзи откройте «Финансы». Выберите месяц, отдельную точку или «Все точки».',
         'Franchise işletmecisinin kartında Finans bölümünü açın. Ayı, bir mağazayı veya Tüm mağazalar seçeneğini belirleyin.'],
@@ -47,6 +57,7 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'staff-revenue-correction',
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
+    description: ['Выручку своей смены можно исправить в первые пять минут.', 'Kendi vardiyanızın cirosunu ilk beş dakika içinde düzeltebilirsiniz.'],
     changes: [
       ['Откройте «Смены и начисления», найдите свою смену и нажмите «Исправить выручку».',
         'Vardiya ve kazanç bölümünde vardiyanızı bulun ve Ciroyu düzelt seçeneğini kullanın.'],
@@ -63,6 +74,7 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'finance-dates-all-locations',
     title: ['Сводка по точкам, ОПиУ и ввод дат', 'Mağaza özeti, gelir tablosu ve tarih girişi'],
+    description: ['Общий итог по точкам и подсказка формата даты.', 'Tüm mağazalar için toplam ve tarih biçimi ipucu.'],
     changes: [
       ['Менеджер сети может открыть «Все точки» в карточке франчайзи и увидеть общий итог.',
         'Franchise yöneticisi, işletmeci kartındaki Tüm mağazalar seçeneğiyle toplamı görebilir.'],
@@ -78,23 +90,41 @@ const updates: ReleaseUpdate[] = [
   },
 ];
 
-export function ReleaseUpdates() {
+export function ReleaseUpdateDetails({ update }: { update: ReleaseUpdate }) {
+  const { t } = useLocale();
+  return <div className="notification-update-details">
+    {update.changes?.length ? <ul>{update.changes.map(change => <li key={change[0]}>{t(...change)}</li>)}</ul> : null}
+    {update.images?.length ? <div className="notification-update-images">
+      {update.images.map(({ url, caption }) => <figure key={url} className="notification-update-image">
+        <img src={url} alt={t(...caption)} loading="lazy" />
+        <figcaption>{t(...caption)}</figcaption>
+      </figure>)}
+    </div> : null}
+  </div>;
+}
+
+export function ReleaseUpdates({ onOpen }: { onOpen: (update: ReleaseUpdate, opener: HTMLButtonElement) => void }) {
   const { t } = useLocale();
   return <section className="notification-section" aria-labelledby="notification-updates-title">
     <div className="notification-section-heading">
-      <h2 id="notification-updates-title">{t('Что нового', 'Yenilikler')}</h2>
+      <h2 id="notification-updates-title" tabIndex={-1}>{t('Что нового', 'Yenilikler')}</h2>
     </div>
     <div className="notification-list">
-      {updates.map(update => <article key={update.id} className="card notification-update">
-        <h3>{t(...update.title)}</h3>
-        <ul>{update.changes.map(change => <li key={change[0]}>{t(...change)}</li>)}</ul>
-        <div className="notification-update-images">
-          {update.images.map(({ url, caption }) => <a key={url} href={url} target="_blank" rel="noopener" className="notification-update-image"
-            aria-label={t(`Открыть иллюстрацию «${caption[0]}»`, `Görseli aç: ${caption[1]}`)}>
-            <img src={url} alt={t(...caption)} loading="lazy" />
-          </a>)}
-        </div>
-      </article>)}
+      {updates.map(update => update.changes?.length || update.images?.length ?
+        <button key={update.id} type="button" className="notification-card notification-update" data-update-id={update.id}
+          aria-haspopup="dialog" onClick={event => onOpen(update, event.currentTarget)}>
+          <span className="notification-card-copy">
+            <strong className="notification-card-title">{t(...update.title)}</strong>
+            <span className="notification-card-description">{t(...update.description)}</span>
+          </span>
+          <ChevronRight className="notification-card-arrow" size={18} aria-hidden />
+        </button> :
+        <article key={update.id} className="notification-card notification-update" data-update-id={update.id}>
+          <div className="notification-card-copy">
+            <h3 className="notification-card-title">{t(...update.title)}</h3>
+            <p className="notification-card-description">{t(...update.description)}</p>
+          </div>
+        </article>)}
     </div>
   </section>;
 }
