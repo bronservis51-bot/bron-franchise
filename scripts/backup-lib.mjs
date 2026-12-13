@@ -38,7 +38,7 @@ async function privateTablesInOrder(db) {
     join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='app_private' and c.relkind='r'
       and (c.relname in ('supply_snapshot','supply_counterparty','operation_receipt','motivation_scheme',
-        'automatic_pay_basis','shift_pay_correction','expense_repeat_schedule','expense_repeat_omission',
+        'automatic_pay_basis','shift_pay_correction','shift_correction_notification','expense_repeat_schedule','expense_repeat_omission',
         'learning_config','learning_task','revenue_day_off','partner_launch_task',
         'location_pay_policy_version','staff_location_pay_version',
         'pay_scheme','team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact')
@@ -71,13 +71,16 @@ export async function exportData(db) {
     data[t] = (await db.query(`select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) as rows from public.${JSON.stringify(t)} x`)).rows[0].rows;
   }
   const users = (await db.query(`select u.id, u.email, u.full_name, u.status, u.is_demo from public.app_user u order by u.email`)).rows;
-  const migrations = await db.query(`select coalesce(jsonb_agg(name order by name), '[]'::jsonb) as m from app_private.schema_migration`).catch(() => ({ rows: [{ m: [] }] }));
+  const migrationTable = (await db.query("select to_regclass('app_private.schema_migration') is not null as present")).rows[0].present;
+  const migrations = migrationTable
+    ? (await db.query(`select coalesce(jsonb_agg(name order by name), '[]'::jsonb) as m from app_private.schema_migration`)).rows[0].m
+    : [];
   const private_tables = {};
   for (const name of await privateTablesInOrder(db)) {
     private_tables[name] = (await db.query(`select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) as rows from app_private.${name} x`)).rows[0].rows;
   }
   const auth_users = (await db.query(`select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) as rows from auth.users x`)).rows[0].rows;
-  return { format: 'bron-backup', version: 1, private_tables, auth_users, exported_at: new Date().toISOString(), migrations: migrations.rows[0].m, users, tables: data };
+  return { format: 'bron-backup', version: 1, private_tables, auth_users, exported_at: new Date().toISOString(), migrations, users, tables: data };
 }
 
 /**
@@ -147,6 +150,8 @@ export async function restoreData(db, dump, { log = () => {}, wipe = false } = {
       const values = rowCols.map((c) => {
         let v = row[c.name];
         if (v !== null && v !== undefined && isUserCol(t, c.name)) v = userMap.get(v) ?? null;
+        // Audit has no actor FK so events survive account removal. Keep those historic IDs.
+        if (t === 'audit_event' && c.name === 'actor_id') v = userMap.get(v) ?? v;
         // ссылки на ещё не восстановленные строки (циклы) — вторым проходом
         if (v !== null && v !== undefined && later(t, c.name) && !isUserCol(t, c.name)) {
           deferred.push({ t, keys, row, col: c.name, value: v });

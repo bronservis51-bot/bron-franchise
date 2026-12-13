@@ -5,7 +5,8 @@ const shiftId='00000000-0000-4000-8000-000000000045';
 type FixturePoint = { id: string; name: string; currency: string };
 
 function multiPointFixture(params: URLSearchParams, location: FixturePoint, partner: { id: string; name: string }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const scenario = params.get('multi-point');
+  const today = scenario === 'history-correction' ? day : new Date().toISOString().slice(0, 10);
   const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
   const points = [
     { ...location, name: 'Вымышленная точка А' },
@@ -27,9 +28,21 @@ function multiPointFixture(params: URLSearchParams, location: FixturePoint, part
   }
 
   const shifts = new Map<string, ReturnType<typeof makeShift>>();
-  if (params.get('multi-point') === 'expired') {
+  if (scenario === 'expired') {
     const closedAt = new Date(Date.now() - 6 * 60_000).toISOString();
     shifts.set(key(points[0].id, today), makeShift(points[0], today, 12500, 7500, true, closedAt));
+  }
+  if (scenario === 'history-correction') {
+    const closedAt = new Date().toISOString();
+    const expiredAt = new Date(Date.now() - 6 * 60_000).toISOString();
+    const formerPoint = { ...location, id: 'qa-location-former', name: 'Вымышленная бывшая точка' };
+    const expired = makeShift(points[0], yesterday, 41000, 23000, true, expiredAt);
+    const first = makeShift(points[0], today, 12500, 7500, true, closedAt);
+    const target = { ...makeShift(points[1], today, 25000, 6000, false, closedAt), revision: 4 };
+    const former = makeShift(formerPoint, today, 98000, 0, false, closedAt);
+    for (const shift of [expired, first, target, former]) {
+      shifts.set(key(shift.location_id, shift.day), shift);
+    }
   }
 
   function totals() {
@@ -67,6 +80,7 @@ function multiPointFixture(params: URLSearchParams, location: FixturePoint, part
     if (name === 'shift_close_versioned') {
       const shift = [...shifts.values()].find(item => item.id === args.p_shift);
       if (!shift || shift.revision !== args.p_expected_revision) return conflict('Смена уже изменена. Обновите данные.');
+      if (!points.some(point => point.id === shift.location_id)) return conflict('Точка больше не назначена.');
       if (Date.now() >= Date.parse(shift.closed_at) + 5 * 60_000) return conflict('Срок исправления истёк.');
       const cash = Number(args.p_cash);
       const card = Number(args.p_card);
