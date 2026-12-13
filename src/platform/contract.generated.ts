@@ -77,6 +77,7 @@ export const CONTRACT = {
   manager_company_expense_save: { args: ['id', 'month', 'category', 'amount', 'note'], returns: 'scalar' },
   manager_economy: { args: ['month'], returns: 'scalar' },
   manager_google_report_link: { args: [], returns: 'scalar' },
+  manager_partner_finance: { args: ['partner', 'month', 'location'], returns: 'scalar' },
   manager_partner_status: { args: [], returns: 'scalar' },
   manager_recovery_available: { args: [], returns: 'scalar' },
   manager_recovery_confirm: { args: ['token'], returns: 'scalar' },

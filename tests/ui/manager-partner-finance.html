@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Финансы выбранного франчайзи в кабинете менеджера</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет менеджера с вымышленными отчётами" height="950"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const first = 'cb952096-9771-40c8-a182-0cdca77d759c';
+const second = 'b2c78fff-5142-4c81-8f4e-6b50410b97de';
+const other = 'f7ad8a9b-780b-4fad-89e7-cfac6be2b226';
+const currentMonth = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 7) + '-01';
+const prevMonth = new Date(currentMonth + 'T12:00:00Z');
+prevMonth.setUTCMonth(prevMonth.getUTCMonth() - 1);
+const previous = prevMonth.toISOString().slice(0, 10);
+frame.width = params.get('width') ?? '390';
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message) {
+  const deadline = performance.now() + 12000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+const find = selector => frame.contentDocument.querySelector(selector);
+const findAll = selector => [...frame.contentDocument.querySelectorAll(selector)];
+const amount = element => element?.textContent.replace(/\D/g, '');
+const search = () => new URLSearchParams(frame.contentWindow.location.hash.split('?')[1]);
+const control = (root, label) => [...(root?.querySelectorAll('button, a') ?? [])].find(item => item.textContent.trim() === label);
+const finance = () => find('.finance-page');
+const financeTab = () => control(find('.partner-section-nav'), 'Финансы');
+const resultRow = () => find('.finance-page [data-row="result"]');
+const digitTotal = () => amount(resultRow()?.querySelector('dd'));
+const fitsViewport = () => {
+  const viewport = frame.contentDocument.documentElement;
+  return viewport.scrollWidth <= viewport.clientWidth + 1;
+};
+
+try {
+  const fixture = new URLSearchParams({ role: 'manager', 'access-refresh': '1', text: params.get('text') ?? '100' });
+  frame.src = `/tests/ui/responsive-app.html?${fixture}#/leads`;
+  await until(() => find('a[href="#/"]'), 'Кабинет менеджера не открылся');
+  const app = frame.contentWindow;
+  const original = app.fetch;
+  const partner = { id: 'qa-partner', name: 'Франчайзи для проверки подробного финансового отчёта', status: 'active', currency: 'RUB', country: 'RU' };
+  const another = { ...partner, id: 'qa-other', name: 'Другой вымышленный франчайзи' };
+  const location = (id, name, owner) => ({ id, name, partner_id: owner.id, currency: 'RUB', status: 'active',
+    timezone: 'Europe/Moscow', city: 'Вымышленный город' });
+  const pointA = location(first, 'Торговый центр с очень длинным названием', partner);
+  const pointB = location(second, 'Вторая торговая точка', partner);
+  const pointC = location(other, 'Чужая торговая точка', another);
+  const points = [pointA, pointB, pointC];
+  const reads = [];
+  const prohibited = [];
+  let detailRights = true;
+  const detail = (point, month) => {
+    const total = point.id === first ? 100000 : point.id === second ? 200000 : 50000;
+    const day = month.slice(0, 7) + '-03';
+    const row = { day, total_minor: total, cash_minor: total - 30000, card_minor: 30000, entries: [] };
+    return { location_id: point.id, location_name: point.name, partner_id: point.partner_id, city: point.city,
+      partner_name: point.partner_id === partner.id ? partner.name : another.name, currency: point.currency, status: 'active',
+      month, today: currentMonth.slice(0, 7) + '-20', days_in_month: 31, days: [row], days_off: [],
+      missing_days: [month.slice(0, 7) + '-04'], editable_days: [day], fact_minor: total, plan_minor: null, pct: null };
+  };
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    const { p_month: month, p_location: scope, p_partner: partnerId } = init?.body ? JSON.parse(init.body) : {};
+    if (name === 'partner') return app.Response.json([partner, another]);
+    if (name === 'location') return app.Response.json(points.filter(point => url.searchParams.get('partner_id') === 'eq.' + point.partner_id));
+    if (name === 'revenue_overview') return app.Response.json({ month, rows: points.map(point => detail(point, month)),
+      fact_rub_minor: 350000, plan_rub_minor: null, missing_fx: [] });
+    if (name === 'revenue_month') return app.Response.json(detail(points.find(point => point.id === scope), month));
+    if (name === 'manager_partner_finance') {
+      reads.push({ month, scope, partnerId });
+      const owner = partnerId === partner.id ? partner : another;
+      const locations = points.filter(point => point.partner_id === partnerId);
+      if (scope && !locations.some(point => point.id === scope)) {
+        return app.Response.json({ message: 'not-found', details: 'Точка не найдена' }, { status: 404 });
+      }
+      const defaultNet = owner === another ? 39000 : scope ? 79000 : month === previous ? 241000 : 248000;
+      const total = owner === another ? 50000 : scope ? 100000 : 300000;
+      const current = { month, revenue_minor: total, cash_minor: total - 30000, card_minor: 30000, return_minor: 0,
+        plan_minor: null, pct: null, payroll_minor: owner === another ? 0 : 5000, payroll_halves: [3000, 2000],
+        shifts: 1, rate_bp: 700, royalty_minor: 1050, expenses_minor: 2500, net_minor: defaultNet, is_open: true };
+      const expenses = owner === another ? [] : [{ id: 'qa-expense', category: 'Аренда помещения с очень длинным названием статьи',
+        location_id: scope, location_name: scope ? pointA.name : null, amount_minor: 2500, note: 'Примечание к начислению аренды', recurring: true }];
+      const royalty = !scope && owner === partner && detailRights ? { debt_minor: 12500,
+        payments: [{ month: previous, paid_on: month, amount_minor: 4800, note: 'Пробный платеж за роялти' }],
+        months: [{ month: previous, revenue_minor: 15000, rate_bp: 700, accrued_minor: 1050, manual_minor: 0,
+          paid_minor: 4800, debt_minor: 12500, is_open: false }] } : null;
+      const by_staff = owner === partner && detailRights ? [{ user_id: 'qa-staff', full_name: 'Вымышленный сотрудник для проверки табеля',
+        shifts: 1, revenue_minor: 20000, earned_minor: 5000, payroll_halves: [3000, 2000] }] : [];
+      return app.Response.json({ partner_name: owner.name, currency: owner.currency, month, location_id: scope,
+        locations, current, months: [current], by_location: null, by_staff, expenses, expense_categories: [],
+        prev_expenses_count: 1, royalty });
+    }
+    if (['finance_my', 'financial_operation', 'expense_repeat_preview', 'royalty_payment_add'].includes(name)) prohibited.push(name);
+    return original(request, init);
+  };
+
+  app.location.hash = '#/';
+  (await until(() => find('a[href="#/partners/qa-partner"]'), 'Нет ссылки на франчайзи')).click();
+  (await until(financeTab, 'В карточке нет вкладки «Финансы»')).click();
+  await until(() => digitTotal() === '2480', 'Отчёт по всем точкам не показал итог выбранного франчайзи');
+  assert(finance().querySelector('h2')?.textContent === 'Отчёт о прибылях и убытках', 'Не показан общий отчёт ОПиУ');
+  assert(resultRow().querySelector('dt > span').textContent === 'Чистая прибыль' &&
+    resultRow().querySelector('dt > small').textContent === 'По внесённой выручке и расходам', 'Потеряны названия отчёта владельца');
+  assert(reads.some(read => read.partnerId === partner.id && read.scope === null && read.month === currentMonth),
+    'Общий отчёт запрошен в другой области');
+  assert(!control(finance(), 'Excel') && !control(finance(), 'Google Drive'), 'Менеджеру показаны действия экспорта партнёра');
+  assert(fitsViewport(), 'Отчёт шире экрана');
+
+  const switchPoint = id => {
+    const select = find('.finance-filters select');
+    select.value = id;
+    select.dispatchEvent(new app.Event('change', { bubbles: true }));
+  };
+  switchPoint(first);
+  await until(() => digitTotal() === '790', 'Отчёт по точке не пересчитан');
+  assert(search().get('section') === 'finance' && search().get('finance_location') === first, 'Фильтр точки поменял вкладку карточки');
+  assert(reads.some(read => read.partnerId === partner.id && read.scope === first), 'Запрос не ограничен выбранной точкой');
+  switchPoint('');
+  await until(() => digitTotal() === '2480', 'Нельзя вернуться ко всем точкам');
+  find('.finance-page [aria-label="Предыдущий месяц"]').click();
+  await until(() => digitTotal() === '2410', 'Не показан отчёт за прошлый месяц');
+  assert(search().get('finance_month') === previous, 'Исторический период потерялся в адресе');
+
+  control(finance(), 'По дням').click();
+  const day = await until(() => findAll('.finance-day-point').find(button =>
+    button.textContent.includes(pointA.name) && button.textContent.includes('Наличные')), 'Не показана дневная выручка выбранной точки');
+  assert(findAll('.finance-day-point').some(button => button.textContent.includes(pointB.name)) &&
+    !findAll('.finance-day-point').some(button => button.textContent.includes(pointC.name)), 'Дни вышли за область выбранного франчайзи');
+  day.click();
+  const dialog = await until(() => find('dialog[open]'), 'Нельзя открыть сведения о дне');
+  assert(dialog.textContent.includes('Наличные') && dialog.textContent.includes('Карта') && !control(dialog, 'Сохранить'),
+    'Дневная выручка не видна или доступна для редактирования');
+  assert(fitsViewport() && dialog.scrollWidth <= dialog.clientWidth + 1, 'Диалог выручки шире экрана');
+  control(dialog, 'Закрыть').click();
+
+  control(finance(), 'Расходы').click();
+  const note = await until(() => find('.expense-list .expense-row'), 'Не раскрыты расходы выбранного франчайзи');
+  const history = find('.finance-royalty-history');
+  assert(note.tagName === 'DIV' && note.textContent.includes('Примечание к начислению аренды') &&
+    !control(finance(), 'Добавить расход') && !control(finance(), 'Перенести регулярные расходы'), 'Расходы не видны или доступны для записи');
+  history.querySelector('summary').click();
+  assert(history.textContent.includes('Пробный платеж за роялти') && !control(history, 'Добавить оплату'), 'История роялти недоступна для просмотра');
+  assert(search().get('section') === 'finance' && search().get('finance_section') === 'expenses', 'Вкладки расходятся с адресом');
+  assert(fitsViewport(), 'Расходы или история роялти шире экрана');
+
+  control(finance(), 'Зарплата').click();
+  await until(() => find('.finance-payroll-list')?.textContent.includes('Вымышленный сотрудник'), 'Не показана детализация зарплаты');
+  assert(finance().textContent.includes('Начисленная зарплата'), 'Нет сводной суммы по зарплате');
+  assert(fitsViewport(), 'Начисления шире экрана');
+  detailRights = false;
+  app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['org.manage', 'revenue.read', 'revenue.enter', 'kb.read'] }));
+  await until(() => finance() && !find('.finance-payroll-list'), 'Расшифровка зарплаты осталась после отзыва прав');
+  control(finance(), 'Расходы').click();
+  await until(() => find('.expense-list') && !find('.finance-royalty-history'), 'История оплат роялти осталась после отзыва прав');
+
+  app.location.hash = '#/partners/qa-other?section=finance';
+  await until(() => digitTotal() === '390', 'Вторая карточка не загрузила свой отчёт');
+  assert(reads.some(read => read.partnerId === another.id && read.scope === null) && !finance().textContent.includes('Примечание к начислению аренды'),
+    'При переключении карточки остались данные другого франчайзи');
+  app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['org.manage', 'kb.read'] }));
+  await until(() => !financeTab() && !finance(), 'Менеджер без права выручки по-прежнему видит финансы');
+  assert(!prohibited.length, 'В режиме просмотра вызвана команда записи или отчёт владельца');
+  assert(fitsViewport(), 'Карточка шире экрана');
+  result.dataset.status = 'passed';
+  result.textContent = 'Отчёт, выручка, расходы, зарплата и роялти открываются в пределах выбранного партнёра и прав.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>
