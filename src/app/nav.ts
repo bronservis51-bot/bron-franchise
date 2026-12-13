@@ -54,6 +54,7 @@ export function workspaceAccess(role: WorkspaceRole, can: PermissionCheck) {
   const partner = role === 'franchisee' || learning;
   return {
     network,
+    notifications: role !== 'pending',
     finance: network || royalty || (role === 'franchisee' && can('revenue.read')),
     royalty,
     staffDirectory: partner && canOpenStaffDirectory(can),

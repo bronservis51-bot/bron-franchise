@@ -1,0 +1,17 @@
+.notification-bell { text-decoration: none; }
+.notification-bell[aria-current='page'] { background: var(--primary-weak); color: var(--link); }
+.notification-bell-count {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 0;
+  min-width: 16px;
+  padding: 1px 4px;
+  border: 1px solid var(--surface);
+  border-radius: 12px;
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  line-height: 1.15;
+  text-align: center;
+}

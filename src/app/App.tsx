@@ -43,6 +43,7 @@ const LearningPage = page(() => import('../modules/learning/Learning'), 'Learnin
 const LearningManagePage = page(() => import('../modules/learning/Learning'), 'LearningManagePage');
 const LearningLessonPage = page(() => import('../modules/learning/Learning'), 'LearningLessonPage');
 const LeadsPage = page(() => import('../modules/leads/LeadsPage'), 'LeadsPage');
+const NotificationsPage = page(() => import('../modules/notifications/NotificationsPage'), 'NotificationsPage');
 const recovery = () => import('./ManagerRecoveryPage');
 const RecoveryRequest = page(recovery, 'ManagerRecoveryRequestPage');
 const RecoveryLink = page(recovery, 'ManagerRecoveryLinkPage');
@@ -92,6 +93,7 @@ const router = createHashRouter([
       { path: 'order', element: <WorkspaceRoute feature="order"><OrderPage /></WorkspaceRoute> },
       { path: 'partners/:id', element: <WorkspaceRoute feature="network"><PartnerPage /></WorkspaceRoute> },
       { path: 'leads', element: <WorkspaceRoute feature="network"><LeadsPage /></WorkspaceRoute> },
+      { path: 'notifications', element: <WorkspaceRoute feature="notifications"><NotificationsPage /></WorkspaceRoute> },
       { path: 'royalty', element: <LegacyRoyaltyEntry /> },
       { path: 'finance', element: <WorkspaceRoute feature="finance"><FinanceEntry /></WorkspaceRoute> },
       { path: 'staff', element: <WorkspaceRoute feature="staffDirectory"><StaffPage /></WorkspaceRoute> },

@@ -90,6 +90,8 @@ export const CONTRACT = {
   manager_supply_snapshot: { args: ['month'], returns: 'scalar' },
   me: { args: [], returns: 'scalar' },
   motivation_get: { args: ['partner'], returns: 'scalar' },
+  notifications_list: { args: [], returns: 'scalar' },
+  notifications_read: { args: ['ids'], returns: 'void' },
   order_link: { args: [], returns: 'scalar' },
   partner_access: { args: ['partner'], returns: 'scalar' },
   partner_card: { args: ['partner'], returns: 'scalar' },
