@@ -18,6 +18,7 @@ type SheetDrag = { pointerId: number; x: number; y: number; height: number; offs
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const shiftBadge = { emoji: '🧾', tone: 'blue' } as const;
+const movementTolerance = 6;
 
 function NotificationSheet({ title, badge, opener, onClose, children }: {
   title: string; badge: Pick<ReleaseUpdate, 'emoji' | 'tone'>; opener: HTMLButtonElement; onClose: () => void; children: ReactNode;
@@ -56,6 +57,11 @@ function NotificationSheet({ title, badge, opener, onClose, children }: {
 
   useEffect(() => {
     if (!closing) return;
+    if (reduceMotion()) {
+      // Let the browser finish the touch before removing its capture target.
+      const frame = window.requestAnimationFrame(onClose);
+      return () => window.cancelAnimationFrame(frame);
+    }
     // Close even if the animation was interrupted.
     const timer = window.setTimeout(onClose, 240);
     return () => window.clearTimeout(timer);
@@ -65,14 +71,13 @@ function NotificationSheet({ title, badge, opener, onClose, children }: {
     const sheet = dialog.current;
     if (!sheet || closing) return;
     drag.current = null;
-    if (reduceMotion()) onClose();
-    else {
+    if (!reduceMotion()) {
       sheet.style.setProperty('--sheet-exit-transform', getComputedStyle(sheet).transform);
       sheet.style.setProperty('--sheet-drag-height', `${sheet.getBoundingClientRect().height}px`);
       sheet.dataset.dragging = 'true';
       sheet.getAnimations().forEach(animation => animation.cancel());
-      setClosing(true);
     }
+    setClosing(true);
   };
   const settle = (expanded: boolean) => {
     const sheet = dialog.current;
@@ -111,7 +116,7 @@ function NotificationSheet({ title, badge, opener, onClose, children }: {
     if (!sheet || !current || current.pointerId !== event.pointerId) return;
     const dy = event.clientY - current.y;
     if (!current.moved) {
-      if (Math.hypot(event.clientX - current.x, dy) < 6) return;
+      if (Math.hypot(event.clientX - current.x, dy) < movementTolerance) return;
       current.moved = true;
       sheet.getAnimations().forEach(animation => animation.cancel());
       sheet.dataset.dragging = 'true';
@@ -125,14 +130,20 @@ function NotificationSheet({ title, badge, opener, onClose, children }: {
     const current = drag.current;
     if (!sheet || !current || current.pointerId !== event.pointerId) return;
     drag.current = null;
-    if (!current.moved) return;
+    const dy = event.clientY - current.y;
+    if (!current.moved) {
+      if (!cancelled && event.pointerType === 'touch' && Math.hypot(event.clientX - current.x, dy) < movementTolerance) {
+        skipClick.current = true;
+        requestClose();
+      }
+      return;
+    }
     skipClick.current = true;
     const expanded = sheet.dataset.expanded === 'true';
     if (cancelled) {
       settle(expanded);
       return;
     }
-    const dy = event.clientY - current.y;
     const dismissDistance = Math.min(112, Math.max(72, current.height * 0.28));
     if (dy >= dismissDistance) requestClose();
     else settle(dy < -36 || (expanded && dy < 36));
