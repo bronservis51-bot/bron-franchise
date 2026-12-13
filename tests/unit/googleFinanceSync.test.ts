@@ -79,6 +79,7 @@ describe('automatic Google financial reports', () => {
     const actual = permissions.map(permission => ({ ...permission, type: 'user' }));
     expect(() => checkReportPermissions(permissions, actual)).not.toThrow();
     expect(() => checkReportPermissions(permissions, [...actual, { id: 'unknown', type: 'user', role: 'reader' }])).toThrow();
+    expect(() => checkReportPermissions(permissions, [actual[0], { ...actual[1], type: 'anyone' }])).toThrow();
     expect(() => checkReportPermissions(permissions, [actual[0], { ...actual[1], role: 'reader' }])).toThrow();
   });
 
@@ -89,5 +90,80 @@ describe('automatic Google financial reports', () => {
     expect(requests.filter((x: {addSheet?: unknown}) => x.addSheet)).toHaveLength(2);
     expect(requests.some((x: {updateCells?: {range: {sheetId: number}}}) => x.updateCells?.range.sheetId === 31)).toBe(false);
     expect(() => reportSheetRequests(report, [{ ...sheet, properties: { ...sheet.properties, title: report.sheets[0].title } }])).toThrow();
+  });
+
+  it('formats the managed headers and amounts without changing the values or filter coordinates', () => {
+    const report = buildGoogleReports([books[0]], [record], asOf)[0];
+    const requests = reportSheetRequests(report, []);
+    expect(requests.filter((request: object) => 'setBasicFilter' in request)).toEqual([
+      { setBasicFilter: { filter: { range: { sheetId: 1, startRowIndex: 2, startColumnIndex: 0, endColumnIndex: 14 } } } },
+      { setBasicFilter: { filter: { range: { sheetId: 2, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: 11 } } } },
+    ]);
+    expect(requests).toContainEqual({ repeatCell: {
+      range: { sheetId: 1, startRowIndex: 3, endRowIndex: 100, startColumnIndex: 3, endColumnIndex: 13 },
+      cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0.00##' } } },
+      fields: 'userEnteredFormat.numberFormat',
+    } });
+    expect(requests).toContainEqual({ updateDimensionProperties: {
+      range: { sheetId: 2, dimension: 'COLUMNS', startIndex: 3, endIndex: 4 }, properties: { pixelSize: 236 }, fields: 'pixelSize',
+    } });
+    expect(requests).toContainEqual({ repeatCell: {
+      range: { sheetId: 1, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 10, endColumnIndex: 11 },
+      cell: { note: expect.stringContaining('остаток предварительный') }, fields: 'note',
+    } });
+    const writes = requests.filter((request: object) => 'updateCells' in request).map((request: { updateCells: unknown }) => request.updateCells);
+    expect(writes[0]).toMatchObject({ fields: 'userEnteredValue', range: { sheetId: 1, endRowIndex: 100, endColumnIndex: 14 } });
+    expect(writes[0].rows[2].values[10]).toEqual({ userEnteredValue: { stringValue: 'Остаток по внесённым данным' } });
+    expect(writes[1].rows[1].values[5]).toEqual({ userEnteredValue: { stringValue: 'Выручка' } });
+    expect(writes[1].rows[1].values[7]).toEqual({ userEnteredValue: { numberValue: 150 } });
+    expect(writes[1].rows[1].values[10]).toEqual({ userEnteredValue: { stringValue: 'one' } });
+  });
+
+  it('adds a filter view to existing managed tabs once and leaves existing filters, views and tables intact', () => {
+    const report = buildGoogleReports([books[0]], [], asOf)[0];
+    const managedTab = (title: string, owner: string, sheetId: number) => ({
+      properties: { sheetId, title, gridProperties: { rowCount: 100, columnCount: 20, frozenRowCount: 4 } },
+      developerMetadata: [{ metadataKey: 'bron-finance-export', metadataValue: owner }],
+    });
+    const summary = managedTab('Кабинет — сводка', 'summary:internal', 17);
+    const entries = managedTab('Кабинет — операции', 'entries:internal', 18);
+    const requests = reportSheetRequests(report, [summary, entries]);
+    expect(requests.filter((request: object) => 'addFilterView' in request)).toEqual([
+      { addFilterView: { filter: { title: 'Фильтр отчёта', range: { sheetId: 17, startRowIndex: 2, startColumnIndex: 0, endColumnIndex: 14 } } } },
+      { addFilterView: { filter: { title: 'Фильтр отчёта', range: { sheetId: 18, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: 11 } } } },
+    ]);
+    expect(requests.some((request: object) => 'setBasicFilter' in request || 'updateSheetProperties' in request)).toBe(false);
+
+    const basicFilter = { range: { sheetId: 17, startRowIndex: 2, endRowIndex: 40, endColumnIndex: 14 },
+      sortSpecs: [{ dimensionIndex: 1, sortOrder: 'DESCENDING' }], criteria: { 2: { hiddenValues: ['KZT'] } } };
+    const existing = [{ ...summary, basicFilter }, { ...entries, filterViews: [{ filterViewId: 14 }] }];
+    const copy = structuredClone(existing);
+    const filterRequests = (requests: object[]) => requests.filter(request =>
+      'setBasicFilter' in request || 'clearBasicFilter' in request || 'addFilterView' in request || 'updateFilterView' in request || 'sortRange' in request);
+    expect(filterRequests(reportSheetRequests(report, existing))).toEqual([]);
+    expect(existing).toEqual(copy);
+    expect(filterRequests(reportSheetRequests(report, [existing[0], { ...entries, tables: [{ tableId: 'native-table' }] }]))).toEqual([]);
+  });
+
+  it('extends formatting to new rows while preserving existing dimensions and layout choices on rerun', () => {
+    const report = buildGoogleReports([books[0]], Array.from({ length: 130 }, (_, index) => ({ ...record, key: String(index) })), asOf)[0];
+    const existing = [
+      { title: 'Кабинет — сводка', owner: 'summary:internal', id: 17 },
+      { title: 'Кабинет — операции', owner: 'entries:internal', id: 18 },
+    ].map(({ title, owner, id }) => ({
+      properties: { sheetId: id, title, gridProperties: { rowCount: 100, columnCount: 20, frozenRowCount: 0, frozenColumnCount: 2, hideGridlines: true } },
+      developerMetadata: [{ metadataKey: 'bron-finance-export', metadataValue: owner }, { metadataKey: 'bron-finance-layout-v1', metadataValue: '1' }],
+    }));
+    const requests = reportSheetRequests(report, existing);
+    expect(requests.filter((request: object) => 'updateSheetProperties' in request)).toEqual([{ updateSheetProperties: {
+      properties: { sheetId: 18, gridProperties: { rowCount: 131 } }, fields: 'gridProperties.rowCount',
+    } }]);
+    expect(requests.some((request: object) => 'addFilterView' in request || 'setBasicFilter' in request ||
+      'updateDimensionProperties' in request || 'createDeveloperMetadata' in request)).toBe(false);
+    expect(requests).toContainEqual({ repeatCell: {
+      range: { sheetId: 18, startRowIndex: 100, endRowIndex: 131, startColumnIndex: 7, endColumnIndex: 10 },
+      cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0.00##' } } },
+      fields: 'userEnteredFormat.numberFormat',
+    } });
   });
 });
