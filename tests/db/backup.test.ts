@@ -102,7 +102,7 @@ describe('резервная копия и восстановление', () => 
       cross join (values (0,1,true),(30,2,false)) v(days,revision,enabled);`);
     const noticeActor = (await src.query(`select id from public.app_user where email='79000000011@staff.bron.local'`)).rows[0].id;
     const open = (await src.query(`select id,revision from public.work_shift where employee_id=$1 and status='open'`, [noticeActor])).rows[0];
-    await src.transaction(async tx => {
+    await src.transaction(async (tx: typeof src) => {
       await tx.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: noticeActor, role: 'authenticated' })]);
       await tx.exec('set local role authenticated');
       const close = 'select public.shift_close_versioned($1,$2,10000,$3,$4) as receipt';
@@ -110,7 +110,7 @@ describe('резервная копия и восстановление', () => 
       await tx.query(close, [open.id, 12000, first.shift.revision, crypto.randomUUID()]);
     });
     await src.query('update app_private.shift_correction_notification set read_at = now()');
-    const dump = await src.transaction(tx => exportData(tx));
+    const dump = await src.transaction((tx: typeof src) => exportData(tx));
     // Older private-table backups must receive defaults for columns added later.
     for (const key of ['for_trainees','for_franchisees','stage','position','pass_percent','quiz_size']) delete dump.private_tables.learning_config[0][key];
     expect(dump.tables.daily_revenue.length).toBeGreaterThan(0);
