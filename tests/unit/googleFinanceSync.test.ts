@@ -85,9 +85,14 @@ describe('automatic Google financial reports', () => {
 
   it('leaves unrelated tabs alone and rejects overwriting one with the reserved title', () => {
     const report = buildGoogleReports([books[0]], [record], asOf)[0];
-    const sheet = { properties: { sheetId: 31, title: 'Выручка', gridProperties: { rowCount: 100, columnCount: 20 } } };
+    const sheet = {
+      properties: { sheetId: 31, title: 'Выручка', gridProperties: { rowCount: 100, columnCount: 20 } },
+      filterViews: [{ filterViewId: 1 }, { filterViewId: 3 }],
+    };
     const requests = reportSheetRequests(report, [sheet]);
     expect(requests.filter((x: {addSheet?: unknown}) => x.addSheet)).toHaveLength(2);
+    expect(requests.flatMap((x: { addFilterView?: { filter: { filterViewId: number } } }) =>
+      x.addFilterView ? [x.addFilterView.filter.filterViewId] : [])).toEqual([2, 4]);
     expect(requests.some((x: {updateCells?: {range: {sheetId: number}}}) => x.updateCells?.range.sheetId === 31)).toBe(false);
     expect(() => reportSheetRequests(report, [{ ...sheet, properties: { ...sheet.properties, title: report.sheets[0].title } }])).toThrow();
   });
@@ -95,10 +100,13 @@ describe('automatic Google financial reports', () => {
   it('formats the managed headers and amounts without changing the values or filter coordinates', () => {
     const report = buildGoogleReports([books[0]], [record], asOf)[0];
     const requests = reportSheetRequests(report, []);
-    expect(requests.filter((request: object) => 'setBasicFilter' in request)).toEqual([
-      { setBasicFilter: { filter: { range: { sheetId: 1, startRowIndex: 2, startColumnIndex: 0, endColumnIndex: 14 } } } },
-      { setBasicFilter: { filter: { range: { sheetId: 2, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: 11 } } } },
+    expect(requests.filter((request: object) => 'addFilterView' in request || 'setBasicFilter' in request)).toEqual([
+      { addFilterView: { filter: { filterViewId: 1, title: 'Фильтр отчёта', range: { sheetId: 1, startRowIndex: 2, endRowIndex: 100, startColumnIndex: 0, endColumnIndex: 14 } } } },
+      { addFilterView: { filter: { filterViewId: 2, title: 'Фильтр отчёта', range: { sheetId: 2, startRowIndex: 0, endRowIndex: 100, startColumnIndex: 0, endColumnIndex: 11 } } } },
     ]);
+    for (const sheetId of [1, 2]) expect(requests).toContainEqual({ createDeveloperMetadata: { developerMetadata: {
+      metadataKey: 'bron-finance-report-filter', metadataValue: String(sheetId), visibility: 'DOCUMENT', location: { sheetId },
+    } } });
     expect(requests).toContainEqual({ repeatCell: {
       range: { sheetId: 1, startRowIndex: 3, endRowIndex: 100, startColumnIndex: 3, endColumnIndex: 13 },
       cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0.00##' } } },
@@ -129,14 +137,16 @@ describe('automatic Google financial reports', () => {
     const entries = managedTab('Кабинет — операции', 'entries:internal', 18);
     const requests = reportSheetRequests(report, [summary, entries]);
     expect(requests.filter((request: object) => 'addFilterView' in request)).toEqual([
-      { addFilterView: { filter: { title: 'Фильтр отчёта', range: { sheetId: 17, startRowIndex: 2, startColumnIndex: 0, endColumnIndex: 14 } } } },
-      { addFilterView: { filter: { title: 'Фильтр отчёта', range: { sheetId: 18, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: 11 } } } },
+      { addFilterView: { filter: { filterViewId: 1, title: 'Фильтр отчёта', range: { sheetId: 17, startRowIndex: 2, endRowIndex: 100, startColumnIndex: 0, endColumnIndex: 14 } } } },
+      { addFilterView: { filter: { filterViewId: 2, title: 'Фильтр отчёта', range: { sheetId: 18, startRowIndex: 0, endRowIndex: 100, startColumnIndex: 0, endColumnIndex: 11 } } } },
     ]);
     expect(requests.some((request: object) => 'setBasicFilter' in request || 'updateSheetProperties' in request)).toBe(false);
 
     const basicFilter = { range: { sheetId: 17, startRowIndex: 2, endRowIndex: 40, endColumnIndex: 14 },
       sortSpecs: [{ dimensionIndex: 1, sortOrder: 'DESCENDING' }], criteria: { 2: { hiddenValues: ['KZT'] } } };
-    const existing = [{ ...summary, basicFilter }, { ...entries, filterViews: [{ filterViewId: 14 }] }];
+    const existing = [{ ...summary, basicFilter }, { ...entries, filterViews: [{
+      filterViewId: 14, title: 'Фильтр отчёта', range: { sheetId: 18, endRowIndex: 40, endColumnIndex: 11 },
+    }] }];
     const copy = structuredClone(existing);
     const filterRequests = (requests: object[]) => requests.filter(request =>
       'setBasicFilter' in request || 'clearBasicFilter' in request || 'addFilterView' in request || 'updateFilterView' in request || 'sortRange' in request);
@@ -165,5 +175,50 @@ describe('automatic Google financial reports', () => {
       cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0.00##' } } },
       fields: 'userEnteredFormat.numberFormat',
     } });
+  });
+
+  it('extends only the marked report view in place when data outgrows its range', () => {
+    const report = buildGoogleReports([books[0]], Array.from({ length: 130 }, (_, index) => ({ ...record, key: String(index) })), asOf)[0];
+    const marker = { metadataKey: 'bron-finance-report-filter', metadataValue: '14' };
+    const view = {
+      filterViewId: 14, title: 'Моя сортировка', range: { sheetId: 18, endRowIndex: 100, endColumnIndex: 11 },
+      sortSpecs: [{ dimensionIndex: 7, sortOrder: 'DESCENDING' }],
+      filterSpecs: [{ columnIndex: 4, filterCriteria: { hiddenValues: ['KZT'] } }],
+    };
+    const entries = {
+      properties: { sheetId: 18, title: 'Кабинет — операции', gridProperties: { rowCount: 100, columnCount: 20, frozenRowCount: 1 } },
+      developerMetadata: [
+        { metadataKey: 'bron-finance-export', metadataValue: 'entries:internal' },
+        { metadataKey: 'bron-finance-layout-v1', metadataValue: '1' }, marker,
+      ],
+      filterViews: [view, { ...view, filterViewId: 15, title: 'Фильтр отчёта' }],
+    };
+    const update = { updateFilterView: {
+      filter: { filterViewId: 14, range: { sheetId: 18, startRowIndex: 0, endRowIndex: 131, startColumnIndex: 0, endColumnIndex: 11 } },
+      fields: 'range',
+    } };
+    const viewUpdates = (requests: object[]) => requests.filter(request => 'updateFilterView' in request);
+    const before = structuredClone(entries);
+    const requests = reportSheetRequests(report, [entries]);
+    expect(viewUpdates(requests)).toEqual([update]);
+    expect(requests.findIndex((request: object) => 'updateSheetProperties' in request))
+      .toBeLessThan(requests.findIndex((request: object) => 'updateFilterView' in request));
+    expect(entries).toEqual(before);
+
+    const grown = { ...entries, properties: { ...entries.properties, gridProperties: { ...entries.properties.gridProperties, rowCount: 131 } } };
+    expect(viewUpdates(reportSheetRequests(report, [grown]))).toEqual([update]);
+    expect(viewUpdates(reportSheetRequests(report, [{ ...grown, filterViews: [update.updateFilterView.filter] }]))).toEqual([]);
+
+    for (const changedViews of [
+      [entries.filterViews[1]],
+      [{ ...view, namedRangeId: 'collaborator-range' }],
+      [{ ...view, tableId: 'collaborator-table' }],
+      [{ ...view, range: { ...view.range, sheetId: 31 } }],
+      [{ ...view, range: { ...view.range, startRowIndex: 4 } }],
+      [{ ...view, range: { ...view.range, startColumnIndex: 1 } }],
+      [{ ...view, range: { ...view.range, endColumnIndex: 8 } }],
+      [{ ...view, range: { ...view.range, endRowIndex: undefined } }],
+    ]) expect(viewUpdates(reportSheetRequests(report, [{ ...entries, filterViews: changedViews }]))).toEqual([]);
+    expect(viewUpdates(reportSheetRequests(report, [{ ...entries, developerMetadata: [...entries.developerMetadata, marker] }]))).toEqual([]);
   });
 });
