@@ -13,7 +13,7 @@ export function createNotificationFixture(params: URLSearchParams) {
       created_at: '2026-12-11T07:09:00Z', employee_name: 'Второй вымышленный сотрудник',
       actor_name: 'Вымышленный управляющий',
       location_name: 'Вторая вымышленная точка', shift_day: '2026-12-09', currency: 'KZT',
-      before_minor: '500000', after_minor: '540000', before_cash_minor: '300000', after_cash_minor: '340000',
+      before_minor: '500000', after_minor: '540001', before_cash_minor: '300000', after_cash_minor: '340001',
       before_card_minor: '200000', after_card_minor: '200000', read_at: null as string | null,
     },
   ] : [];

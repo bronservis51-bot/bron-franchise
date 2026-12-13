@@ -7,11 +7,15 @@ import profit from './assets/net-profit.webp';
 import managerFinance from './assets/manager-partner-finance.webp';
 import appearanceLight from './assets/appearance-light.webp';
 import appearanceDark from './assets/appearance-dark.webp';
+import staffShiftConfirmation from './assets/staff-shift-confirmation.webp';
 
 type Text = readonly [russian: string, turkish: string];
+export type NotificationTone = 'blue' | 'mint' | 'violet' | 'amber';
 
 export interface ReleaseUpdate {
   id: string;
+  emoji: string;
+  tone: NotificationTone;
   title: Text;
   description: Text;
   changes?: Text[];
@@ -20,7 +24,29 @@ export interface ReleaseUpdate {
 
 const updates: ReleaseUpdate[] = [
   {
+    id: 'sheet-and-motion',
+    emoji: '✨',
+    tone: 'violet',
+    title: ['Жесты и короткие анимации', 'Hareketler ve kısa animasyonlar'],
+    description: ['В уведомлениях появились жесты, а в сменах и ОПиУ — короткие переходы.',
+      'Bildirim paneline sürükleme, vardiya kapanışına ve ay geçişine kısa animasyonlar eklendi.'],
+    changes: [
+      ['Потяните за полоску вверх, чтобы развернуть панель, или вниз, чтобы свернуть или закрыть её.',
+        'Paneli genişletmek için tutamacı yukarı, küçültmek veya kapatmak için aşağı sürükleyin.'],
+      ['Когда сервер подтвердит закрытие смены, появится галочка и выделится начисление.',
+        'Sunucu vardiyanın kapanışını onayladığında bir onay işareti görünür ve kazanç vurgulanır.'],
+      ['В ОПиУ суммы плавно появляются после загрузки отчёта за выбранный месяц.',
+        'Gelir tablosundaki tutarlar seçilen ayın raporu yüklendikten sonra yumuşak bir geçişle görünür.'],
+    ],
+    images: [
+      { url: shiftNotification, caption: ['Полоска и суммы в уведомлении', 'Bildirimdeki tutamaç ve tutarlar'] },
+      { url: staffShiftConfirmation, caption: ['Подтверждённое закрытие смены', 'Onaylanan vardiya kapanışı'] },
+    ],
+  },
+  {
     id: 'appearance-theme',
+    emoji: '🎨',
+    tone: 'violet',
     title: ['Светлая и тёмная темы', 'Açık ve koyu temalar'],
     description: ['Оформление кабинета можно выбрать в профиле.', 'Panelin görünümünü profilden seçebilirsiniz.'],
     changes: [
@@ -36,12 +62,16 @@ const updates: ReleaseUpdate[] = [
   },
   {
     id: 'google-finance-readability',
+    emoji: '📊',
+    tone: 'mint',
     title: ['Финансовая выгрузка в Google Таблицах', 'Google E-Tablolar’da finans raporu'],
     description: ['В сводке и операциях закреплены заголовки и доступен фильтр отчёта.',
       'Özet ve işlem sayfalarında başlıklar sabitlendi ve rapor filtresi eklendi.'],
   },
   {
     id: 'manager-partner-finance',
+    emoji: '💼',
+    tone: 'blue',
     title: ['ОПиУ франчайзи в кабинете менеджера сети', 'Ağ yöneticisi için franchise gelir tablosu'],
     description: ['Менеджер сети может открыть отчёт по месяцу и точке.', 'Ağ yöneticisi aylık ve mağaza bazında rapor açabilir.'],
     changes: [
@@ -56,6 +86,8 @@ const updates: ReleaseUpdate[] = [
   },
   {
     id: 'staff-revenue-correction',
+    emoji: '✏️',
+    tone: 'amber',
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
     description: ['Выручку своей смены можно исправить в первые пять минут.', 'Kendi vardiyanızın cirosunu ilk beş dakika içinde düzeltebilirsiniz.'],
     changes: [
@@ -73,6 +105,8 @@ const updates: ReleaseUpdate[] = [
   },
   {
     id: 'finance-dates-all-locations',
+    emoji: '📍',
+    tone: 'blue',
     title: ['Сводка по точкам, ОПиУ и ввод дат', 'Mağaza özeti, gelir tablosu ve tarih girişi'],
     description: ['Общий итог по точкам и подсказка формата даты.', 'Tüm mağazalar için toplam ve tarih biçimi ipucu.'],
     changes: [
@@ -96,7 +130,7 @@ export function ReleaseUpdateDetails({ update }: { update: ReleaseUpdate }) {
     {update.changes?.length ? <ul>{update.changes.map(change => <li key={change[0]}>{t(...change)}</li>)}</ul> : null}
     {update.images?.length ? <div className="notification-update-images">
       {update.images.map(({ url, caption }) => <figure key={url} className="notification-update-image">
-        <img src={url} alt={t(...caption)} loading="lazy" />
+        <img src={url} alt={t(...caption)} />
         <figcaption>{t(...caption)}</figcaption>
       </figure>)}
     </div> : null}
@@ -113,6 +147,7 @@ export function ReleaseUpdates({ onOpen }: { onOpen: (update: ReleaseUpdate, ope
       {updates.map(update => update.changes?.length || update.images?.length ?
         <button key={update.id} type="button" className="notification-card notification-update" data-update-id={update.id}
           aria-haspopup="dialog" onClick={event => onOpen(update, event.currentTarget)}>
+          <span className="notification-emoji" data-tone={update.tone} aria-hidden="true">{update.emoji}</span>
           <span className="notification-card-copy">
             <strong className="notification-card-title">{t(...update.title)}</strong>
             <span className="notification-card-description">{t(...update.description)}</span>
@@ -120,6 +155,7 @@ export function ReleaseUpdates({ onOpen }: { onOpen: (update: ReleaseUpdate, ope
           <ChevronRight className="notification-card-arrow" size={18} aria-hidden />
         </button> :
         <article key={update.id} className="notification-card notification-update" data-update-id={update.id}>
+          <span className="notification-emoji" data-tone={update.tone} aria-hidden="true">{update.emoji}</span>
           <div className="notification-card-copy">
             <h3 className="notification-card-title">{t(...update.title)}</h3>
             <p className="notification-card-description">{t(...update.description)}</p>
