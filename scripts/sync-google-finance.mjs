@@ -60,7 +60,7 @@ async function prepareReport(report, headers) {
   if (permissions.nextPageToken) throw new Error('Report workbook recipients do not match the approved list');
   checkReportPermissions(report.permissions, permissions.permissions);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${id}`;
-  const metadata = await request(`${url}?fields=sheets(properties(sheetId,title,gridProperties),developerMetadata(metadataKey,metadataValue))`, { headers });
+  const metadata = await request(`${url}?fields=sheets(properties(sheetId,title,gridProperties),developerMetadata(metadataKey,metadataValue),basicFilter(range),filterViews(filterViewId),tables(tableId))`, { headers });
   if (!Array.isArray(metadata.sheets)) throw new Error('Invalid report workbook metadata');
   const body = JSON.stringify({ requests: reportSheetRequests(report, metadata.sheets) });
   if (Buffer.byteLength(body) > 8 * 1024 * 1024) throw new Error('Report workbook update is too large');

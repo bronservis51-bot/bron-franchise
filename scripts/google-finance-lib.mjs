@@ -2,10 +2,22 @@ const ID = /^[A-Za-z0-9_-]{20,100}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERMISSION_ID = /^[A-Za-z0-9_-]{1,160}$/;
 const OWNER = 'bron-finance-export';
+const LAYOUT = 'bron-finance-layout-v1';
 const TYPES = {
   plan: 'План', revenue: 'Выручка', day_off: 'Выходной', payroll: 'Зарплата',
   expense: 'Расход', royalty: 'Роялти по ставке', royalty_adjustment: 'Корректировка роялти',
   royalty_payment: 'Оплата роялти', royalty_past_debt: 'Прошлый долг по роялти', return: 'Возврат покупателю',
+};
+const SUMMARY_LAYOUT = {
+  widths: [158, 238, 92, 152, 120, 120, 135, 125, 152, 178, 168, 138, 155, 194],
+  amounts: [3, 13],
+  wrapped: [[1, 2], [13, 14]],
+  balanceColumn: 10,
+};
+const ENTRY_LAYOUT = {
+  widths: [144, 130, 238, 236, 92, 176, 230, 126, 118, 118, 280],
+  amounts: [7, 10],
+  wrapped: [[2, 4], [5, 7]],
 };
 
 export function validateReportBooks(books) {
@@ -89,7 +101,7 @@ export function buildGoogleReports(books, records, observedAt) {
       spreadsheetId: book.spreadsheetId,
       permissions: book.permissions,
       sheets: [{
-        title: 'Кабинет — сводка', owner: `summary:${scope}`, headers: 3,
+        title: 'Кабинет — сводка', owner: `summary:${scope}`, headers: 3, layout: SUMMARY_LAYOUT,
         rows: [
           ['Обновлено из кабинета', observedAt],
           ['Периоды календарные. Остаток рассчитан по внесённым данным. Оплаты показаны отдельно.'],
@@ -98,7 +110,7 @@ export function buildGoogleReports(books, records, observedAt) {
           ...monthRows(recordsForBook),
         ],
       }, {
-        title: 'Кабинет — операции', owner: `entries:${scope}`, headers: 1,
+        title: 'Кабинет — операции', owner: `entries:${scope}`, headers: 1, layout: ENTRY_LAYOUT,
         rows: [
           ['Месяц начисления', 'Дата операции', 'Партнёр', 'Точка', 'Валюта', 'Тип', 'Статья', 'Сумма', 'Наличные', 'Карта', 'ID записи'],
           ...recordsForBook.map(row => [
@@ -118,6 +130,53 @@ function enteredValue(value) {
   return { userEnteredValue: typeof value === 'number' ? { numberValue: value } : { stringValue: value } };
 }
 
+function sheetMetadata(sheetId, metadataKey, metadataValue) {
+  return { createDeveloperMetadata: { developerMetadata: {
+    metadataKey, metadataValue, visibility: 'DOCUMENT', location: { sheetId },
+  } } };
+}
+
+function dimensionSize(sheetId, dimension, startIndex, pixelSize) {
+  return { updateDimensionProperties: {
+    range: { sheetId, dimension, startIndex, endIndex: startIndex + 1 },
+    properties: { pixelSize }, fields: 'pixelSize',
+  } };
+}
+
+function headerRequests(sheetId, sheet, width) {
+  const range = { sheetId, startRowIndex: sheet.headers - 1, endRowIndex: sheet.headers, startColumnIndex: 0, endColumnIndex: width };
+  const fields = ['backgroundColorStyle', 'textFormat.bold', 'textFormat.foregroundColorStyle', 'verticalAlignment', 'wrapStrategy']
+    .map(field => `userEnteredFormat.${field}`).join(',');
+  const requests = [{ repeatCell: {
+    range,
+    cell: { userEnteredFormat: {
+      backgroundColorStyle: { rgbColor: { red: 0.92, green: 0.93, blue: 0.95 } },
+      textFormat: { bold: true, foregroundColorStyle: { rgbColor: { red: 0.06, green: 0.06, blue: 0.07 } } },
+      verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP',
+    } },
+    fields,
+  } }, dimensionSize(sheetId, 'ROWS', range.startRowIndex, 44),
+  ...sheet.layout.widths.map((pixels, column) => dimensionSize(sheetId, 'COLUMNS', column, pixels))];
+  const balance = sheet.layout.balanceColumn;
+  if (balance !== undefined) requests.push({ repeatCell: {
+    range: { ...range, startColumnIndex: balance, endColumnIndex: balance + 1 },
+    cell: { note: 'Результат по внесённой выручке и расходам. При частичном расчёте зарплаты остаток предварительный.' },
+    fields: 'note',
+  } });
+  return requests;
+}
+
+function bodyRequests(sheetId, layout, startRowIndex, endRowIndex) {
+  const range = (startColumnIndex, endColumnIndex) => ({ sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex });
+  return [{ repeatCell: {
+    range: range(...layout.amounts),
+    cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0.00##' } } },
+    fields: 'userEnteredFormat.numberFormat',
+  } }, ...layout.wrapped.map(columns => ({ repeatCell: {
+    range: range(...columns), cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy',
+  } }))];
+}
+
 export function reportSheetRequests(report, existing) {
   const requests = [];
   let nextId = Math.max(0, ...existing.map(sheet => sheet.properties.sheetId)) + 1;
@@ -133,23 +192,42 @@ export function reportSheetRequests(report, existing) {
     if (matches.length > 1 || (named && named !== matches[0]) || (matches[0] && named !== matches[0])) {
       throw new Error('Report sheet ownership or title does not match configuration');
     }
-    const current = matches[0]?.properties;
+    const managedTab = matches[0];
+    const current = managedTab?.properties;
+    const currentGrid = current?.gridProperties;
+    const initializeLayout = !managedTab?.developerMetadata.some(entry => entry.metadataKey === LAYOUT);
     const sheetId = current?.sheetId ?? nextId++;
-    const rowCount = Math.max(current?.gridProperties?.rowCount ?? 100, sheet.rows.length);
-    const columnCount = Math.max(current?.gridProperties?.columnCount ?? 0, width);
-    const gridProperties = { rowCount, columnCount, frozenRowCount: sheet.headers };
+    const rowCount = Math.max(currentGrid?.rowCount ?? 100, sheet.rows.length, sheet.headers + 1);
+    const columnCount = Math.max(currentGrid?.columnCount ?? 0, width);
     if (!current) {
-      requests.push({ addSheet: { properties: { sheetId, title: sheet.title, gridProperties } } });
-      requests.push({ createDeveloperMetadata: { developerMetadata: {
-        metadataKey: OWNER, metadataValue: sheet.owner, visibility: 'DOCUMENT', location: { sheetId },
-      } } });
-    } else if (rowCount > current.gridProperties.rowCount || columnCount > current.gridProperties.columnCount) {
-      requests.push({ updateSheetProperties: { properties: { sheetId, gridProperties }, fields: 'gridProperties' } });
+      requests.push({ addSheet: { properties: { sheetId, title: sheet.title,
+        gridProperties: { rowCount, columnCount, frozenRowCount: sheet.headers } } } });
+      requests.push(sheetMetadata(sheetId, OWNER, sheet.owner));
+    } else {
+      const gridProperties = {};
+      if (rowCount > currentGrid.rowCount) gridProperties.rowCount = rowCount;
+      if (columnCount > currentGrid.columnCount) gridProperties.columnCount = columnCount;
+      if (initializeLayout && (currentGrid.frozenRowCount ?? 0) < sheet.headers) gridProperties.frozenRowCount = sheet.headers;
+      const fields = Object.keys(gridProperties).map(key => `gridProperties.${key}`).join(',');
+      if (fields) requests.push({ updateSheetProperties: { properties: { sheetId, gridProperties }, fields } });
     }
     requests.push({ updateCells: {
       range: { sheetId, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: width },
       rows: sheet.rows.map(row => ({ values: row.map(enteredValue) })), fields: 'userEnteredValue',
     } });
+    const startRow = initializeLayout ? sheet.headers : Math.max(sheet.headers, currentGrid.rowCount);
+    if (startRow < rowCount) requests.push(...bodyRequests(sheetId, sheet.layout, startRow, rowCount));
+    if (initializeLayout) {
+      requests.push(...headerRequests(sheetId, sheet, width));
+      // An unbounded lower edge includes rows added by later snapshots.
+      const range = { sheetId, startRowIndex: sheet.headers - 1, startColumnIndex: 0, endColumnIndex: width };
+      if (!current) requests.push({ setBasicFilter: { filter: { range } } });
+      // A separate view leaves a collaborator's basic filter alone, even if set after the metadata read.
+      else if (!managedTab.basicFilter && !managedTab.filterViews?.length && !managedTab.tables?.length) {
+        requests.push({ addFilterView: { filter: { title: 'Фильтр отчёта', range } } });
+      }
+      requests.push(sheetMetadata(sheetId, LAYOUT, '1'));
+    }
   }
   return requests;
 }

@@ -179,26 +179,29 @@ function FinanceStatement({ finance }: { finance: Finance }) {
   </Card>;
 }
 
-export function FinancePage() {
+export function FinancePage({ partnerId }: { partnerId?: string }) {
   const { me, can } = useSession();
   const { t, language, locale } = useLocale();
   const qc = useQueryClient();
   const [search, setSearch] = useSearchParams();
   const pendingSearch = useRef(search);
   useLayoutEffect(() => { pendingSearch.current = search; }, [search]);
+  const param = (name: string) => partnerId ? `finance_${name}` : name;
+  const selection = { get: (name: string) => search.get(param(name)) };
   const officeMonth = financeOfficeMonth();
-  const requestedScope = financeSelection(search, officeMonth).location;
-  const requestedMonth = search.get('month');
+  const requestedScope = financeSelection(selection, officeMonth).location;
+  const requestedMonth = selection.get('month');
   const calendar = useQuery({ queryKey: ['revenue', 'overview', officeMonth], enabled: can('revenue.read'),
     queryFn: () => revenueOverview(officeMonth), refetchInterval: 120_000 });
-  const currentMonth = financeMonthLimit(officeMonth, calendar.data?.rows ?? [], requestedScope);
+  const calendarPoints = (calendar.data?.rows ?? []).filter(point => !partnerId || point.partner_id === partnerId);
+  const currentMonth = financeMonthLimit(officeMonth, calendarPoints, requestedScope);
   const checkingPeriod = Boolean(calendar.isLoading && requestedMonth && requestedMonth > officeMonth);
-  const { section, month, location, day } = financeSelection(search, currentMonth);
+  const { section, month, location, day } = financeSelection(selection, currentMonth);
   const navigate = (changes: Record<string, string | null>, replace = false) => {
     const next = new URLSearchParams(pendingSearch.current);
     for (const [key, value] of Object.entries(changes)) {
-      if (value === null) next.delete(key);
-      else next.set(key, value);
+      if (value === null) next.delete(param(key));
+      else next.set(param(key), value);
     }
     pendingSearch.current = next;
     setSearch(next, { replace });
@@ -206,8 +209,10 @@ export function FinancePage() {
   const userId = me?.user.id;
   const exportRequest = useRef<AbortController | null>(null);
   useEffect(() => () => { exportRequest.current?.abort(); exportRequest.current = null; }, [userId, month, location]);
-  const q = useQuery({ queryKey: ['finance', month, location], enabled: !checkingPeriod,
-    queryFn: () => command<Finance>('finance_my', { month, location }),
+  const financeKey = partnerId ? ['finance', 'partner', partnerId, month, location] : ['finance', month, location];
+  const q = useQuery({ queryKey: financeKey, enabled: !checkingPeriod,
+    queryFn: () => partnerId ? command<Finance>('manager_partner_finance', { partner: partnerId, month, location })
+      : command<Finance>('finance_my', { month, location }),
     refetchInterval: 120_000 });
   const exp = useMutation({
     mutationFn: ({ report, userId, request, language }: {
@@ -225,12 +230,18 @@ export function FinancePage() {
   useEffect(() => setDrive(previous => previous && previous.userId === userId && previous.finance.month === month
     && previous.finance.location_id === location ? previous : null), [userId, month, location]);
   const availableFinance = !checkingPeriod && !q.error && q.data;
-  const readOnly = !can('revenue.enter') || Boolean(q.data?.partner_status && q.data.partner_status !== 'active');
+  const readOnly = Boolean(partnerId) || !can('revenue.enter') || Boolean(q.data?.partner_status && q.data.partner_status !== 'active');
+  const mayReadRoyaltyHistory = !partnerId || Boolean(me?.assignments.some(assignment =>
+    assignment.scope_type === 'company' && assignment.permissions.includes('royalty.manage')));
+  const mayReadStaffDetails = !partnerId || Boolean(me?.assignments.some(assignment =>
+    assignment.scope_type === 'company' &&
+    (assignment.permissions.includes('staff.view') || assignment.permissions.includes('staff.manage'))));
   const scopeOptions = q.data?.locations ?? [];
   const allPoints = t('Все точки', 'Tüm noktalar');
+  const title = t('Отчёт о прибылях и убытках', 'Kâr ve zarar tablosu');
 
   return <div className="home finance-page">
-    <PageHeader title={t('Отчёт о прибылях и убытках', 'Kâr ve zarar tablosu')} actions={<>
+    {partnerId ? <h2 className="section-title">{title}</h2> : <PageHeader title={title} actions={<>
       <Button disabled={!availableFinance || !userId} loading={exp.isPending} onClick={() => {
         if (!availableFinance || !userId || exportRequest.current) return;
         const request = new AbortController();
@@ -240,9 +251,9 @@ export function FinancePage() {
       <Button disabled={!availableFinance || !userId} onClick={() => {
         if (availableFinance && userId) setDrive({ finance: availableFinance, userId });
       }}>Google Drive</Button>
-    </>} />
-    <ActionError error={exp.error} />
-    {availableFinance && drive && drive.userId === userId && drive.finance.month === month && drive.finance.location_id === location &&
+    </>} />}
+    {!partnerId && <ActionError error={exp.error} />}
+    {!partnerId && availableFinance && drive && drive.userId === userId && drive.finance.month === month && drive.finance.location_id === location &&
       <FinanceDriveDialog period={monthLabel(month, true, locale)} scope={financeScope(drive.finance, language)}
         makeFile={() => makeFinanceReportFile(drive.finance, drive.userId, true, language)} onClose={() => setDrive(null)} />}
     <div className="finance-filters">
@@ -273,26 +284,29 @@ export function FinancePage() {
             expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
             royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
             royaltyHoliday={holiday}
-            royaltyHistory={!f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}
+            royaltyHistory={mayReadRoyaltyHistory && !f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}
             readOnly={readOnly || month > officeMonth} />
         }
-        if (section === 'payroll') return <PayrollDetails finance={f} canOpenTeam={can('staff.manage') || can('staff.view')} />;
+        if (section === 'payroll') return <PayrollDetails finance={f} showStaffDetails={mayReadStaffDetails}
+          canOpenTeam={!partnerId && (can('staff.manage') || can('staff.view'))} />;
         return <FinanceStatement finance={f} />;
       }}
     </DataState>}
   </div>;
 }
 
-function PayrollDetails({ finance: f, canOpenTeam }: { finance: Finance; canOpenTeam: boolean }) {
+function PayrollDetails({ finance: f, showStaffDetails, canOpenTeam }: {
+  finance: Finance; showStaffDetails: boolean; canOpenTeam: boolean;
+}) {
   const { t } = useLocale();
   return <div className="stack">
     <Card title={t('Начисленная зарплата', 'Tahakkuk eden maaş')}
       actions={<Money minor={f.current.payroll_minor} currency={f.currency} short strong />}>
       {!!f.current.payroll_pending && <p>{t(`Смен ждут подтверждения: ${f.current.payroll_pending}`, `Onay bekleyen vardiya: ${f.current.payroll_pending}`)}</p>}
       {f.current.payroll_halves && <PayrollSchedule month={f.month} amounts={f.current.payroll_halves} currency={f.currency} />}
-      {f.by_staff.length === 0 && <p>{t('Начислений сотрудникам за этот месяц нет.', 'Bu ay çalışanlara maaş tahakkuku yok.')}</p>}
+      {showStaffDetails && f.by_staff.length === 0 && <p>{t('Начислений сотрудникам за этот месяц нет.', 'Bu ay çalışanlara maaş tahakkuku yok.')}</p>}
     </Card>
-    {f.by_staff.length > 0 && <Card title={t('По сотрудникам', 'Çalışanlara göre')}
+    {showStaffDetails && f.by_staff.length > 0 && <Card title={t('По сотрудникам', 'Çalışanlara göre')}
       actions={canOpenTeam ? <Link to="/staff" className="link-btn">{t('Сотрудники', 'Çalışanlar')}</Link> : undefined}>
       <ul className="finance-payroll-list">
         {f.by_staff.map(staff => <li key={staff.user_id}>

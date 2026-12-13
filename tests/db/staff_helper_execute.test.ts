@@ -173,6 +173,10 @@ it('preserves the finance, learning and CRM call paths across a native split-own
   }
   const finance = await call<{locations: unknown[]}>(OWNER, 'select public.finance_my(current_date) as result');
   expect(finance.locations.length).toBeGreaterThan(0);
+  const { rows: [financePartner] } = await migrated.query<{ id: string }>("select id from public.partner where code = 'ALPHA'");
+  const managerFinance = await call('fm@demo.example.com',
+   'select public.manager_partner_finance($1,current_date) as result', [financePartner.id]);
+  expect(managerFinance).toEqual(finance);
   const learning = await call<{audience: string}>(STAFF, 'select public.learning_overview() as result');
   expect(learning.audience).toBe('sales');
   const home = await call<{locations: {location_id: string; days_off: string[]}[]}>(
@@ -221,7 +225,8 @@ it('preserves the finance, learning and CRM call paths across a native split-own
   expect((await migrated.query(`select actor,has_table_privilege(actor,'app_private.lead_recontact','select') readable
     from unnest(array['postgres','anon','authenticated']) as actor`)).rows)
    .toEqual([{actor:'postgres',readable:true},{actor:'anon',readable:false},{actor:'authenticated',readable:false}]);
-  for (const fn of ['app_private.fin_month(uuid,uuid[],date,boolean)', 'app_private.expense_rows(uuid,uuid[],date,boolean)']) {
+  for (const fn of ['app_private.fin_month(uuid,uuid[],date,boolean)', 'app_private.expense_rows(uuid,uuid[],date,boolean)',
+    'app_private.partner_finance_report(uuid,date,uuid,boolean,boolean)', 'app_private.partner_finance_royalty(uuid)']) {
    const allowed = await migrated.query<{actor: string; allowed: boolean}>(`
     select actor, has_function_privilege(actor, $1::regprocedure, 'EXECUTE') as allowed
     from unnest(array['postgres','anon','authenticated']) as actor`, [fn]);

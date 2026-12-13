@@ -1,10 +1,10 @@
 // Карточка франчайзи для менеджера сети.
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit3, KeyRound, Landmark, Phone, Plus, Target, UserPlus, X } from 'lucide-react';
 import { formatDate, monthStart } from '../../platform/dates';
-import { ActionError, Badge, Button, Card, DataState, EmptyState, PageHeader } from '../../ui';
+import { ActionError, Badge, Button, Card, DataState, EmptyState, PageHeader, Skeleton } from '../../ui';
 import { CopyCredential } from '../../ui/CredentialFields';
 import { PartnerCardPanel } from './PartnerCard';
 import { useToast } from '../../ui/toast';
@@ -26,6 +26,7 @@ import './partner-page.css';
 
 const sections = [
   { id: 'locations', label: 'Точки' },
+  { id: 'finance', label: 'Финансы' },
   { id: 'contacts', label: 'Контакты' },
   { id: 'terms', label: 'Условия и роялти' },
   { id: 'team', label: 'Команда' },
@@ -35,6 +36,7 @@ const sections = [
 
 const staffPermissions = ['staff.manage', 'staff.view', 'staff.create', 'staff.pay_edit', 'team.manage'];
 const ALL_LOCATIONS = 'all';
+const PartnerFinance = lazy(() => import('../finance/FinancePage').then(({ FinancePage }) => ({ default: FinancePage })));
 
 function changeParams(params: URLSearchParams, fields: Record<string, string | null>) {
   const next = new URLSearchParams(params);
@@ -172,12 +174,16 @@ function PartnerWorkspace({ id }: { id: string }) {
   const [pointHistory, setPointHistory] = useState(false);
   const mayManage = can('org.manage');
   const mayRevenue = can('revenue.read');
+  const companyPermissions = new Set(me?.assignments.filter(assignment => assignment.scope_type === 'company')
+    .flatMap(assignment => assignment.permissions));
+  const mayFinance = companyPermissions.has('org.manage') && companyPermissions.has('revenue.read');
   const mayRoyalty = can('royalty.manage');
   const maySeeRoyalty = mayRoyalty || can('royalty.read');
   const mayTeam = Boolean(me?.assignments.some(a => (a.scope_type === 'company' || a.scope_id === id)
     && a.permissions.some(permission => staffPermissions.includes(permission))));
   const available = sections
-    .filter(section => section.id === 'team' ? mayTeam : section.id === 'locations' || mayManage)
+    .filter(section => section.id === 'team' ? mayTeam : section.id === 'finance' ? mayFinance
+      : section.id === 'locations' || mayManage)
     .map(section => section.id === 'terms' && !maySeeRoyalty ? { ...section, label: 'Условия' } : section);
   const requested = params.get('section');
   const section = available.find(item => item.id === requested) ?? available[0];
@@ -242,6 +248,7 @@ function PartnerWorkspace({ id }: { id: string }) {
                 </>}
               </DataState>
             </>}
+            {section.id === 'finance' && <Suspense fallback={<Skeleton lines={4} />}><PartnerFinance partnerId={id} /></Suspense>}
             {section.id === 'contacts' && <PartnerCardPanel key="contacts" partner={partner} section="contacts" onEditContact={() => setEditing('contacts')} />}
             {section.id === 'terms' && <>
               {mayRoyalty && <div><Link className="btn btn-secondary" to={`/royalty/${partner.id}`}><Landmark size={16} aria-hidden />Роялти по месяцам</Link></div>}
