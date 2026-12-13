@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Тема кабинета</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет с вымышленными данными" height="900"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const storageKey = 'bron.appearance.theme';
+const scenario = params.get('scenario') || 'matrix';
+const role = scenario === 'pending' ? 'pending' : 'staff';
+const colors = {
+  light: { bg: 'rgb(243, 245, 249)', surface: 'rgb(255, 255, 255)', themeColor: '#ffffff', chart: '#2a78d6' },
+  dark: { bg: 'rgb(16, 19, 26)', surface: 'rgb(23, 27, 36)', themeColor: '#171b24', chart: '#3987e5' },
+};
+frame.width = params.get('width') || '390';
+const fixture = new URLSearchParams({ role, text: params.get('text') || '100' });
+if (scenario === 'login') fixture.set('login', 'fresh');
+const path = `/tests/ui/responsive-app.html?${fixture}#${scenario === 'login' ? '/login' : '/'}`;
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function until(read, message) {
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    const value = read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+const read = selector => frame.contentDocument.querySelector(selector);
+const root = () => frame.contentDocument.documentElement;
+const select = () => read('.theme-select select');
+const profile = () => read('button[data-tour-target="profile"]');
+
+async function load() {
+  const previous = frame.contentDocument;
+  if (frame.getAttribute('src') === path) frame.contentWindow.location.reload();
+  else frame.src = path;
+  await until(() => frame.contentDocument !== previous && (scenario === 'login' ? select() : profile()), 'Кабинет не открылся');
+}
+
+async function openSettings() {
+  if (scenario !== 'login') profile().click();
+  return until(select, 'В настройках нет переключателя темы');
+}
+
+function setValue(input, value) {
+  input.value = value;
+  input.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true }));
+}
+
+function checkTheme(theme) {
+  const app = frame.contentWindow;
+  const expected = colors[theme];
+  assert(root().dataset.theme === theme, 'Неверная тема на корневом элементе');
+  assert(app.getComputedStyle(root()).colorScheme === theme, 'Неверная тема у нативных полей');
+  assert(app.getComputedStyle(app.document.body).backgroundColor === expected.bg, 'Фон кабинета не переключился');
+  assert(read('meta[name="theme-color"]').content === expected.themeColor, 'Верхняя панель браузера получила цвет другой темы');
+  const surface = read('.topbar') || read('.login-card .card');
+  assert(app.getComputedStyle(surface).backgroundColor === expected.surface, 'Основная поверхность не переключилась');
+  const sidebar = read('.sidebar');
+  if (sidebar && theme === 'light') {
+    assert(app.getComputedStyle(sidebar).backgroundColor === expected.surface &&
+      app.getComputedStyle(sidebar.querySelector('.brand')).color === 'rgb(15, 15, 17)', 'Светлая боковая панель или логотип не читаются');
+  }
+  const chart = app.document.createElement('span');
+  chart.className = 'viz-root';
+  chart.hidden = true;
+  app.document.body.append(chart);
+  assert(app.getComputedStyle(chart).getPropertyValue('--series-1').trim() === expected.chart, 'Палитра графиков не переключилась');
+  chart.remove();
+  const dialog = read('dialog[open]');
+  assert(root().scrollWidth <= root().clientWidth + 1 && (!dialog || dialog.scrollWidth <= dialog.clientWidth + 1), 'Оформление выходит за ширину экрана');
+}
+
+try {
+  localStorage.removeItem(storageKey);
+  await load();
+  checkTheme('light');
+  const input = await openSettings();
+  assert(input.value === 'light' && input.labels[0]?.textContent.includes('Тема'), 'Переключатель не показывает светлую тему');
+  if (scenario === 'locale') {
+    setValue(read('dialog[open] .language-select select'), 'tr');
+    await until(() => root().lang === 'tr' && select()?.labels[0]?.textContent.includes('Tema'), 'Настройка темы недоступна на турецком');
+    assert([...select().options].map(option => option.textContent).join('/') === 'Açık/Koyu', 'Варианты темы не переведены');
+  }
+  setValue(select(), 'dark');
+  await until(() => localStorage.getItem(storageKey) === 'dark', 'Не сохранился выбор тёмной темы');
+  checkTheme('dark');
+
+  if (scenario === 'persist' || scenario === 'login') {
+    await load();
+    checkTheme('dark');
+    assert((await openSettings()).value === 'dark', 'Переключатель потерял сохранённый выбор');
+  }
+
+  setValue(select(), 'light');
+  await until(() => localStorage.getItem(storageKey) === 'light', 'Не сохранился выбор светлой темы');
+  checkTheme('light');
+  if (scenario === 'persist') {
+    await load();
+    checkTheme('light');
+    localStorage.setItem(storageKey, 'неизвестное значение');
+    await load();
+    checkTheme('light');
+  }
+  result.dataset.status = 'passed';
+  result.textContent = 'Проверка темы пройдена.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>

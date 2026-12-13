@@ -1,4 +1,4 @@
-.language-select {
+:is(.language-select, .theme-select) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -7,13 +7,13 @@
   min-width: 0;
 }
 
-.language-control {
+:is(.language-control, .theme-control) {
   position: relative;
   min-width: 0;
   max-width: 100%;
 }
 
-.language-control::after {
+:is(.language-control, .theme-control)::after {
   content: '';
   position: absolute;
   inset-inline-end: 14px;
@@ -26,7 +26,7 @@
   pointer-events: none;
 }
 
-.language-select select {
+:is(.language-select, .theme-select) select {
   appearance: none;
   max-width: 100%;
   min-height: var(--touch);
@@ -39,5 +39,5 @@
 }
 
 @media (forced-colors: active) {
-  .language-control::after { color: ButtonText; }
+  :is(.language-control, .theme-control)::after { color: ButtonText; }
 }

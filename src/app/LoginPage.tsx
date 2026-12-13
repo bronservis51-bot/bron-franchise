@@ -14,6 +14,7 @@ import { config } from '../platform/config';
 import { connectionSummary } from '../platform/connection';
 import { useLocale } from '../platform/locale';
 import { LanguageSelect } from '../ui/LanguageSelect';
+import { ThemeSelect } from '../ui/ThemeSelect';
 
 export function LoginPage() {
   const { status, signIn } = useSession();
@@ -52,7 +53,10 @@ export function LoginPage() {
       <div className="login-card">
         <header className="login-heading">
           <LogoFull height={38} />
-          <LanguageSelect automatic />
+          <div className="login-preferences">
+            <LanguageSelect automatic />
+            <ThemeSelect />
+          </div>
         </header>
         <AppUpdateBanner />
         {config.appEnv === 'staging' && <p className="alert tone-info">
