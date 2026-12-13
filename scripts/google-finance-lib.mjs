@@ -3,6 +3,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERMISSION_ID = /^[A-Za-z0-9_-]{1,160}$/;
 const OWNER = 'bron-finance-export';
 const LAYOUT = 'bron-finance-layout-v1';
+const REPORT_FILTER = 'bron-finance-report-filter';
 const TYPES = {
   plan: 'План', revenue: 'Выручка', day_off: 'Выходной', payroll: 'Зарплата',
   expense: 'Расход', royalty: 'Роялти по ставке', royalty_adjustment: 'Корректировка роялти',
@@ -180,6 +181,8 @@ function bodyRequests(sheetId, layout, startRowIndex, endRowIndex) {
 export function reportSheetRequests(report, existing) {
   const requests = [];
   let nextId = Math.max(0, ...existing.map(sheet => sheet.properties.sheetId)) + 1;
+  const filterViewIds = new Set(existing.flatMap(sheet => (sheet.filterViews ?? []).map(view => view.filterViewId)));
+  let nextFilterViewId = 1;
   const owned = existing.filter(item => item.developerMetadata?.some(entry => entry.metadataKey === OWNER));
   const allowed = new Set(report.sheets.map(sheet => sheet.owner));
   if (owned.some(item => item.developerMetadata.some(entry => entry.metadataKey === OWNER && !allowed.has(entry.metadataValue)))) {
@@ -199,6 +202,8 @@ export function reportSheetRequests(report, existing) {
     const sheetId = current?.sheetId ?? nextId++;
     const rowCount = Math.max(currentGrid?.rowCount ?? 100, sheet.rows.length, sheet.headers + 1);
     const columnCount = Math.max(currentGrid?.columnCount ?? 0, width);
+    const reportRange = { sheetId, startRowIndex: sheet.headers - 1, startColumnIndex: 0, endColumnIndex: width };
+    const filterMarkers = managedTab?.developerMetadata.filter(entry => entry.metadataKey === REPORT_FILTER) ?? [];
     if (!current) {
       requests.push({ addSheet: { properties: { sheetId, title: sheet.title,
         gridProperties: { rowCount, columnCount, frozenRowCount: sheet.headers } } } });
@@ -219,15 +224,26 @@ export function reportSheetRequests(report, existing) {
     if (startRow < rowCount) requests.push(...bodyRequests(sheetId, sheet.layout, startRow, rowCount));
     if (initializeLayout) {
       requests.push(...headerRequests(sheetId, sheet, width));
-      // An unbounded lower edge includes rows added by later snapshots.
-      const range = { sheetId, startRowIndex: sheet.headers - 1, startColumnIndex: 0, endColumnIndex: width };
-      if (!current) requests.push({ setBasicFilter: { filter: { range } } });
       // A separate view leaves a collaborator's basic filter alone, even if set after the metadata read.
-      else if (!managedTab.basicFilter && !managedTab.filterViews?.length && !managedTab.tables?.length) {
-        requests.push({ addFilterView: { filter: { title: 'Фильтр отчёта', range } } });
+      if (!filterMarkers.length && !managedTab?.basicFilter && !managedTab?.filterViews?.length && !managedTab?.tables?.length) {
+        while (filterViewIds.has(nextFilterViewId)) nextFilterViewId++;
+        const filterViewId = nextFilterViewId++;
+        requests.push({ addFilterView: { filter: { filterViewId, title: 'Фильтр отчёта', range: { ...reportRange, endRowIndex: rowCount } } } });
+        requests.push(sheetMetadata(sheetId, REPORT_FILTER, String(filterViewId)));
       }
       requests.push(sheetMetadata(sheetId, LAYOUT, '1'));
     }
+    if (filterMarkers.length !== 1) continue;
+    const view = managedTab.filterViews?.find(item => Number.isInteger(item.filterViewId)
+      && String(item.filterViewId) === filterMarkers[0].metadataValue);
+    const range = view?.range;
+    if (!range || view.namedRangeId || view.tableId || (range.sheetId ?? 0) !== sheetId
+      || (range.startRowIndex ?? 0) !== reportRange.startRowIndex || (range.startColumnIndex ?? 0) !== reportRange.startColumnIndex
+      || range.endColumnIndex !== width || !Number.isInteger(range.endRowIndex)
+      || range.endRowIndex < sheet.headers || range.endRowIndex >= rowCount) continue;
+    requests.push({ updateFilterView: {
+      filter: { filterViewId: view.filterViewId, range: { ...reportRange, endRowIndex: rowCount } }, fields: 'range',
+    } });
   }
   return requests;
 }
