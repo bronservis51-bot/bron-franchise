@@ -28,43 +28,50 @@ function multiPointFixture(params: URLSearchParams, location: FixturePoint, part
   }
 
   const shifts = new Map<string, ReturnType<typeof makeShift>>();
-  if (scenario === 'expired') {
+  if (scenario === 'closed-earlier') {
     const closedAt = new Date(Date.now() - 6 * 60_000).toISOString();
     shifts.set(key(points[0].id, today), makeShift(points[0], today, 12500, 7500, true, closedAt));
   }
   if (scenario === 'history-correction') {
     const closedAt = new Date().toISOString();
-    const expiredAt = new Date(Date.now() - 6 * 60_000).toISOString();
     const formerPoint = { ...location, id: 'qa-location-former', name: 'Вымышленная бывшая точка' };
-    const expired = makeShift(points[0], yesterday, 41000, 23000, true, expiredAt);
+    const previous = makeShift(points[0], yesterday, 41000, 23000, true, `${yesterday}T18:00:00Z`);
     const first = makeShift(points[0], today, 12500, 7500, true, closedAt);
     const target = { ...makeShift(points[1], today, 25000, 6000, false, closedAt), revision: 4 };
     const former = makeShift(formerPoint, today, 98000, 0, false, closedAt);
-    for (const shift of [expired, first, target, former]) {
+    const earlier = makeShift(points[0], '2026-07-14', 32000, 9000, true, '2026-07-14T18:00:00Z');
+    const earlierOtherPoint = makeShift(points[1], '2026-07-14', 10000, 20000, false, '2026-07-14T19:00:00Z');
+    const anotherDay = makeShift(points[0], '2026-07-16', 60000, 12000, true, '2026-07-16T18:00:00Z');
+    for (const shift of [previous, first, target, former, earlier, earlierOtherPoint, anotherDay]) {
       shifts.set(key(shift.location_id, shift.day), shift);
     }
   }
 
-  function totals() {
-    const all = [...shifts.values()];
+  const shiftsInMonth = (month: string) => [...shifts.values()].filter(shift => shift.day.slice(0, 7) === month.slice(0, 7));
+
+  function totals(monthShifts: ReturnType<typeof makeShift>[]) {
     return {
-      month_earned_minor: all.reduce((sum, shift) => sum + shift.earned_minor, 0),
-      month_revenue_minor: all.reduce((sum, shift) => sum + shift.total_minor, 0),
-      month_shifts: all.filter(shift => shift.counts_as_exit).length,
+      month_earned_minor: monthShifts.reduce((sum, shift) => sum + shift.earned_minor, 0),
+      month_revenue_minor: monthShifts.reduce((sum, shift) => sum + shift.total_minor, 0),
+      month_shifts: monthShifts.filter(shift => shift.counts_as_exit).length,
     };
   }
 
   return (name: string | undefined, args: Record<string, unknown>): Response | null => {
-    if (name === 'staff_home') return Response.json({
-      month: `${today.slice(0, 7)}-01`, today, currency: location.currency, partner_name: partner.name,
-      rate_bp: pay.rate_bp, shift_fee_minor: pay.fee_minor, pay_policy: pay, use_partner_motivation: false,
-      open_shift: null, employee_kind: 'employee', ...totals(), shifts: [...shifts.values()],
-      locations: points.map(point => ({
-        location_id: point.id, location_name: point.name, currency: point.currency, today,
-        my_today: shifts.get(key(point.id, today)) ?? null, my_yesterday: shifts.get(key(point.id, yesterday)) ?? null,
-        pay_today: { ...pay, fee_minor: shifts.size ? 0 : pay.fee_minor, additional_point: shifts.size > 0 },
-      })),
-    });
+    if (name === 'staff_home') {
+      const month = `${String(args.p_month ?? today).slice(0, 7)}-01`;
+      const monthShifts = shiftsInMonth(month);
+      return Response.json({
+        month, today, currency: location.currency, partner_name: partner.name,
+        rate_bp: pay.rate_bp, shift_fee_minor: pay.fee_minor, pay_policy: pay, use_partner_motivation: false,
+        open_shift: null, employee_kind: 'employee', ...totals(monthShifts), shifts: monthShifts,
+        locations: points.map(point => ({
+          location_id: point.id, location_name: point.name, currency: point.currency, today,
+          my_today: shifts.get(key(point.id, today)) ?? null, my_yesterday: shifts.get(key(point.id, yesterday)) ?? null,
+          pay_today: { ...pay, fee_minor: shifts.size ? 0 : pay.fee_minor, additional_point: shifts.size > 0 },
+        })),
+      });
+    }
     const conflict = (details: string) => Response.json({ message: 'version-conflict', details }, { status: 409 });
     if (name === 'shift_submit') {
       const point = points.find(item => item.id === args.p_location);
@@ -75,20 +82,19 @@ function multiPointFixture(params: URLSearchParams, location: FixturePoint, part
       const firstExit = ![...shifts.values()].some(shift => shift.day === date);
       const shift = makeShift(point, date, Number(args.p_cash), Number(args.p_card), firstExit, new Date().toISOString());
       shifts.set(shiftKey, shift);
-      return Response.json({ shift, currency: location.currency, ...totals() });
+      return Response.json({ shift, currency: location.currency, ...totals(shiftsInMonth(shift.day)) });
     }
     if (name === 'shift_close_versioned') {
       const shift = [...shifts.values()].find(item => item.id === args.p_shift);
       if (!shift || shift.revision !== args.p_expected_revision) return conflict('Смена уже изменена. Обновите данные.');
       if (!points.some(point => point.id === shift.location_id)) return conflict('Точка больше не назначена.');
-      if (Date.now() >= Date.parse(shift.closed_at) + 5 * 60_000) return conflict('Срок исправления истёк.');
       const cash = Number(args.p_cash);
       const card = Number(args.p_card);
       Object.assign(shift, {
         revision: shift.revision + 1, cash_minor: cash, card_minor: card, total_minor: cash + card,
         comment: args.p_comment ?? null, earned_minor: shift.shift_fee_minor + Math.round((cash + card) / 10),
       });
-      return Response.json({ shift, currency: location.currency, ...totals() });
+      return Response.json({ shift, currency: location.currency, ...totals(shiftsInMonth(shift.day)) });
     }
     return null;
   };

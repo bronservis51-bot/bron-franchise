@@ -160,16 +160,23 @@ try {
     'Вторая запись задублировала первую либо добавила второй оплачиваемый выход');
   assert(receipts().every(receipt => receipt.querySelector('time')?.dateTime === sameDay), 'Подтверждения получены за разные даты');
 
-  await load('expired');
+  await load('closed-earlier');
   await openForm();
-  const expiredDate = await choosePoint(firstPoint);
-  assert(expiredDate.value === sameDay, 'Старая сдача подменила выбранную дату');
-  await until(() => /руководител|франчайзи/i.test(form()?.textContent ?? ''), 'Не объяснено, к кому обратиться после истечения срока');
-  assert(!button(form(), 'Исправить смену') && button(form(), 'Закрыть смену')?.disabled, 'Просроченная смена доступна для редактирования или повторной сдачи');
+  const earlierDate = await choosePoint(firstPoint);
+  assert(earlierDate.value === sameDay, 'Старая сдача подменила выбранную дату');
+  const editEarlier = await until(() => {
+    const action = button(form(), 'Исправить смену');
+    return action && !action.disabled && action;
+  }, 'Смена перестала быть доступна спустя несколько минут');
+  assert(button(form(), 'Закрыть смену')?.disabled, 'Сданная смена доступна для повторной сдачи');
+  editEarlier.click();
+  const earlierDialog = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
+    'Ранее сданная смена не открылась');
+  assert(earlierDialog.querySelector('.staff-payments input')?.value === '125', 'В открытой смене показана другая выручка');
   const root = frame.contentDocument.documentElement;
   assert(root.scrollWidth <= root.clientWidth + 1 && form().scrollWidth <= form().clientWidth + 1,
     'Диалог или страница выходят за ширину экрана');
-  result.textContent = 'PASS. Две точки за одну дату, версия исправления и истечение срока.';
+  result.textContent = 'PASS. Две точки за одну дату, версия исправления и правка ранее сданной смены.';
 } catch (error) {
   result.textContent = `FAIL. ${error.message}`;
 }

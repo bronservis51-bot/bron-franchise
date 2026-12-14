@@ -14,8 +14,8 @@ const closeLabel = 'Закрыть смену';
 const cancelLabel = 'Отменить открытие';
 const queuedMessage = 'Итог сохранён на телефоне';
 const conflictMessage = 'Смена уже изменена. Сверьте суммы.';
-const expiredMessage = 'Пять минут после сдачи выручки истекли. Исправление доступно руководителю';
-const correctionScenario = ['correction', 'correction-expired', 'correction-refresh-error', 'correction-discard'].includes(scenario);
+const delayedCorrection = scenario === 'correction-late';
+const correctionScenario = ['correction', 'correction-refresh-error', 'correction-discard'].includes(scenario) || delayedCorrection;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function until(read, failure, timeout = 5000) {
@@ -58,9 +58,8 @@ async function check() {
       attempts.push(JSON.parse(init.body));
       if (connection === 'lost') return Promise.reject(new TypeError('Failed to fetch'));
       if (connection === 'conflict') return Promise.resolve(app.Response.json({message: 'version-conflict', details: conflictMessage}, {status: 409}));
-      if (connection === 'expired') return Promise.resolve(app.Response.json({message: 'period-locked', details: expiredMessage}, {status: 409}));
     }
-    if ((holdDiscardRefresh || (scenario === 'sync' && attempts.length >= 2) || (scenario === 'correction' && attempts.length >= 3)) &&
+    if ((holdDiscardRefresh || (scenario === 'sync' && attempts.length >= 2) || ((scenario === 'correction' || delayedCorrection) && attempts.length >= 3)) &&
         url.pathname.endsWith('/rpc/staff_home')) {
       return homeRefresh.then(() => fetchFixture(request, init));
     }
@@ -129,36 +128,33 @@ async function check() {
     assert(attempts[1].p_cash === '17500' && attempts[1].p_expected_revision === 1 && attempts[1].p_shift === attempts[0].p_shift,
       'В очередь попало исправление другой смены или версии');
 
-    connection = scenario === 'correction-expired' ? 'expired' : scenario === 'correction-discard' ? 'conflict' : 'online';
-    if (connection === 'expired') {
+    connection = scenario === 'correction-discard' ? 'conflict' : 'online';
+    if (delayedCorrection) {
       const currentTime = app.Date.now;
       app.Date.now = () => currentTime() + 6 * 60_000;
     }
     online(true);
     app.dispatchEvent(new app.Event('focus'));
-    if (connection === 'expired' || connection === 'conflict') {
+    if (connection === 'conflict') {
       await until(() => confirmedReceipt()?.textContent.includes('Исправление выручки требует сверки'), 'Отказ сервера скрыт на карточке');
-      assert((connection === 'expired' ? !edit() : edit()?.disabled) && !pendingReceipt(),
+      assert(edit()?.disabled && !pendingReceipt(),
         'Отклонённая правка доступна или показана как новая отправка');
       queueButton().click();
-      const errorText = connection === 'expired' ? expiredMessage : conflictMessage;
       const queueDialog = await until(() => {
         const dialog = doc.querySelector('dialog[open]');
-        return dialog?.textContent.includes(errorText) && dialog;
+        return dialog?.textContent.includes(conflictMessage) && dialog;
       }, 'Причина отказа отсутствует в очереди');
-      if (connection === 'conflict') {
-        queueDialog.querySelector('.queue-recovery').open = true;
-        button(queueDialog, 'Скачать копию').click();
-        const remove = button(queueDialog, 'Копия сохранена — удалить из очереди');
-        await until(() => !remove.disabled, 'Нельзя убрать исправление после сохранения копии');
-        holdDiscardRefresh = true;
-        remove.click();
-        await until(() => !button(queueDialog, 'Копия сохранена — удалить из очереди'), 'Не удалось удалить отклонённое исправление');
-        button(queueDialog, 'Закрыть').click();
-        await until(() => confirmedReceipt()?.textContent.includes('Проверяем статус отправки исправления'), 'Статус исчез до сверки после удаления');
-        assert(edit()?.disabled, 'После удаления исправление доступно до обновления смены');
-        releaseHomeRefresh();
-      }
+      queueDialog.querySelector('.queue-recovery').open = true;
+      button(queueDialog, 'Скачать копию').click();
+      const remove = button(queueDialog, 'Копия сохранена — удалить из очереди');
+      await until(() => !remove.disabled, 'Нельзя убрать исправление после сохранения копии');
+      holdDiscardRefresh = true;
+      remove.click();
+      await until(() => !button(queueDialog, 'Копия сохранена — удалить из очереди'), 'Не удалось удалить отклонённое исправление');
+      button(queueDialog, 'Закрыть').click();
+      await until(() => confirmedReceipt()?.textContent.includes('Проверяем статус отправки исправления'), 'Статус исчез до сверки после удаления');
+      assert(edit()?.disabled, 'После удаления исправление доступно до обновления смены');
+      releaseHomeRefresh();
     } else {
       await until(() => confirmedReceipt()?.textContent.includes('Проверяем статус отправки исправления'), 'Статус исчез до обновления смены');
       assert(edit()?.disabled, 'Исправление доступно до обновления версии с сервера');
@@ -172,13 +168,11 @@ async function check() {
         releaseHomeRefresh();
       }
     }
-    if (connection !== 'expired') {
-      await until(() => edit() && !edit().disabled && !queueButton(), 'После подтверждения очередь осталась заблокированной');
-      edit().click();
-      const reopened = await until(() => doc.querySelector('dialog[open]'), 'Исправленная смена не открылась');
-      assert(reopened.querySelector('input[inputmode="decimal"]').value === (connection === 'conflict' ? '125' : '175'),
-        'После сверки открылась неверная версия выручки');
-    }
+    await until(() => edit() && !edit().disabled && !queueButton(), 'После подтверждения очередь осталась заблокированной');
+    edit().click();
+    const reopened = await until(() => doc.querySelector('dialog[open]'), 'Исправленная смена не открылась');
+    assert(reopened.querySelector('input[inputmode="decimal"]').value === (connection === 'conflict' ? '125' : '175'),
+      'После сверки открылась неверная версия выручки');
     assert(attempts[1].p_operation === attempts[2].p_operation && attempts[2].p_expected_revision === 1,
       'Повтор исправления изменил ключ или версию операции');
     checkGeometry();
