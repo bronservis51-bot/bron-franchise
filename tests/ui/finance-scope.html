@@ -123,7 +123,7 @@ try {
     const report = doc.querySelector('.finance-statement');
     const lines = [...report.querySelectorAll('dt > span')].map(node => node.textContent);
     assert(lines.includes('Чистая прибыль') && lines.includes('Роялти по ставке'), 'нет результата или расчётного роялти');
-    assert(report.querySelector('[data-row="result"] small')?.textContent === 'По внесённой выручке и расходам', 'нет пояснения об исходных данных');
+    assert(!report.querySelector('[data-row="result"] small'), 'под итогом осталась подпись');
     assert(lines.includes('Бухгалтерия') && lines.includes('Всего расходов'), 'исчезла фактическая статья или итог расходов');
     assert(['Наличные', 'Карта', 'Способ оплаты не указан'].every(method => lines.includes(method)), 'нет расшифровки выручки');
     assert(report.querySelector('[data-row="article:Бухгалтерия"] small')?.textContent === 'Регулярные', 'потерялся признак регулярного расхода');

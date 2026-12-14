@@ -37,7 +37,7 @@ describe('monthly operating statement', () => {
     ]);
     expect(rows.find(row => row.label === 'Аренда')?.detail).toBe('Есть регулярные');
     expect(rows.find(row => row.label === 'Нестандартная статья')?.detail).toBe('Регулярные');
-    expect(rows.at(-1)?.detail).toBe('По внесённой выручке и расходам');
+    expect(rows.at(-1)?.detail).toBeUndefined();
   });
 
   it('labels unclassified historic revenue without fabricating cash or card for inconsistent data', () => {

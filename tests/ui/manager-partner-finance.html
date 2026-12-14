@@ -114,7 +114,7 @@ try {
   await until(() => digitTotal() === '2480', 'Отчёт по всем точкам не показал итог выбранного франчайзи');
   assert(finance().querySelector('h2')?.textContent === 'Отчёт о прибылях и убытках', 'Не показан общий отчёт ОПиУ');
   assert(resultRow().querySelector('dt > span').textContent === 'Чистая прибыль' &&
-    resultRow().querySelector('dt > small').textContent === 'По внесённой выручке и расходам', 'Потеряны названия отчёта владельца');
+    !resultRow().querySelector('dt > small'), 'Подпись или заголовок итога отличаются от отчёта франчайзи');
   assert(reads.some(read => read.partnerId === partner.id && read.scope === null && read.month === currentMonth),
     'Общий отчёт запрошен в другой области');
   assert(!control(finance(), 'Excel') && !control(finance(), 'Google Drive'), 'Менеджеру показаны действия экспорта партнёра');
