@@ -17,11 +17,11 @@ type OpenNotice = { opener: HTMLButtonElement } & (
 type SheetDrag = { pointerId: number; x: number; y: number; height: number; offset: number; moved: boolean };
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const shiftBadge = { emoji: '🧾', tone: 'blue' } as const;
+const shiftEmoji = '🧾';
 const movementTolerance = 6;
 
-function NotificationSheet({ title, badge, opener, onClose, children }: {
-  title: string; badge: Pick<ReleaseUpdate, 'emoji' | 'tone'>; opener: HTMLButtonElement; onClose: () => void; children: ReactNode;
+function NotificationSheet({ title, emoji, opener, onClose, children }: {
+  title: string; emoji: string; opener: HTMLButtonElement; onClose: () => void; children: ReactNode;
 }) {
   const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -186,7 +186,7 @@ function NotificationSheet({ title, badge, opener, onClose, children }: {
       'Genişletmek için tutamacı yukarı, küçültmek için aşağı sürükleyin veya ok tuşlarını kullanın.')}</span>
     <div className="dialog-frame" tabIndex={0}>
       <header className="notification-sheet-header">
-        <span className="notification-emoji" data-tone={badge.tone} aria-hidden>{badge.emoji}</span>
+        <span className="notification-emoji" aria-hidden>{emoji}</span>
         <h2 id={titleId}>{title}</h2>
       </header>
       <div className="dialog-body">{children}</div>
@@ -199,7 +199,7 @@ function ShiftCorrectionCard({ item, onOpen }: { item: ShiftCorrectionNotice; on
   const unread = item.read_at === null;
   return <button type="button" className="notification-card notification-event" aria-haspopup="dialog"
     onClick={event => onOpen(event.currentTarget)}>
-    <span className="notification-emoji" data-tone={shiftBadge.tone} aria-hidden>{shiftBadge.emoji}</span>
+    <span className="notification-emoji" aria-hidden>{shiftEmoji}</span>
     <span className="notification-card-copy">
       <strong className="notification-card-title">{t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi')}</strong>
       <span className="notification-card-description">
@@ -299,7 +299,7 @@ export function NotificationsPage() {
       }}</DataState>
     </section>
     <ReleaseUpdates onOpen={(update, opener) => setSelected({ kind: 'update', update, opener })} />
-    {sheet && <NotificationSheet opener={sheet.opener} onClose={close} badge={sheet.kind === 'shift' ? shiftBadge : sheet.update}
+    {sheet && <NotificationSheet opener={sheet.opener} onClose={close} emoji={sheet.kind === 'shift' ? shiftEmoji : sheet.update.emoji}
       title={sheet.kind === 'shift' ? t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi') : t(...sheet.update.title)}>
       {sheet.kind === 'shift' ? <>
         <ActionError error={sheetError} />

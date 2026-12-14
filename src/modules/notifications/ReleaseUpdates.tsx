@@ -9,12 +9,10 @@ import appearanceLight from './assets/appearance-light.webp';
 import appearanceDark from './assets/appearance-dark.webp';
 
 type Text = readonly [russian: string, turkish: string];
-export type NotificationTone = 'blue' | 'mint' | 'violet' | 'amber';
 
 export interface ReleaseUpdate {
   id: string;
   emoji: string;
-  tone: NotificationTone;
   title: Text;
   description: Text;
   changes?: Text[];
@@ -25,7 +23,6 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'sheet-and-motion',
     emoji: '🔔',
-    tone: 'violet',
     title: ['Новый вид уведомлений', 'Bildirimlerin yeni görünümü'],
     description: ['Новые сообщения отмечены синей точкой, подробности открываются снизу.',
       'Yeni bildirimler mavi noktayla işaretlenir, ayrıntılar alttan açılır.'],
@@ -40,7 +37,6 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'appearance-theme',
     emoji: '🎨',
-    tone: 'violet',
     title: ['Светлая и тёмная темы', 'Açık ve koyu temalar'],
     description: ['Оформление кабинета можно выбрать в профиле.', 'Panelin görünümünü profilden seçebilirsiniz.'],
     changes: [
@@ -57,7 +53,6 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'google-finance-readability',
     emoji: '📊',
-    tone: 'mint',
     title: ['Финансовая выгрузка в Google Таблицах', 'Google E-Tablolar’da finans raporu'],
     description: ['В сводке и операциях закреплены заголовки и доступен фильтр отчёта.',
       'Özet ve işlem sayfalarında başlıklar sabitlendi ve rapor filtresi eklendi.'],
@@ -65,7 +60,6 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'manager-partner-finance',
     emoji: '💼',
-    tone: 'blue',
     title: ['ОПиУ франчайзи в кабинете менеджера сети', 'Ağ yöneticisi için franchise gelir tablosu'],
     description: ['Менеджер сети может открыть отчёт по месяцу и точке.', 'Ağ yöneticisi aylık ve mağaza bazında rapor açabilir.'],
     changes: [
@@ -81,7 +75,6 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'staff-revenue-correction',
     emoji: '✏️',
-    tone: 'amber',
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
     description: ['Выручку своей смены можно исправить в первые пять минут.', 'Kendi vardiyanızın cirosunu ilk beş dakika içinde düzeltebilirsiniz.'],
     changes: [
@@ -100,7 +93,6 @@ const updates: ReleaseUpdate[] = [
   {
     id: 'finance-dates-all-locations',
     emoji: '📍',
-    tone: 'blue',
     title: ['Сводка по точкам, ОПиУ и ввод дат', 'Mağaza özeti, gelir tablosu ve tarih girişi'],
     description: ['Общий итог по точкам и подсказка формата даты.', 'Tüm mağazalar için toplam ve tarih biçimi ipucu.'],
     changes: [
@@ -141,7 +133,7 @@ export function ReleaseUpdates({ onOpen }: { onOpen: (update: ReleaseUpdate, ope
       {updates.map(update => update.changes?.length || update.images?.length ?
         <button key={update.id} type="button" className="notification-card notification-update" data-update-id={update.id}
           aria-haspopup="dialog" onClick={event => onOpen(update, event.currentTarget)}>
-          <span className="notification-emoji" data-tone={update.tone} aria-hidden="true">{update.emoji}</span>
+          <span className="notification-emoji" aria-hidden="true">{update.emoji}</span>
           <span className="notification-card-copy">
             <strong className="notification-card-title">{t(...update.title)}</strong>
             <span className="notification-card-description">{t(...update.description)}</span>
@@ -149,7 +141,7 @@ export function ReleaseUpdates({ onOpen }: { onOpen: (update: ReleaseUpdate, ope
           <ChevronRight className="notification-card-arrow" size={14} aria-hidden />
         </button> :
         <article key={update.id} className="notification-card notification-update" data-update-id={update.id}>
-          <span className="notification-emoji" data-tone={update.tone} aria-hidden="true">{update.emoji}</span>
+          <span className="notification-emoji" aria-hidden="true">{update.emoji}</span>
           <div className="notification-card-copy">
             <h3 className="notification-card-title">{t(...update.title)}</h3>
             <p className="notification-card-description">{t(...update.description)}</p>
