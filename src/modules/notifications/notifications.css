@@ -1,25 +1,26 @@
-.notifications-page { max-width: 760px; }
-.notification-section + .notification-section { margin-block-start: var(--space-6); }
+.notifications-page { max-width: 680px; }
+.notification-section + .notification-section { margin-block-start: var(--space-5); }
 .notification-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-block-end: var(--space-3);
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
 }
-.notification-section h2 { margin: 0; }
-.notification-list { display: grid; gap: var(--space-3); }
+.notification-section h2 { margin: 0; font-size: var(--fs-l); }
+.notification-list { display: grid; gap: var(--space-2); }
 .notification-card {
   display: grid;
   width: 100%;
   min-width: 0;
+  min-height: var(--touch);
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-3);
+  gap: var(--space-2);
   align-items: center;
-  padding: var(--space-4);
+  padding: 10px var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-l);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
   text-align: start;
@@ -32,32 +33,28 @@ button.notification-card {
 @media (hover: hover) {
   button.notification-card:hover { border-color: var(--border-strong); background: var(--surface-2); }
 }
-.notification-card-copy { display: grid; gap: var(--space-1); min-width: 0; }
-.notification-card-title { margin: 0; font-size: var(--fs-l); line-height: 1.3; font-weight: 650; }
-.notification-card-description { margin: 0; color: var(--text-2); }
+.notification-card-copy { display: grid; gap: 2px; min-width: 0; }
+.notification-card-title { margin: 0; font-size: var(--fs); line-height: 1.3; font-weight: 650; }
+.notification-card-description { margin: 0; color: var(--text-2); font-size: var(--fs-s); line-height: 1.4; }
+.notification-card-description time { white-space: nowrap; }
 .notification-emoji {
   display: grid;
   place-items: center;
   align-self: start;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius);
-  background: var(--primary-weak);
-  font: 20px/1 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  width: 24px;
+  height: 24px;
+  font: 18px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
-.notification-emoji[data-tone="mint"] { background: var(--success-weak); }
-.notification-emoji[data-tone="violet"] { background: color-mix(in srgb, var(--surface) 85%, var(--link)); }
-.notification-emoji[data-tone="amber"] { background: var(--warning-weak); }
 .notification-event .notification-card-description {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.notification-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); color: var(--text-2); font-size: var(--fs-s); }
-.notification-unread { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--link); font-weight: 650; }
-.notification-unread::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
-.notification-card-arrow { color: var(--link); }
+.notification-card-end { display: grid; grid-template-columns: 8px 14px; align-items: center; gap: 6px; }
+.notification-card-end .notification-card-arrow { grid-column: 2; }
+.notification-unread { width: 8px; height: 8px; border-radius: 50%; background: var(--link); }
+.notification-card-arrow { color: var(--text-3); }
 
 /* The native modal locks background scrolling and keeps the sheet in the top layer. */
 dialog.dialog.notification-sheet {
@@ -112,6 +109,7 @@ dialog.dialog.notification-sheet[data-dragging] {
   border-block-end: 1px solid var(--border);
 }
 .notification-sheet-header h2 { overflow-wrap: anywhere; }
+.notification-sheet-header .notification-emoji { align-self: center; }
 .notification-sheet .dialog-frame {
   display: block;
   overflow: hidden auto;

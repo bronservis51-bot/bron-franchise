@@ -67,19 +67,6 @@
 .shift-receipt-pay > .num, .staff-month-total > .num { font-size: var(--fs-xl); }
 .staff-month-summary .faint { font-size: var(--fs-s); }
 
-@media (prefers-reduced-motion: no-preference) {
-  .shift-receipt[data-close-confirmation] .shift-receipt-pay > .num { animation: shift-close-amount 160ms ease-out; }
-  .shift-receipt[data-close-confirmation] .shift-receipt-identity svg { animation: shift-close-check 160ms ease-out; }
-}
-@keyframes shift-close-amount {
-  from { opacity: 0.6; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes shift-close-check {
-  from { opacity: 0.5; transform: scale(0.85); }
-  to { opacity: 1; transform: scale(1); }
-}
-
 .staff-history-fold summary { cursor: pointer; min-height: var(--touch); padding-block: var(--space-2); font-weight: 650; }
 .staff-history-list { list-style: none; padding: 0; margin: 0; }
 .staff-history-row { padding-block: var(--space-3); border-top: 1px solid var(--border); }

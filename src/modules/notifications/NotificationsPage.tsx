@@ -196,18 +196,23 @@ function NotificationSheet({ title, badge, opener, onClose, children }: {
 
 function ShiftCorrectionCard({ item, onOpen }: { item: ShiftCorrectionNotice; onOpen: (opener: HTMLButtonElement) => void }) {
   const { t, locale } = useLocale();
+  const unread = item.read_at === null;
   return <button type="button" className="notification-card notification-event" aria-haspopup="dialog"
     onClick={event => onOpen(event.currentTarget)}>
     <span className="notification-emoji" data-tone={shiftBadge.tone} aria-hidden>{shiftBadge.emoji}</span>
     <span className="notification-card-copy">
       <strong className="notification-card-title">{t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi')}</strong>
-      <span className="notification-card-description">{item.employee_name} · {item.location_name}</span>
-      <span className="notification-card-meta">
-        <time dateTime={item.shift_day}>{formatDate(item.shift_day, locale)}</time>
-        {item.read_at === null && <span className="notification-unread">{t('Непрочитано', 'Okunmadı')}</span>}
+      <span className="notification-card-description">
+        <time dateTime={item.shift_day}>{formatDate(item.shift_day, locale)}</time> · {item.employee_name} · {item.location_name}
       </span>
     </span>
-    <ChevronRight className="notification-card-arrow" size={18} aria-hidden />
+    <span className="notification-card-end">
+      {unread && <>
+        <span className="notification-unread" aria-hidden />
+        <span className="notification-unread-label sr-only">{t('Непрочитано', 'Okunmadı')}</span>
+      </>}
+      <ChevronRight className="notification-card-arrow" size={14} aria-hidden />
+    </span>
   </button>;
 }
 

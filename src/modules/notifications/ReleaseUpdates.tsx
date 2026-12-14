@@ -7,7 +7,6 @@ import profit from './assets/net-profit.webp';
 import managerFinance from './assets/manager-partner-finance.webp';
 import appearanceLight from './assets/appearance-light.webp';
 import appearanceDark from './assets/appearance-dark.webp';
-import staffShiftConfirmation from './assets/staff-shift-confirmation.webp';
 
 type Text = readonly [russian: string, turkish: string];
 export type NotificationTone = 'blue' | 'mint' | 'violet' | 'amber';
@@ -25,22 +24,17 @@ export interface ReleaseUpdate {
 const updates: ReleaseUpdate[] = [
   {
     id: 'sheet-and-motion',
-    emoji: '✨',
+    emoji: '🔔',
     tone: 'violet',
-    title: ['Жесты и короткие анимации', 'Hareketler ve kısa animasyonlar'],
-    description: ['В уведомлениях появились жесты, а в сменах и ОПиУ — короткие переходы.',
-      'Bildirim paneline sürükleme, vardiya kapanışına ve ay geçişine kısa animasyonlar eklendi.'],
+    title: ['Новый вид уведомлений', 'Bildirimlerin yeni görünümü'],
+    description: ['Новые сообщения отмечены синей точкой, подробности открываются снизу.',
+      'Yeni bildirimler mavi noktayla işaretlenir, ayrıntılar alttan açılır.'],
     changes: [
       ['Потяните за полоску вверх, чтобы развернуть панель, или вниз, чтобы свернуть или закрыть её.',
         'Paneli genişletmek için tutamacı yukarı, küçültmek veya kapatmak için aşağı sürükleyin.'],
-      ['Когда сервер подтвердит закрытие смены, появится галочка и выделится начисление.',
-        'Sunucu vardiyanın kapanışını onayladığında bir onay işareti görünür ve kazanç vurgulanır.'],
-      ['В ОПиУ суммы плавно появляются после загрузки отчёта за выбранный месяц.',
-        'Gelir tablosundaki tutarlar seçilen ayın raporu yüklendikten sonra yumuşak bir geçişle görünür.'],
     ],
     images: [
       { url: shiftNotification, caption: ['Полоска и суммы в уведомлении', 'Bildirimdeki tutamaç ve tutarlar'] },
-      { url: staffShiftConfirmation, caption: ['Подтверждённое закрытие смены', 'Onaylanan vardiya kapanışı'] },
     ],
   },
   {
@@ -152,7 +146,7 @@ export function ReleaseUpdates({ onOpen }: { onOpen: (update: ReleaseUpdate, ope
             <strong className="notification-card-title">{t(...update.title)}</strong>
             <span className="notification-card-description">{t(...update.description)}</span>
           </span>
-          <ChevronRight className="notification-card-arrow" size={18} aria-hidden />
+          <ChevronRight className="notification-card-arrow" size={14} aria-hidden />
         </button> :
         <article key={update.id} className="notification-card notification-update" data-update-id={update.id}>
           <span className="notification-emoji" data-tone={update.tone} aria-hidden="true">{update.emoji}</span>
