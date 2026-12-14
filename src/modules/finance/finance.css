@@ -34,22 +34,6 @@
   padding-bottom: var(--space-2);
 }
 
-.finance-report-loading .skeleton {
-  background: var(--surface-3);
-  animation: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .finance-statement-reveal {
-    animation: finance-statement-in 140ms ease-out both;
-  }
-}
-
-@keyframes finance-statement-in {
-  from { opacity: 0.45; }
-  to { opacity: 1; }
-}
-
 .finance-lines {
   margin: 0;
 }

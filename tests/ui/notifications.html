@@ -90,6 +90,13 @@ async function check() {
   } else {
     assert(unread().length === 2, 'Переход в ленту сам пометил события прочитанными');
     const first = read('button.notification-event');
+    assert(unread().every(dot => dot.textContent === '' && dot.getAttribute('aria-hidden') === 'true' && dot.getBoundingClientRect().width >= 6),
+      'Непрочитанное уведомление не отмечено видимой точкой');
+    const labels = all('.notification-unread-label');
+    assert(labels.length === 2 && labels.every(label => label.textContent === 'Непрочитано' && label.getBoundingClientRect().width <= 1),
+      'Статус непрочитанного уведомления виден на карточке или недоступен скринридеру');
+    assert(first.querySelector('.notification-card-description time')?.dateTime === '2026-12-10',
+      'Дата смены исчезла из краткого описания');
     assert(!read('.notification-amounts') && !sheet(), 'Суммы видны в ленте до открытия');
     await open(first);
     const rows = all('.notification-sheet tbody tr');
@@ -105,7 +112,7 @@ async function check() {
       assert(markRequests[0]?.join() === '00000000-0000-4000-8000-000000000091', 'Прочитанным отмечено другое событие');
       await close(first, true);
       button('Отметить прочитанными').click();
-      await until(() => !count() && !unread().length, 'Массовая отметка не обновила счётчик');
+      await until(() => !count() && !unread().length && !read('.notification-unread-label'), 'Массовая отметка не обновила счётчик');
       assert(markRequests[1]?.join() === '00000000-0000-4000-8000-000000000092' && all('.notification-event').length === 2,
         'Массовая отметка потеряла события или повторно отметила прочитанное');
       const second = all('button.notification-event')[1];
@@ -119,14 +126,19 @@ async function check() {
   }
 
   const updateCards = all('button.notification-update');
-  assert(updateCards.length === 5 && read('article[data-update-id="google-finance-readability"]'), 'Короткая новость не показана обычной карточкой');
+  const brief = read('article[data-update-id="google-finance-readability"]');
+  assert(updateCards.length === 5 && brief && !brief.querySelector('.notification-card-arrow'), 'Короткая новость не показана обычной карточкой');
   assert(!read('.notifications-page img') && !app.performance.getEntriesByType('resource').some(resource =>
     resource.initiatorType === 'img' && resource.name.includes('/modules/notifications/assets/')),
     'Иллюстрации запросились до открытия подробностей');
-  assert(read('.notification-update .notification-card-title')?.textContent === 'Жесты и короткие анимации',
-    'Последнее объявление о жестах не появилось первым');
-  assert(all('.notification-update .notification-emoji[aria-hidden="true"]').length === 6,
+  assert(read('.notification-update .notification-card-title')?.textContent === 'Новый вид уведомлений',
+    'Последнее объявление об уведомлениях не появилось первым');
+  const emojis = all('.notification-update .notification-emoji[aria-hidden="true"]');
+  assert(emojis.length === 6,
     'Не все объявления получили смысловой эмодзи');
+  const emojiStyle = app.getComputedStyle(emojis[0]);
+  assert(['Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'].every(font => emojiStyle.fontFamily.includes(font))
+    && emojiStyle.backgroundColor === 'rgba(0, 0, 0, 0)', 'Эмодзи отображается не как системный значок');
   let totalImages = 0;
   for (const card of updateCards) {
     const dialog = await open(card);
@@ -155,7 +167,7 @@ async function check() {
     await close(card);
     assert(!read('.notifications-page img'), 'После закрытия иллюстрация осталась в ленте');
   }
-  assert(totalImages === 9, 'Часть иллюстраций выпуска потерялась');
+  assert(totalImages === 8, 'Часть иллюстраций выпуска потерялась');
   const viewport = app.document.documentElement;
   assert(viewport.scrollWidth <= viewport.clientWidth + 1 && read('main').scrollWidth <= read('main').clientWidth + 1,
     'Лента шире экрана');
