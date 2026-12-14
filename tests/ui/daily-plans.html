@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Дневные цели и прогноз</title>
+<output id="result" role="status">Проверка…</output>
+<iframe id="app" title="Кабинет с вымышленными данными" height="900"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const role = params.get('role') || 'staff';
+const scenario = params.get('plans') || 'filled';
+const theme = params.get('theme') || 'light';
+const fixture = new URLSearchParams({ role, plans: scenario, text: params.get('text') || '100' });
+const route = role === 'manager' && scenario !== 'bulk' ? '/partners/qa-partner?section=locations' : '/';
+localStorage.setItem('bron.appearance.theme', theme);
+frame.width = params.get('width') || '390';
+frame.src = `/tests/ui/responsive-app.html?${fixture}#${route}`;
+
+const doc = () => frame.contentDocument;
+const read = selector => doc().querySelector(selector);
+const button = label => [...doc().querySelectorAll('button')].find(node => node.textContent.trim() === label);
+const assert = (condition, details) => { if (!condition) throw new Error(details); };
+const wait = () => new Promise(resolve => setTimeout(resolve, 25));
+async function until(get, details = 'Экран или результат действия не появился') {
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    const value = get();
+    if (value) return value;
+    await wait();
+  }
+  throw new Error(details);
+}
+function fits() {
+  const root = doc().documentElement;
+  const blocks = [root, read('.staff-daily-plan'), read('.daily-plan-outlook'), read('.daily-plan-table'), read('dialog[open]')].filter(Boolean);
+  for (const block of blocks) {
+    if (block.clientWidth) assert(block.scrollWidth <= block.clientWidth + 1, `${block.className || block.tagName} выходит за ширину экрана`);
+  }
+}
+
+try {
+  if (role === 'staff') {
+    if (scenario === 'empty') {
+      await until(() => button('Закрыть смену'));
+      await new Promise(resolve => setTimeout(resolve, 150));
+      assert(!read('.staff-daily-plan'), 'Показан план без доступа к пилоту');
+    } else {
+      const card = await until(() => read('.staff-daily-plan'));
+      assert(card.querySelectorAll('dl:first-of-type dt').length === 2 && card.querySelector('progress').value === 73,
+        'В карточке отсутствуют дневные показатели');
+      assert(doc().documentElement.dataset.theme === theme, 'Неверная тема');
+      if (scenario === 'pending') assert(card.textContent.includes('Прогноз пока недоступен'), 'Пустой прогноз показывается как сумма');
+      else assert(card.textContent.includes('Прогноз месяца'), 'Нет прогноза');
+      if (scenario === 'multi') {
+        const select = card.querySelector('select');
+        assert(select?.options.length === 2, 'Нет выбора назначенной точки');
+        select.selectedIndex = 1;
+        select.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true }));
+        await until(() => card.textContent.includes('₸'), 'Не поменялась валюта выбранной точки');
+      }
+    }
+  } else if (role === 'franchisee') {
+    const outlook = await until(() => read('.daily-plan-outlook'));
+    assert(outlook.textContent.includes(scenario === 'multi' ? 'Прогноз' : 'Прогноз месяца') &&
+      (scenario !== 'multi' || !outlook.textContent.includes('Отклонение от плана')), 'Неверный прогноз сводки');
+    outlook.querySelector('summary').click();
+    await until(() => outlook.querySelector('details[open]'));
+    const [, zero, missing] = outlook.querySelectorAll('tr[data-plan-day]');
+    assert(zero.lastElementChild.textContent.trim().startsWith('0') && missing.lastElementChild.textContent === 'Не внесено',
+      'Внесённый ноль и пропуск выглядят одинаково');
+    assert(outlook.querySelector('tr[aria-current=date]'), 'Сегодняшняя дата не отмечена');
+  } else {
+    const saves = [];
+    if (scenario === 'bulk') {
+      (await until(() => button('Предложить план'))).click();
+      await until(() => read('dialog[open] .plan-suggest .plan-row'), 'Не появились предложения по точкам');
+      frame.contentWindow.addEventListener('qa:plan-save', event => saves.push(event.detail));
+      fits();
+      button('Сохранить планы').click();
+      const body = await until(() => saves[0]);
+      assert(body.p_plans.length === 1 && body.p_plans[0].amount_minor === '86800000', 'Сохранена другая сумма плана');
+    } else {
+      (await until(() => read('button[aria-label="Следующий месяц"]:not(:disabled)'))).click();
+      (await until(() => button('Поставить план'))).click();
+      const weekday = await until(() => read('dialog[open] .plan-week button:last-child'));
+      weekday.click();
+      const exceptions = read('dialog[open] details');
+      exceptions.querySelector('summary').click();
+      const exception = exceptions.querySelector('.plan-dates button');
+      exception.click();
+      const pilot = read('dialog[open] input[type=checkbox]');
+      assert(!pilot.checked, 'Доступ к пилоту открыт до включения менеджером');
+      pilot.click();
+      const amount = read('dialog[open] input[inputmode=decimal]');
+      Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype, 'value').set.call(amount, '800000');
+      amount.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }));
+      frame.contentWindow.addEventListener('qa:plan-save', event => saves.push(event.detail));
+      fits();
+      button('Сохранить план').click();
+      const body = await until(() => saves[0]);
+      const [saved] = body.p_plans;
+      assert(saved.location_id === 'qa-location' && saved.amount_minor === '80000000' && saved.staff_visible === true &&
+        saved.work_weekdays.join() === '1,2,3,4,5,6' && saved.planned_days_off.length === 1 &&
+        saved.planned_days_off[0].slice(0, 7) === body.p_month.slice(0, 7), 'Данные плана или календаря потеряны');
+    }
+    await until(() => !read('dialog[open]'));
+  }
+  fits();
+  result.dataset.status = 'passed';
+  result.textContent = 'Проверка пройдена.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>

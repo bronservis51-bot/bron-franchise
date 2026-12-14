@@ -10,6 +10,7 @@ import { hasPaymentDiscrepancy, RevenueBreakdown } from '../revenue/RevenueBreak
 import { DayList } from '../revenue/components';
 import { hasRevenueDiscrepancy, RevenueDialog } from '../revenue/RevenueDialog';
 import { canEditRevenueDay, revenueMonth, type DayRow, type MonthDetail } from '../revenue/api';
+import { RevenuePlanOutlook } from '../revenue/RevenuePlanOutlook';
 
 type DaySelection = { point: string; day: string };
 type DayEntry = { point: MonthDetail; row?: DayRow; off: boolean; missing: boolean };
@@ -58,7 +59,9 @@ export function FinanceDays({ month, location, locations, requestedDay, readOnly
 
   if (!points.length) return <EmptyState title={t('Точки ещё не добавлены', 'Henüz satış noktası eklenmedi')} />;
 
-  return <Card title={t('Выручка по дням', 'Günlük satış geliri')} className="finance-days"
+  return <>
+    {details.some(point => point.plan_minor) && <RevenuePlanOutlook month={month} locations={points.map(point => point.id)} />}
+    <Card title={t('Выручка по дням', 'Günlük satış geliri')} className="finance-days"
     actions={missingCount > 0 ? <Button size="sm" variant="ghost" aria-pressed={showMissing} onClick={() => setOnlyMissing(value => !value)}>
       <CalendarX size={16} aria-hidden />{t('Пропущено', 'Eksik gün')} {missingCount}
     </Button> : undefined}>
@@ -80,7 +83,8 @@ export function FinanceDays({ month, location, locations, requestedDay, readOnly
           location={entry.point.location_id} locationName={entry.point.location_name} currency={entry.point.currency}
           day={open.day} existing={entry.row} calendar={entry.point} dayOff={entry.off}
           canMarkOff={Boolean(entry.point.editable_days) || entry.point.status === 'active'} onClose={close} />)}
-  </Card>;
+    </Card>
+  </>;
 }
 
 function LocationCalendar({ point, onlyMissing, readOnly, onPick }: {

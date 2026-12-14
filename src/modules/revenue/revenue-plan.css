@@ -1,0 +1,110 @@
+.daily-plan-outlook,
+.staff-daily-plan {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.daily-plan-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.daily-plan-metrics dt,
+.daily-plan-status {
+  color: var(--text-2);
+  margin: 0;
+}
+
+.daily-plan-metrics dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.daily-plan-location {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.daily-plan-days summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.daily-plan-days summary span + span {
+  display: block;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.daily-plan-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-s);
+}
+
+.daily-plan-table th,
+.daily-plan-table td {
+  padding: 6px 3px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.daily-plan-table th:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.daily-plan-table th:not(:first-child),
+.daily-plan-table td {
+  text-align: right;
+}
+
+.daily-plan-table [aria-current="date"] {
+  background: var(--primary-weak);
+}
+
+.staff-daily-plan progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--primary);
+}
+
+.plan-calendar-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.plan-calendar-fields legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 650;
+}
+
+.plan-week,
+.plan-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.plan-week button,
+.plan-dates button {
+  min-width: 40px;
+}
+
+.plan-dates button[aria-pressed="true"] {
+  text-decoration: line-through;
+}

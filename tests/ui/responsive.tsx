@@ -10,6 +10,7 @@ import {learningFixture} from './learning-fixture';
 import { knowledgeFixture } from './knowledge-fixture';
 import {createLeadFixture} from './lead-fixture';
 import { createNotificationFixture } from './notification-fixture';
+import { dailyPlansFixture } from './daily-plans-fixture';
 import { opQueue } from '../../src/platform/offline';
 
 const uid = '00000000-0000-4000-8000-000000000001';
@@ -32,7 +33,7 @@ localStorage.removeItem('bron.remember-device');
 if (qaParams.get('login') === 'fresh') sessionStorage.removeItem('bron.auth');
 else sessionStorage.setItem('bron.auth', JSON.stringify(authSession));
 const partner = { id: 'qa-partner', name: 'Франчайзи с очень длинным названием города и несколькими торговыми точками', country: 'RU', currency: 'RUB', status: lifecycle === 'suspended' || lifecycle === 'terminated' ? lifecycle : 'active', preparation_stage: launchStage ?? 'opening_preparation', contact_name: 'Вымышленный владелец', contact_phone: null, contact_email: 'long-contact-address-for-responsive-test@example.invalid', order_url: null };
-const location = { id: 'qa-location', name: 'Торговый центр с очень длинным названием', partner_id: partner.id, city: 'Вымышленный город', currency: 'RUB', status: 'active', opened_on: null, address: null };
+const location = { id: 'qa-location', name: qaParams.has('plan-preview') ? 'ТЦ «Маяк»' : 'Торговый центр с очень длинным названием', partner_id: partner.id, city: 'Вымышленный город', currency: 'RUB', status: 'active', opened_on: null, address: null };
 const teamLocation = {...location,id:'qa-location-rotation',name:'Вторая точка для подмен и ротации с очень длинным названием'};
 const section = { id: 'qa-section', slug: 'qa-section', title: 'Гарантии и жалобы', description: 'Что делать, если клиент недоволен', icon: 'shield', sort: 10, parent_id: null, count: 3 };
 const launchSections = [
@@ -96,6 +97,8 @@ if (qaParams.has('access-refresh')) {
 }
 const qaPolicy={floor_minor:100000,tiers:[{from_minor:0,rate_bp:1700,bonus_minor:0},{from_minor:500000,rate_bp:1800,bonus_minor:0},{from_minor:600000,rate_bp:1900,bonus_minor:0},{from_minor:800000,rate_bp:2000,bonus_minor:0},{from_minor:1000000,rate_bp:2200,bonus_minor:20000},{from_minor:1300000,rate_bp:2300,bonus_minor:20000},{from_minor:1800000,rate_bp:2500,bonus_minor:30000}]};
 const qaTask={id:'qa-task',article_id:'qa-article',revision_id:'qa-revision',title:'Учебный материал для проверки',read_at:null as string|null,completed_at:null as string|null,score:null as number|null,total:1,questions:[{prompt:'Какой ответ указан в учебном материале?',choices:['Проверенный','Случайный']}]};
+const emptyStaffHome = {month,currency:'RUB',partner_name:partner.name,rate_bp:0,shift_fee_minor:0,pay_policy:qaPolicy,use_partner_motivation:true,open_shift:null,locations:[{location_id:location.id,location_name:location.name,currency:'RUB',today:'2026-11-09',my_today:null}],month_earned_minor:0,month_revenue_minor:0,month_shifts:0,shifts:[]};
+const planFixture = dailyPlansFixture(qaParams, location, teamLocation, detail);
 const shiftFixture=createShiftFixture(qaParams,location,partner,qaPolicy);
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, locationOrigin());
@@ -131,6 +134,8 @@ window.fetch = async (input, init) => {
     if (procurementResponse) return procurementResponse;
     if(name==='learning_read'){qaTask.read_at=new Date().toISOString();return Response.json(null);}
     if(name==='learning_submit'){qaTask.completed_at=new Date().toISOString();qaTask.score=1;return Response.json({score:1,total:1});}
+    const planResponse = planFixture(name, init?.body ? JSON.parse(String(init.body)) : {}, emptyStaffHome);
+    if (planResponse) return planResponse;
     const shiftResponse=shiftFixture(name,init?.body?JSON.parse(String(init.body)):{});if(shiftResponse)return shiftResponse;
     const learningResponse=learningFixture(name,init?.body?JSON.parse(String(init.body)):{},qaParams);
     if(learningResponse)return learningResponse;
@@ -138,7 +143,7 @@ window.fetch = async (input, init) => {
       manager_partner_status: [{ partner_id: partner.id, working: !launchStage, owner_access: 'granted' }],
       support_accounts:[],learning_config_get:{for_managers:false,for_sales:false,questions:[],version:0},
       pay_scheme_list:[],location_pay_policy_list:[],staff_location_pay_covered:false,automatic_pay_days:[],motivation_get:{version:0,policy:qaPolicy,currency:'RUB'},learning_report:[],learning_today:{day:'2026-11-09',items:qaParams.get('learning')==='empty'?[]:[qaTask]},
-      staff_home:{month,currency:'RUB',partner_name:partner.name,rate_bp:0,shift_fee_minor:0,pay_policy:qaPolicy,use_partner_motivation:true,open_shift:null,locations:[{location_id:location.id,location_name:location.name,currency:'RUB',today:'2026-11-09',my_today:null}],month_earned_minor:0,month_revenue_minor:0,month_shifts:0,shifts:[]},
+      staff_home:emptyStaffHome,
       staff_profile_save:'qa-created',staff_profile_save_phone:'qa-created',account_create_phone:'qa-created-owner',staff_account_create_phone:'qa-created-manager',
       user_set_phone_login:{phone:'79001234567',login:'79001234567',changed:true},
       staff_access_set:null,user_set_password:null,team_set_active:null,
@@ -175,7 +180,7 @@ window.fetch = async (input, init) => {
     return Response.json({ message: 'not-found', details: `Нет тестовых данных для ${name}` }, { status: 400 });
   }
   if (name === 'partner') return Response.json([partner]);
-  if (name === 'location') return Response.json(qaParams.get('access')==='filled'?[location,teamLocation]:[location]);
+  if (name === 'location') return planFixture(name, {}, emptyStaffHome) ?? Response.json(qaParams.get('access')==='filled'?[location,teamLocation]:[location]);
   if (name === 'currency') return Response.json([{ code: 'RUB', minor_unit: 2 }]);
   if (name === 'country') return Response.json([{ code: 'RU', name: 'Россия', default_currency: 'RUB' }]);
   const draftPreview = qaParams.get('kb-draft') === '1';
