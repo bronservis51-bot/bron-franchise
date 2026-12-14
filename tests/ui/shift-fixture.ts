@@ -28,7 +28,7 @@ function multiPointFixture(params: URLSearchParams, location: FixturePoint, part
   }
 
   const shifts = new Map<string, ReturnType<typeof makeShift>>();
-  if (scenario === 'expired') {
+  if (scenario === 'closed-earlier') {
     const closedAt = new Date(Date.now() - 6 * 60_000).toISOString();
     shifts.set(key(points[0].id, today), makeShift(points[0], today, 12500, 7500, true, closedAt));
   }
