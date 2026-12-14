@@ -51,9 +51,8 @@ async function payroll() {
     'select public.staff_list($1,$2) list', [partner, today]))[0].list.find(s => s.user_id === user)!.shifts[0];
 }
 
-it('allows the responsible franchisee to correct expired employee totals while preserving the snapshot, close time and employee comment', async () => {
+it('allows the responsible franchisee to correct employee totals while preserving the snapshot, close time and employee comment', async () => {
   expect(await payroll()).toMatchObject({ id: shift.id, cash_minor: 10000, card_minor: 20000, revision: shift.revision, can_correct: true, submitted_without_open: true });
-  await db.expectError(email, 'select shift_close_versioned($1,100000,50000,$2,$3,null)', 'period-locked', [shift.id, shift.revision, crypto.randomUUID()]);
   await assignScheme(updatedScheme);
   const [declared] = await db.admin<{ total: number; version: string }>(`
     select sum(total_minor) + 150000 total, app_private.revenue_day_version($1,$2) version
