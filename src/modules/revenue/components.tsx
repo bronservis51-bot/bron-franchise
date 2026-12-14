@@ -8,6 +8,7 @@ import { formatMoneyShort } from '../../platform/money';
 import { EmptyState, Money } from '../../ui';
 import { BrandPattern } from '../../ui/brand';
 import { canEditRevenueDay, type DayRow, type LocationMonth, type MonthDetail } from './api';
+import { RevenuePlanOutlook } from './RevenuePlanOutlook';
 
 export function MonthNav({ month, onChange, max }: { month: string; onChange: (m: string) => void; max?: string }) {
   const { t, locale } = useLocale();
@@ -20,13 +21,13 @@ export function MonthNav({ month, onChange, max }: { month: string; onChange: (m
   );
 }
 
-/** Карточка плана месяца: факт, план, выполнение, сколько нужно в день. */
-export function PlanCard({ m }: { m: LocationMonth }) {
+/** Карточка плана месяца: факт, план и выполнение. */
+export function PlanCard({ m, locations = [m.location_id] }: { m: LocationMonth; locations?: string[] }) {
   const { t, locale } = useLocale();
   const pct = m.pct ?? 0;
-  const isCurrent = m.today.slice(0, 7) === m.month.slice(0, 7);
+  const isPast = m.today.slice(0, 7) > m.month.slice(0, 7);
   const fact = formatMoneyShort(m.fact_minor, m.currency, locale);
-  return (
+  return <>
     <section className="plan-card" aria-label={t('План месяца', 'Aylık hedef')}>
       <BrandPattern className="plan-pattern" rows={2} cols={4} />
       <div className="plan-label">{t('Выручка', 'Satış geliri')}</div>
@@ -40,13 +41,13 @@ export function PlanCard({ m }: { m: LocationMonth }) {
           <div className="plan-foot">
             <strong>{t(`${pct.toLocaleString(locale)} %`, `%${pct.toLocaleString(locale)}`)}</strong>
             {pct >= 100 ? <span>{t('План выполнен', 'Hedefe ulaşıldı')}</span>
-              : isCurrent && m.need_per_day_minor ? <span>{t('до плана — около', 'Hedef için günde yaklaşık')} {formatMoneyShort(m.need_per_day_minor, m.currency, locale)} {t('в день', 'gerekli')}</span>
-              : !isCurrent ? <span>{t('не хватило', 'Hedefe kalan')} {formatMoneyShort(m.plan_minor - m.fact_minor, m.currency, locale)}</span> : null}
+              : isPast ? <span>{t('не хватило', 'Hedefe kalan')} {formatMoneyShort(m.plan_minor - m.fact_minor, m.currency, locale)}</span> : null}
           </div>
         </>
       ) : <div className="plan-of">{t('План не задан', 'Hedef belirlenmedi')}</div>}
     </section>
-  );
+    {m.plan_minor ? <RevenuePlanOutlook month={m.month} locations={locations} /> : null}
+  </>;
 }
 
 export function DayList({ m, readOnly = false, showHistory = false, onPick }: {

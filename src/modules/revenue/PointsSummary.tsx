@@ -5,6 +5,7 @@ import { formatMoneyShort } from '../../platform/money';
 import { Button } from '../../ui';
 import { canEditRevenueDay, revenueMonth, type DayRow, type LocationMonth, type MonthDetail } from './api';
 import { PlanCard } from './components';
+import { RevenuePlanOutlook } from './RevenuePlanOutlook';
 
 const monthOf = (day: string) => `${day.slice(0, 7)}-01`;
 
@@ -22,7 +23,6 @@ export function PointsSummary({ points, month, onPick, onEnter }: {
   if (!first) return null;
   let total: LocationMonth | null = null;
   if (points.every(point => point.currency === first.currency)) {
-    const sameDay = points.every(point => point.today === first.today);
     const sum = (read: (point: LocationMonth) => number | null) =>
       points.reduce((total, point) => total + Number(read(point) ?? 0), 0);
     const plan = points.every(point => point.plan_minor !== null) ? sum(point => point.plan_minor) : null;
@@ -30,12 +30,13 @@ export function PointsSummary({ points, month, onPick, onEnter }: {
     total = {
       ...first, month, today: points.find(point => monthOf(point.today) === month)?.today ?? first.today,
       fact_minor: fact, plan_minor: plan, pct: plan ? Math.round((fact * 1000) / plan) / 10 : null,
-      need_per_day_minor: sameDay && plan && first.days_left > 0 ? Math.ceil(Math.max(0, plan - fact) / first.days_left) : null,
     };
   }
   return (
     <>
-      {total && <PlanCard m={total} />}
+      {total && <PlanCard m={total} locations={points.map(point => point.location_id)} />}
+      {!total?.plan_minor && <RevenuePlanOutlook month={month}
+        locations={points.filter(point => point.plan_minor).map(point => point.location_id)} combine={false} />}
       <section aria-label={t('Точки', 'Şubeler')}>
         <ul className="point-list">
           {points.map((point, index) => {

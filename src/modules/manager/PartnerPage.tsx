@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit3, KeyRound, Landmark, Phone, Plus, Target, UserPlus, X } from 'lucide-react';
-import { formatDate, monthStart } from '../../platform/dates';
+import { formatDate, monthStart, shiftMonth } from '../../platform/dates';
 import { ActionError, Badge, Button, Card, DataState, EmptyState, PageHeader, Skeleton } from '../../ui';
 import { CopyCredential } from '../../ui/CredentialFields';
 import { PartnerCardPanel } from './PartnerCard';
@@ -135,7 +135,7 @@ function LocationMonthBlock({ l, month }: { l: Location; month: string }) {
             <h2 className="section-title">Выручка по дням</h2>
             <DayList m={m} readOnly={!mayEnter} onPick={(day, row) => setEdit({ day, row })} />
           </section>
-          {plan && mayPlan && <PlanDialog location={l} month={month} currency={l.currency} current={m.plan_minor} onClose={() => setPlan(false)} />}
+          {plan && mayPlan && <PlanDialog key={month} location={l} month={month} currency={l.currency} onClose={() => setPlan(false)} />}
           {edit && <RevenueDialog location={l.id} locationName={l.name} currency={l.currency} day={edit.day} existing={edit.row} calendar={m}
             readOnly={!mayEnter} dayOff={m.days_off?.includes(edit.day)} canMarkOff={l.status === 'active' && (!m.opened_on || edit.day >= m.opened_on)} onClose={() => setEdit(null)} />}
         </div>
@@ -187,9 +187,10 @@ function PartnerWorkspace({ id }: { id: string }) {
     .map(section => section.id === 'terms' && !maySeeRoyalty ? { ...section, label: 'Условия' } : section);
   const requested = params.get('section');
   const section = available.find(item => item.id === requested) ?? available[0];
-  const maxMonth = monthStart();
+  const currentMonth = monthStart();
+  const maxMonth = section.id === 'locations' && can('plan.manage') ? shiftMonth(currentMonth, 1) : currentMonth;
   const requestedMonth = params.get('month');
-  const month = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(requestedMonth) && requestedMonth <= maxMonth ? requestedMonth : maxMonth;
+  const month = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(requestedMonth) && requestedMonth <= maxMonth ? requestedMonth : currentMonth;
   const p = useQuery({ queryKey: ['partners'], queryFn: partners });
   const locs = useQuery({ queryKey: ['locations', id], queryFn: () => locationsOf(id) });
   const status = useQuery({ queryKey: managerPartnerStatusKey, queryFn: managerPartnerStatus, enabled: mayManage });

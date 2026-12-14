@@ -17,6 +17,7 @@ import { ShiftReturnField, validShiftReturn } from './ShiftReturnField';
 import { recordShiftReturn } from './shiftReturns';
 import { PayrollSchedule } from './PayrollSchedule';
 import { splitPayroll } from './payrollPeriods';
+import { StaffDailyGoal } from './StaffDailyGoal';
 import './shift-home.css';
 
 type ShiftPoint = StaffHomeData['locations'][number];
@@ -386,7 +387,7 @@ function ShiftMonth({ data: d, current, compact, day, correctionAction }: {
 
 function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: PointRevenue }) {
   const qc = useQueryClient();
-  const { can } = useSession();
+  const { can, scopeRevision } = useSession();
   const { t, locale, language } = useLocale();
   const { readOnly: partnerPaused } = useOwnPartnerLifecycle();
   const mayCloseShifts = can('shift.work');
@@ -532,6 +533,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                   </section>
                 ) : <EmptyState title={t('Вам пока не назначены точки', 'Henüz atanmış mağazanız yok')} text={t('Попросите франчайзи добавить вас на точку.', 'İşletme sahibinizden sizi bir mağazaya atamasını isteyin.')} />}
 
+                {!readOnly && <StaffDailyGoal userId={userId} scopeRevision={scopeRevision} activePoint={openShift?.location_id} />}
                 {queuedReceipt && <ShiftReceipt day={queuedReceipt.day} pointName={queuedReceipt.pointName}
                   amount={queuedReceipt.earned} currency={queuedReceipt.currency} queued announce />}
                 {!readOnly && !openShift && <>

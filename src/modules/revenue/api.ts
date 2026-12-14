@@ -44,7 +44,6 @@ export const revenueSave = async (userId: string, location: string, day: string,
   return result;
 };
 export const revenueDelete = (location: string, day: string, employee: string | null) => command('revenue_delete', { location, day, employee });
-export const planSet = (location: string, month: string, amount: string) => command('revenue_plan_set', { location, month, amount });
 
 export const WEEKDAY_SHORT = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 

@@ -7,6 +7,8 @@ import profit from './assets/net-profit.webp';
 import managerFinance from './assets/manager-partner-finance.webp';
 import appearanceLight from './assets/appearance-light.webp';
 import appearanceDark from './assets/appearance-dark.webp';
+import staffGoal from './assets/daily-plan-staff.webp';
+import revenueOutlook from './assets/daily-plan-franchisee.webp';
 
 type Text = readonly [russian: string, turkish: string];
 
@@ -20,6 +22,22 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'daily-goals-monthly-forecast',
+    emoji: '🎯',
+    title: ['Дневные цели и прогноз месяца', 'Günlük hedefler ve aylık tahmin'],
+    description: ['Месячный план выручки теперь разбит по рабочим дням.', 'Aylık ciro hedefi artık çalışma günlerine göre bölünüyor.'],
+    changes: [
+      ['На главной франчайзи откройте «План по дням», чтобы сверить цели и выручку. Прогноз месяца виден над таблицей.',
+        'Franchise işletmecisinin ana sayfasında hedefleri ve ciroyu karşılaştırmak için Günlük hedefler bölümünü açın. Ay tahmini tablonun üstünde yer alır.'],
+      ['Менеджер сети задаёт рабочие дни и включает показ сотрудникам в плане точки. После этого цель, сегодняшняя выручка и прогноз видны на экране «Смена».',
+        'Ağ yöneticisi şube hedefinde çalışma günlerini belirler ve çalışanların erişimini açar. Ardından hedef, bugünkü ciro ve ay tahmini Vardiya ekranında görünür.'],
+    ],
+    images: [
+      { url: staffGoal, caption: ['Дневная цель и прогноз на экране «Смена»', 'Vardiya ekranında günlük hedef ve ay tahmini'] },
+      { url: revenueOutlook, caption: ['Прогноз и план по дням в кабинете франчайзи', 'Franchise panelinde ay tahmini ve günlük hedefler'] },
+    ],
+  },
   {
     id: 'sheet-and-motion',
     emoji: '🔔',
