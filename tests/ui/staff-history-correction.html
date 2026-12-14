@@ -56,13 +56,22 @@ try {
   const target = start.shifts.find(shift => shift.location_name === secondPoint);
   const writes = [];
   const reads = [];
+  const oldMonth = '2026-07-01';
+  let connectionLost = false;
+  let holdOldMonth;
   app.fetch = async (request, init) => {
     const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
     const name = url.pathname.split('/').pop();
-    const response = await original(request, init);
-    if (name === 'staff_home') reads.push(await response.clone().json());
     if (['shift_submit', 'shift_close_versioned', 'shift_record_with_return', 'staff_shift_correct'].includes(name)) {
+      if (connectionLost) throw new TypeError('Failed to fetch');
+      const response = await original(request, init);
       writes.push({ name, args: JSON.parse(init.body), response: await response.clone().json() });
+      return response;
+    }
+    if (name === 'staff_home' && holdOldMonth && JSON.parse(init.body).p_month === oldMonth) await holdOldMonth;
+    const response = await original(request, init);
+    if (name === 'staff_home') {
+      reads.push(await response.clone().json());
     }
     return response;
   };
@@ -78,12 +87,10 @@ try {
     return action && !action.disabled && action;
   }, 'Из истории нельзя исправить подходящую смену');
   assert(rowFor(firstPoint, '200') && button(rowFor(firstPoint, '200'), correctLabel), 'Первая точка потеряла своё действие');
-  for (const [point, amount] of [[firstPoint, '640'], [formerPoint, '980']]) {
-    const row = rowFor(point, amount);
-    assert(row, 'Подтверждённая смена исчезла из истории');
-    const action = button(row, correctLabel);
-    assert(!action || action.disabled, 'Просроченная смена или смена на снятой точке доступна для правки');
-  }
+  const previous = button(rowFor(firstPoint, '640'), correctLabel);
+  assert(previous && !previous.disabled, 'Смена за вчера закрыта для исправления');
+  const former = rowFor(formerPoint, '980');
+  assert(former && !button(former, correctLabel), 'Назначения точек больше не ограничивают правку');
 
   correct.click();
   const dialog = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(), 'Не открылась форма исправления');
@@ -115,16 +122,63 @@ try {
   button(rowFor(secondPoint, '380'), correctLabel).click();
   const reopened = await until(form, 'Исправленную смену нельзя открыть повторно');
   assert(reopened.querySelector('.staff-payments input')?.value === '320', 'Повторное открытие взяло старую версию смены');
+  button(reopened, 'Отмена').click();
+
+  const date = find('.staff-period .date-entry-text');
+  assert(date, 'В истории нет перехода к дате');
+  fill(date, '13.07.2026');
+  await until(() => period.textContent.includes('За эту дату закрытых смен нет.'), 'История не показала пустую дату');
+  fill(date, '14.07.2026');
+  const historical = await until(() => button(rowFor(firstPoint, '410'), correctLabel), 'Нет правки смены за июль');
+  assert(!historical.disabled && rowFor(secondPoint, '300') && !rowFor(firstPoint, '720'), 'Фильтр не выделил обе смены за нужную дату');
+  const old = reads.find(home => home.month === oldMonth)?.shifts.find(shift => shift.location_name === firstPoint && shift.day === '2026-07-14');
+  assert(old, 'Не загружен месяц со старой сменой');
+  historical.click();
+  const oldDialog = await until(form, 'Старая смена не открылась');
+  assert(oldDialog.querySelector('.staff-payments input')?.value === '320', 'Открылась другая смена за прошлые месяцы');
+  fill(oldDialog.querySelector('.staff-payments input'), '400');
+  button(oldDialog, 'Сохранить').click();
+  await until(() => !form() && rowFor(firstPoint, '490') && writes.length === 2, 'Историческая правка не сохранилась');
+  assert(writes[1].args.p_shift === old.id && writes[1].args.p_expected_revision === old.revision && writes[1].response.shift.closed_at === old.closed_at,
+    'Историческая правка перезаписала первую сдачу или применилась к другой смене');
+
+  const afterOnlineEdit = button(rowFor(firstPoint, '490'), correctLabel);
+  afterOnlineEdit.click();
+  const offlineDialog = await until(form, 'Старая смена не открылась повторно');
+  fill(offlineDialog.querySelector('.staff-payments input'), '420');
+  connectionLost = true;
+  Object.defineProperty(app.navigator, 'onLine', { configurable: true, get: () => !connectionLost });
+  app.dispatchEvent(new app.Event('offline'));
+  button(offlineDialog, 'Сохранить').click();
+  await until(() => !form() && period.parentElement.textContent.includes('Исправление выручки сохранено на телефоне'),
+    'Правка старой смены не попала в очередь');
+  assert(button(rowFor(firstPoint, '490'), correctLabel)?.disabled, 'Ожидающую правку можно повторить');
+  let finishOldMonth;
+  holdOldMonth = new Promise(resolve => { finishOldMonth = resolve; });
+  connectionLost = false;
+  app.dispatchEvent(new app.Event('online'));
+  app.dispatchEvent(new app.Event('focus'));
+  await until(() => writes.length === 3 && period.parentElement.textContent.includes('Проверяем статус отправки исправления'),
+    'Правка после восстановления сети не дождалась обновления истории');
+  assert(button(rowFor(firstPoint, '490'), correctLabel)?.disabled, 'Старая версия стала доступна до обновления июля');
+  finishOldMonth();
+  const synced = await until(() => {
+    const action = button(rowFor(firstPoint, '510'), correctLabel);
+    return action && !action.disabled && action;
+  }, 'История не обновила выручку после отправки очереди');
+  synced.click();
+  const syncedDialog = await until(form, 'Синхронизированную смену нельзя открыть');
+  assert(syncedDialog.querySelector('.staff-payments input')?.value === '420', 'Синхронизированная смена открыла прежнюю сумму');
   app.dispatchEvent(new app.CustomEvent('qa:access', { detail: ['kb.read'] }));
   await until(() => find('.staff-home > .home-body .alert')?.textContent.includes('Вы можете смотреть свои начисления')
     && (!form() || button(form(), 'Сохранить')?.disabled), 'После отзыва права исправление осталось доступно');
-  const remaining = button(rowFor(secondPoint, '380'), correctLabel);
+  const remaining = button(rowFor(firstPoint, '510'), correctLabel);
   assert(!remaining || remaining.disabled, 'История разрешает исправление в режиме просмотра');
-  assert(rowFor(secondPoint, '380') && writes.length === 1, 'Режим просмотра потерял историю или отправил правку');
+  assert(rowFor(firstPoint, '510') && writes.length === 3, 'Режим просмотра потерял историю или отправил правку');
   const viewport = app.document.documentElement;
   assert(viewport.scrollWidth <= viewport.clientWidth + 1, 'История шире экрана');
   result.dataset.status = 'passed';
-  result.textContent = 'Верная смена исправлена из истории, суммы обновлены, ограничения действуют.';
+  result.textContent = 'Смена за любой день исправляется из истории. Очередь ждёт обновления нужного месяца.';
 } catch (error) {
   result.dataset.status = 'failed';
   result.textContent = error.message;

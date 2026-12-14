@@ -12,7 +12,7 @@ const EDIT = 'select public.shift_close_versioned($1,$2,$3,$4,$5,$6) receipt';
 const RETURN = 'select public.shift_record_with_return($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) receipt';
 
 type Point = { id: string; name: string; day: string; partner_id: string };
-type Shift = { id: string; revision: number; closed_at: string };
+type Shift = { id: string; revision: number; closed_at: string | null };
 type Inbox = { unread_count: number; items: { id: string; read_at: string | null }[] };
 let db: TestDb;
 let primary: Point;
@@ -24,9 +24,9 @@ async function createEmployee(login: string, name: string, locations: string[], 
     [primary.partner_id, name, login, 'test-only-password', locations, isManager]))[0].id;
 }
 
-async function submit(email: string, location = primary.id) {
+async function submit(email: string, location = primary.id, day = primary.day) {
   return (await db.as<{ receipt: { shift: Shift } }>(email, 'select public.shift_submit($1,$2,10000,20000,$3) receipt',
-    [location, primary.day, crypto.randomUUID()]))[0].receipt.shift;
+    [location, day, crypto.randomUUID()]))[0].receipt.shift;
 }
 
 function correction(shift: Shift, cash: number, card: number, comment: string | null = null) {
@@ -59,10 +59,13 @@ beforeEach(async () => {
 
 afterAll(async () => db?.db.close());
 
-it('notifies the franchisee and assigned point manager once, including split changes with the same total', async () => {
+it('notifies the franchisee and assigned point manager once for an archived split change with the same total', async () => {
   const worker = 'notice-worker@access.bron.local';
   const workerId = await createEmployee('notice-worker', 'Сотрудник двух точек', [primary.id, secondary]);
-  const first = await submit(worker);
+  const [{ day }] = await db.admin<{ day: string }>("select ($1::date - interval '2 months')::date::text as day", [primary.day]);
+  const archived = await submit(worker, primary.id, day);
+  const [first] = await db.admin<Shift>(`update work_shift set closed_at=day::timestamp at time zone 'UTC' where id=$1
+    returning id,revision,to_jsonb(closed_at)#>>'{}' closed_at`, [archived.id]);
   const otherPoint = await submit(worker, secondary);
   expect(await notifications(OWNER)).toEqual({ unread_count: 0, items: [] });
   expect(await notifications(manager)).toEqual({ unread_count: 0, items: [] });
@@ -72,11 +75,12 @@ it('notifies the franchisee and assigned point manager once, including split cha
   expect(saved).toMatchObject({ id: first.id, revision: first.revision + 1, closed_at: first.closed_at });
   expect(await correct(worker, args)).toEqual(saved);
   await db.expectError(worker, EDIT, 'version-conflict', correction(first, 11000, 19000));
+  await db.expectError(secondManager, EDIT, 'not-found', correction(saved, 11000, 19000));
   const commentOnly = await correct(worker, correction(saved, 15000, 15000, 'Изменён только комментарий'));
 
   const payload = {
     id: expect.stringMatching(/^[0-9a-f-]{36}$/), created_at: expect.any(String),
-    employee_name: 'Сотрудник двух точек', actor_name: null, location_name: primary.name, shift_day: primary.day, currency: 'RUB',
+    employee_name: 'Сотрудник двух точек', actor_name: null, location_name: primary.name, shift_day: day, currency: 'RUB',
     before_minor: 30000, after_minor: 30000, before_cash_minor: 10000, before_card_minor: 20000,
     after_cash_minor: 15000, after_card_minor: 15000, read_at: null,
   };
@@ -100,17 +104,23 @@ it('notifies the franchisee and assigned point manager once, including split cha
   expect((await notifications(OWNER)).unread_count).toBe(2);
 });
 
-it('notifies the owner about the manager’s own edit and excludes return-only and supervisory writes', async () => {
-  const shift = await submit(manager);
+it('notifies the owner about the manager’s old shift with no recorded close time and excludes return-only and supervisory writes', async () => {
+  const [{ day }] = await db.admin<{ day: string }>("select ($1::date - interval '1 month')::date::text as day", [primary.day]);
+  const archived = await submit(manager, primary.id, day);
+  const [shift] = await db.admin<Shift>('update work_shift set closed_at=null where id=$1 returning id,revision,closed_at', [archived.id]);
   const returns = [10000, 20000, 1000, crypto.randomUUID(), null, null, null, shift.id, shift.revision, null];
   const [{ receipt }] = await db.as<{ receipt: { shift: Shift } }>(manager, RETURN, returns);
+  expect(receipt.shift.closed_at).toBeNull();
   expect(await notifications(OWNER)).toEqual({ unread_count: 0, items: [] });
 
   const args = returns.with(0, 17000).with(3, crypto.randomUUID()).with(8, receipt.shift.revision);
   const [accepted] = await db.as<{ receipt: { shift: Shift } }>(manager, RETURN, args);
+  expect(accepted.receipt.shift.closed_at).toBeNull();
   expect(await db.as(manager, RETURN, args)).toEqual([accepted]);
+  expect(await db.admin("select diff->'first_closed_at' first_closed_at from audit_event where action='shift.correct' and entity_id=$1", [shift.id]))
+    .toEqual([{ first_closed_at: null }, { first_closed_at: null }]);
   expect(await notifications(OWNER)).toMatchObject({ unread_count: 1, items: [
-    { employee_name: 'Тестовый управляющий', location_name: primary.name, before_minor: 30000, after_minor: 37000 },
+    { employee_name: 'Тестовый управляющий', location_name: primary.name, shift_day: day, before_minor: 30000, after_minor: 37000 },
   ] });
   expect(await notifications(manager)).toEqual({ unread_count: 0, items: [] });
 

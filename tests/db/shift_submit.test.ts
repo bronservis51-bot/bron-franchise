@@ -173,6 +173,34 @@ it('shows the employee’s yesterday shift per point even when the requested his
   });
 });
 
+it('edits an archived own shift in place, preserving its original terms, date and first close', async () => {
+  await db.admin('update location set opened_on=$2 where id=$1', [point, days.locked]);
+  await db.as(OWNER, 'select location_pay_policy_update($1,$2,$3,1)',
+    [point, { name: 'Историческая схема точки', mode: 'legacy', fee_minor: 100_000, rate_bp: 1000 }, days.locked]);
+  const first = await submit(args(days.locked));
+  await db.admin('update work_shift set closed_at=day::timestamp at time zone \'Pacific/Kiritimati\' where id=$1', [first.shift.id]);
+  await db.as(OWNER, ASSIGN, [point, reducedScheme, days.locked, 2]);
+  type ArchivedShift = Receipt['shift'] & { closed_at: string };
+  const [{ data: history }] = await db.as<{ data: { shifts: ArchivedShift[] } }>(email, 'select staff_home($1) data', [days.locked]);
+  const previous = history.shifts.find(row => row.id === first.shift.id)!;
+  expect(previous).toMatchObject({ day: days.locked, earned_minor: 130_000 });
+
+  const edit = 'select shift_close_versioned($1,$2,$3,$4,$5) receipt';
+  const params = [previous.id, 250_000, 150_000, previous.revision, crypto.randomUUID()];
+  const [saved] = await db.as<{ receipt: Receipt }>(email, edit, params);
+  expect(saved.receipt).toMatchObject({ shift: {
+    id: previous.id, day: days.locked, closed_at: previous.closed_at, pay_policy: first.shift.pay_policy,
+    earned_minor: 140_000, revision: previous.revision + 1,
+  }, month_shifts: 1, month_earned_minor: 140_000 });
+  expect(await db.as(email, edit, params)).toEqual([saved]);
+  await db.expectError(email, edit, 'version-conflict', [...params.slice(0, 4), crypto.randomUUID()]);
+  await db.expectError(email, 'select shift_close($1,1,1)', 'version-conflict', [previous.id]);
+  expect(await db.admin('select cash_minor,card_minor from daily_revenue where employee_id=$1 and day=$2', [worker, days.locked]))
+    .toEqual([{ cash_minor: 250_000, card_minor: 150_000 }]);
+  expect(await db.admin("select diff from audit_event where action='shift.correct' and entity_id=$1", [previous.id]))
+    .toMatchObject([{ diff: { before: { earned: 130_000, cash: 200_000 }, after: { earned: 140_000, cash: 250_000 } } }]);
+});
+
 it('uses the pay policy effective on the selected date for display and submission', async () => {
   await db.as(OWNER, ASSIGN, [point, reducedScheme, days.today, 1]);
   const [home] = await db.as<{ data: { locations: {
