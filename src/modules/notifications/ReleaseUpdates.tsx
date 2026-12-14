@@ -18,8 +18,8 @@ const updates: ReleaseUpdate[] = [
     id: 'staff-revenue-correction',
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
     changes: [
-      ['Выручку своей сданной смены можно исправить в любое время.',
-        'Kaydettiğiniz bir vardiyanın cirosunu istediğiniz zaman düzeltebilirsiniz.'],
+      ['Выручку своей сданной смены за любой день можно исправить в любое время.',
+        'Kaydettiğiniz bir vardiyanın cirosunu, vardiya tarihi ne olursa olsun, istediğiniz zaman düzeltebilirsiniz.'],
       ['Откройте «Смены и начисления». Введите дату своей смены и нажмите «Исправить выручку» у нужной точки.',
         'Vardiya ve kazanç bölümünü açın. Vardiya tarihini girin ve ilgili mağazada Ciroyu düzelt seçeneğini kullanın.'],
       ['Франчайзи и управляющий этой точки видят изменения в уведомлениях. Нажмите на колокольчик в шапке и откройте событие, чтобы увидеть исходные и исправленные суммы.',
