@@ -96,8 +96,8 @@ const updates: ReleaseUpdate[] = [
     changes: [
       ['Менеджер сети может открыть «Все точки» в карточке франчайзи и увидеть общий итог.',
         'Franchise yöneticisi, işletmeci kartındaki Tüm mağazalar seçeneğiyle toplamı görebilir.'],
-      ['В ОПиУ строка «Чистая прибыль» показывает результат по внесённым данным.',
-        'Gelir tablosundaki Net kâr satırı girilen verilere göre sonucu gösterir.'],
+      ['Итоговая строка в ОПиУ теперь называется «Чистая прибыль».',
+        'Gelir tablosundaki sonuç satırının adı artık Net kâr.'],
       ['В русской версии поля даты подсказывают формат дд.мм.гггг.',
         'Rusça sürümde tarih alanlarında дд.мм.гггг biçimi gösterilir.'],
     ],

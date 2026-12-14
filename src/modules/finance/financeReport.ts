@@ -137,7 +137,6 @@ export function financeReportRows(totals: ReportTotals, expenses: readonly Repor
         ? t('Регулярные', 'Düzenli') : t('Есть регулярные', 'Bazıları düzenli'),
     })),
     { id: 'result', label: pendingPayroll > 0 ? t('Предварительный остаток', 'Geçici sonuç') : t('Чистая прибыль', 'Net kâr'),
-      minor: toBigInt(totals.net_minor), indent: 0, total: true,
-      detail: t('По внесённой выручке и расходам', 'Girilen gelir ve giderlere göre') },
+      minor: toBigInt(totals.net_minor), indent: 0, total: true },
   ];
 }
