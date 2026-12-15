@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { loadEnv, need } from './env.mjs';
@@ -76,11 +78,26 @@ export async function syncPurchaseExpenses(db, token, fetchedAt = new Date()) {
   return { scopes: scopes.length, documents, updated: result.updated };
 }
 
+export function timewebDatabaseConfig() {
+  const { target_db_id, target_db_image } = JSON.parse(readFileSync('/etc/bron-release/config.json', 'utf8'));
+  const [id, image, pid, health] = execFileSync('docker',
+    ['inspect', '--format', '{{.Id}} {{.Image}} {{.State.Pid}} {{.State.Health.Status}}', 'supabase-db'],
+    { encoding: 'utf8', timeout: 10_000 }).trim().split(/\s+/);
+  if (id !== target_db_id || image !== target_db_image || health !== 'healthy' || !/^[1-9]\d*$/.test(pid ?? '')) {
+    throw new Error('Выгрузка остановлена: рабочая база Timeweb не прошла проверку');
+  }
+  const host = `/proc/${pid}/root/var/run/postgresql`;
+  if (!statSync(`${host}/.s.PGSQL.5432`).isSocket()) throw new Error('Локальный сокет PostgreSQL недоступен');
+  return { host, user: 'supabase_admin', database: 'postgres', ssl: false, connectionTimeoutMillis: 15_000 };
+}
+
 async function main() {
+  const [arg, ...extra] = process.argv.slice(2);
+  if (extra.length || (arg && arg !== '--timeweb')) throw new Error('Допустимый параметр: --timeweb');
   loadEnv();
   const token = need('MOYSKLAD_READ_TOKEN');
   const db = new pg.Client({
-    ...databaseConfig(need('TARGET_DATABASE_URL')),
+    ...(arg === '--timeweb' ? timewebDatabaseConfig() : databaseConfig(need('TARGET_DATABASE_URL'))),
     statement_timeout: 30_000, query_timeout: 35_000, application_name: 'bron-moysklad-purchase-expenses',
   });
   try {

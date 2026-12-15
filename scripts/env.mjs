@@ -1,7 +1,9 @@
 // Чтение .env.local без внешних зависимостей (секреты остаются на компьютере администратора).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { root } from './db-lib.mjs';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
 
 export function loadEnv() {
   for (const f of ['.env.local', '.env']) {

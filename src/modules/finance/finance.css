@@ -95,6 +95,21 @@
   color: var(--text-2);
 }
 
+.expense-row[data-source='moysklad'] {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+
+.expense-row[data-source='moysklad'] .expense-main {
+  flex: 1 1 11rem;
+}
+
+.expense-row[data-source='moysklad'] .num {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
 .finance-payroll-list, .finance-day-groups, .finance-day-points {
   list-style: none;
   padding: 0;

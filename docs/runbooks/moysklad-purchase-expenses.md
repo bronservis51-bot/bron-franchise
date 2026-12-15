@@ -14,12 +14,12 @@
 
 ## Настройка фоновой выгрузки
 
-Используйте доверенный каталог `/opt/bron/purchase-sync`. В `/etc/bron-franchise/moysklad-sync.env` задаются `MOYSKLAD_READ_TOKEN` с правами чтения отгрузок, возвратов и валют и `TARGET_DATABASE_URL` с доступом к приватной функции `app_private.purchase_expense_store`. Файл окружения доступен владельцу сервера. При необходимости укажите доверенный CA в `BRON_DB_CA_FILE`. Подключение аналитики в ChatGPT и запуск таймера получают секреты через свои настройки.
+Используйте доверенный каталог `/opt/bron/purchase-sync`. В `/etc/bron-franchise/moysklad-sync.env` задайте `MOYSKLAD_READ_TOKEN` с правами чтения отгрузок, возвратов и валют. Файл окружения доступен владельцу сервера. Служба Timeweb проверяет идентичность рабочего контейнера по `/etc/bron-release/config.json` и обращается к PostgreSQL через его локальный сокет. Для запуска с другой доверенной машины используется `TARGET_DATABASE_URL` с доступом к `app_private.purchase_expense_store`. При необходимости укажите CA в `BRON_DB_CA_FILE`. Подключение аналитики в ChatGPT и запуск таймера получают секреты через свои настройки.
 
 Проверочный запуск использует ту же программу, что и таймер.
 
 ```bash
-node scripts/sync-moysklad-purchase-expenses.mjs
+node scripts/sync-moysklad-purchase-expenses.mjs --timeweb
 ```
 
 Для расписания установите [службу](../../deploy/timeweb/bron-moysklad-purchase-expenses.service) и [таймер](../../deploy/timeweb/bron-moysklad-purchase-expenses.timer). Проверьте файлы через `systemd-analyze verify`. После успешного ручного запуска включите таймер. Проверьте первый запуск по расписанию и время обновления в кабинете. Загрузку закупок и загрузку аналитики поставок обслуживают разные задания.

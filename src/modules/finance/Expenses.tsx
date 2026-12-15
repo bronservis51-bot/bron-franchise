@@ -227,7 +227,7 @@ export function ExpensesCard({ month, currency, location, locations, expenses, o
       ].filter(Boolean).join(' · ');
       const body = <><span className="expense-main"><strong>{e.category}</strong>
         {info && <span className="faint">{info}</span>}</span><Money minor={e.amount_minor} currency={currency} short strong /></>;
-      return <li key={e.id}>{readOnly || imported ? <div className="expense-row">{body}</div> :
+      return <li key={e.id}>{readOnly || imported ? <div className="expense-row" data-source={imported ? 'moysklad' : undefined}>{body}</div> :
         <button type="button" className="expense-row" onClick={() => edit(e)}>
           {body}<Pencil size={15} className="faint" aria-hidden />
         </button>}</li>;
