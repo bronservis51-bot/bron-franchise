@@ -121,6 +121,40 @@
   color: var(--text-2);
 }
 
+.royalty-invoice .card-header {
+  flex-wrap: wrap;
+}
+
+.royalty-invoice-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.royalty-invoice-period {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.royalty-invoice-period small {
+  color: var(--text-2);
+}
+
+.royalty-invoice-amount {
+  font-size: 1.35em;
+}
+
+.royalty-invoice-pay {
+  margin-block-start: var(--space-4);
+}
+
+@media (max-width: 540px) {
+  .royalty-invoice-pay { width: 100%; }
+}
+
 .finance-royalty-payments {
   margin-top: var(--space-4);
 }

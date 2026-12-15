@@ -17,6 +17,7 @@ import { PayrollSchedule } from '../staff/PayrollSchedule';
 import { ExpensesCard, type Expense } from './Expenses';
 import { FinanceDriveDialog } from './FinanceDriveDialog';
 import { FinanceDays } from './FinanceEditor';
+import { RoyaltyInvoiceCard, type RoyaltyInvoice } from './RoyaltyInvoiceCard';
 import { financeMonthLimit, financeOfficeMonth, financeSelection, type FinanceSection } from './financeNavigation';
 import { downloadFinanceFile, FINANCE_PAYROLL_NOTE, FINANCE_REPORT_NOTE, financeExpensesMinor, financeReportRows, financeRevenueMethods, financeRoyaltyHolidayRow, payrollAccrualLabels } from './financeReport';
 import './finance.css';
@@ -50,6 +51,7 @@ interface Ledger {
 interface Royalty {
   debt_minor: number; months: Ledger[]; payments: RoyaltyPayment[];
   undated?: UndatedRoyalty | null; undated_payments?: RoyaltyPayment[];
+  invoices?: RoyaltyInvoice[];
 }
 interface Finance {
   partner_name: string; currency: string; month: string; location_id: string | null; partner_status?: string;
@@ -279,13 +281,19 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
           clearRequestedDay={() => navigate({ day: null }, true)} />;
         if (section === 'expenses') {
           const holiday = financeRoyaltyHolidayRow(f.current, language);
-          return <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
-            currency={f.currency} location={f.location_id} locations={f.locations}
-            expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
-            royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
-            royaltyHoliday={holiday}
-            royaltyHistory={mayReadRoyaltyHistory && !f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}
-            readOnly={readOnly || month > officeMonth} />
+          const royalty = mayReadRoyaltyHistory && !f.location_id ? f.royalty : null;
+          const invoice = royalty?.invoices?.find(row => row.month === f.month) ??
+            (f.month === officeMonth ? royalty?.invoices?.[0] : undefined);
+          return <>
+            {invoice && <RoyaltyInvoiceCard invoice={invoice} allowPayment={!partnerId && !q.error && !q.isPaused} />}
+            <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
+              currency={f.currency} location={f.location_id} locations={f.locations}
+              expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
+              royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
+              royaltyHoliday={holiday}
+              royaltyHistory={royalty ? <RoyaltyHistory r={royalty} currency={f.currency} /> : undefined}
+              readOnly={readOnly || month > officeMonth} />
+          </>;
         }
         if (section === 'payroll') return <PayrollDetails finance={f} showStaffDetails={mayReadStaffDetails}
           canOpenTeam={!partnerId && (can('staff.manage') || can('staff.view'))} />;

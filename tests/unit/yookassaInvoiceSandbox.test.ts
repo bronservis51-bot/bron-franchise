@@ -65,3 +65,26 @@ it('сверяет сумму, магазин и принадлежность о
     id: invoice.id, status: 'succeeded', amount, payment_id: payment.id, paid_at: payment.captured_at,
   });
 });
+
+it('проверяет отдельно тестовую платёжную ссылку и связь со своей операцией', async () => {
+  const confirmationUrl = 'https://yoomoney.ru/checkout/payments/fixture';
+  const fixture = {
+    id: 'checkout-fixture', status: 'pending', test: true, paid: false, amount,
+    recipient: { account_id: shop.account_id }, metadata: { request_id: requestId, purpose: 'bron_royalty_checkout_check' },
+    confirmation: { type: 'redirect', confirmation_url: confirmationUrl },
+  };
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  request.mockResolvedValueOnce(Response.json(shop));
+  request.mockResolvedValueOnce(Response.json(fixture));
+  const sandbox = await connectYooKassaSandbox({ ...config, request });
+  const operation = { requestId, amountMinor: '14731' };
+  await expect(sandbox.checkout(operation)).resolves.toMatchObject({ status: 'pending', payment_url: confirmationUrl, amount });
+  expect(request.mock.calls[1][0]).toBe('https://api.yookassa.ru/v3/payments');
+  expect(request.mock.calls[1][1].headers).toMatchObject({ 'Idempotence-Key': requestId });
+  request.mockResolvedValueOnce(Response.json({ ...fixture, status: 'succeeded', paid: true, captured_at: '2026-12-15T17:00:00Z' }));
+  await expect(sandbox.checkout({ ...operation, paymentId: fixture.id })).resolves.toEqual({
+    id: fixture.id, status: 'succeeded', amount, paid_at: '2026-12-15T17:00:00Z',
+  });
+  request.mockResolvedValueOnce(Response.json({ ...fixture, metadata: { ...fixture.metadata, request_id: 'other' } }));
+  await expect(sandbox.checkout({ ...operation, paymentId: fixture.id })).rejects.toThrow('указанной операции');
+});
