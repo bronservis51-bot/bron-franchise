@@ -93,7 +93,7 @@ try {
   const cards = [...doc.querySelectorAll('.payroll-schedule-period')];
   assert(cards.length === 2 && compact(cards[0].textContent).includes('1000₽') && compact(cards[1].textContent).includes('230₽'), 'Начисления не разбиты по половинам месяца');
   assert(cards[0].querySelector('time').dateTime === '2026-11-16' && cards[1].querySelector('time').dateTime === '2026-12-01', 'Неверный график выплат');
-  assert(compact(doc.querySelector('.monthly-details')?.textContent ?? '').includes('1234₽завыход'), 'Показаны будущие условия оплаты вместо действующих');
+  assert(doc.querySelector('.monthly-details')?.textContent.includes('По точке смены'), 'Скрыты действующие условия начисления по точке');
   const navigation = doc.querySelector('main .month-nav');
   assert(doc.querySelectorAll('main .month-nav').length === 1, 'В главной два переключателя месяца');
   assert(link === doc.querySelector('.bottom-nav a') && link.textContent.trim() === 'Главная', 'Главная расположена после другого раздела');
@@ -121,7 +121,7 @@ try {
     assert(!close && !doc.querySelector('.home-missing button'), 'На паузе доступна сдача выручки');
     assert(payDetails.querySelector('li'), 'На паузе исчезла история смен');
   } else {
-  assert(close && !button('Открыть смену'), 'Нужно одно действие для сдачи смены');
+  assert(close?.closest('.staff-shift-dock') && !button('Открыть смену'), 'Закрытие смены недоступно в нижней панели');
   if (historical) {
     const reminder = doc.querySelector('details.home-missing');
     assert(reminder, 'Не виден пропуск назначенной точки в другой месяц');

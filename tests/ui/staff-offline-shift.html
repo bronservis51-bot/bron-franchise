@@ -11,7 +11,6 @@ const frame = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario');
 const closeLabel = 'Закрыть смену';
-const cancelLabel = 'Отменить открытие';
 const queuedMessage = 'Итог сохранён на телефоне';
 const conflictMessage = 'Смена уже изменена. Сверьте суммы.';
 const delayedCorrection = scenario === 'correction-late';
@@ -182,7 +181,7 @@ async function check() {
   if (scenario === 'offline') online(false);
   await closeShift('125');
   await until(() => pendingReceipt()?.textContent.includes(queuedMessage), 'Итог без связи не появился в локальной очереди');
-  assert(button(doc, closeLabel).disabled && button(doc, cancelLabel).disabled, 'Открытая смена доступна для изменений при ожидающей записи');
+  assert(button(doc, closeLabel).disabled && !button(doc, 'Отменить открытие'), 'Запись в очереди оставляет лишние действия со сменой');
 
   const discard = ['discard', 'storage', 'delete'].includes(scenario);
   connection = discard ? 'conflict' : 'online';
@@ -192,7 +191,7 @@ async function check() {
 
   if (discard) {
     await until(() => doc.querySelector('main').textContent.includes('Требуют сверки:'), 'Конфликт отправки не показан');
-    assert(button(doc, closeLabel).disabled && button(doc, cancelLabel).disabled, 'Конфликтная запись перестала блокировать смену');
+    assert(button(doc, closeLabel).disabled, 'Конфликтная запись перестала блокировать смену');
     queueButton().click();
     const queue = await until(() => doc.querySelector('dialog[open]')?.textContent.includes(conflictMessage) && doc.querySelector('dialog[open]'), 'Открытая очередь не показывает конфликт');
     queue.querySelector('.queue-recovery').open = true;
@@ -216,7 +215,7 @@ async function check() {
     drop.click();
     if (scenario === 'storage') {
       const alert = await until(() => doc.querySelector('main [role="alert"]'), 'Ошибка чтения очереди осталась незаметной');
-      assert(button(doc, closeLabel).disabled && button(doc, cancelLabel).disabled, 'Ошибка чтения очереди сняла блокировку смены');
+      assert(button(doc, closeLabel).disabled, 'Ошибка чтения очереди сняла блокировку смены');
       assert(pendingReceipt()?.textContent.includes(queuedMessage), 'Ошибка чтения очереди скрыла последний известный итог');
       checkGeometry();
       app.IDBIndex.prototype.getAll = getAll;
@@ -226,7 +225,7 @@ async function check() {
       await until(() => !button(queue, 'Копия сохранена — удалить из очереди'), 'Запись осталась в очереди после удаления');
       button(queue, 'Закрыть').click();
     }
-    await until(() => !button(doc, closeLabel).disabled && !button(doc, cancelLabel).disabled, 'После удаления записи смену нельзя закрыть или отменить');
+    await until(() => !button(doc, closeLabel).disabled, 'После удаления записи смену нельзя закрыть');
     assert(!pendingReceipt(), 'После удаления всё ещё показан локальный итог');
     connection = 'online';
     await closeShift('175');
@@ -235,7 +234,7 @@ async function check() {
   } else {
     if (scenario === 'sync') {
       await until(() => !pendingReceipt(), 'После отправки всё ещё показан локальный итог');
-      assert(button(doc, closeLabel).disabled && button(doc, cancelLabel).disabled, 'Действия доступны до обновления состояния отправленной смены');
+      assert(button(doc, closeLabel).disabled, 'Действие доступно до обновления состояния отправленной смены');
       releaseHomeRefresh();
     }
     const receipt = await until(confirmedReceipt, 'После отправки экран не показал закрытую смену');

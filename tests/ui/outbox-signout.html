@@ -41,7 +41,7 @@ function assert(condition, message) {
 
 frame.src = '/tests/ui/responsive-app.html?role=staff&shift=open#/';
 try {
-  await until(() => frame.contentDocument.querySelector('.shift-card button:not(:disabled)'), 'Не загрузился экран сотрудника', 15000);
+  await until(() => frame.contentDocument.querySelector('.staff-shift-dock button:not(:disabled)'), 'Не загрузился экран сотрудника', 15000);
   const app = frame.contentWindow;
   const doc = app.document;
   const database = await requestResult(app.indexedDB.open('bron-local', 2));

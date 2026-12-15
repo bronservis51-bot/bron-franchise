@@ -30,7 +30,7 @@ function assert(condition, message) {
 frame.width = String(Number(params.get('width')) || 390);
 frame.src = `/tests/ui/responsive-app.html?role=staff&shift=open&gaps=1&text=${params.get('text') === '200' ? '200' : '100'}#/`;
 try {
-  const liveButton = await until(() => [...frame.contentDocument.querySelectorAll('.shift-card button')].find(b => b.textContent.trim() === closeLabel && !b.disabled), 'Не появилась открытая смена', 15000);
+  const liveButton = await until(() => [...frame.contentDocument.querySelectorAll('.staff-shift-dock button')].find(b => b.textContent.trim() === closeLabel && !b.disabled), 'Действие закрытия смены недоступно', 15000);
   const app = frame.contentWindow;
   const doc = app.document;
   const gaps = await until(() => doc.querySelector('.home-missing'), 'Не показаны пропущенные дни');
