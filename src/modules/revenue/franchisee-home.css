@@ -9,24 +9,102 @@
 }
 .home-finance-link svg { flex: none; }
 
+.royalty-home-missing {
+  --royalty-detail: #654214;
+  --royalty-icon: #613205;
+  --royalty-icon-bg: #ffda92;
+  --royalty-button-bg: #633709;
+  --royalty-button-hover: #4e2906;
+  --royalty-button-text: #fffaf0;
+  --royalty-focus: #633709;
+  background: #fff0d3;
+  border-color: #cc8b30;
+  border-inline-start-width: 5px;
+  color: #382207;
+}
+
+:root[data-theme='dark'] .royalty-home-missing {
+  --royalty-detail: #f3d9ac;
+  --royalty-icon: #ffdf9a;
+  --royalty-icon-bg: #60431e;
+  --royalty-button-bg: #ffce75;
+  --royalty-button-hover: #ffdc99;
+  --royalty-button-text: #342003;
+  --royalty-focus: #ffdc99;
+  background: #352614;
+  border-color: #c78d43;
+  color: #fff1d7;
+}
+
+.royalty-home-payment {
+  --royalty-detail: #eadfff;
+  --royalty-icon: #fff;
+  --royalty-icon-bg: #ffffff24;
+  --royalty-button-bg: #fff;
+  --royalty-button-hover: #f0e7ff;
+  --royalty-button-text: #3b206b;
+  --royalty-focus: #fff;
+  background: linear-gradient(118deg, #281747, #512e91);
+  border-color: #7352ad;
+  box-shadow: 0 6px 16px #2c19472b;
+  color: #fff;
+}
+
+:is(.royalty-home-missing, .royalty-home-payment) .card-title {
+  font-size: var(--fs-xl);
+  line-height: 1.25;
+}
+
+:is(.royalty-home-missing, .royalty-home-payment) .icon-tile {
+  background: var(--royalty-icon-bg);
+  color: var(--royalty-icon);
+  box-shadow: none;
+}
+
 .royalty-home-details {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-  color: var(--text-2);
+  color: var(--royalty-detail, var(--text-2));
 }
 
-.royalty-home-details > strong {
+.royalty-home-period::first-letter { text-transform: uppercase; }
+
+.royalty-home-details > .royalty-home-amount {
   font-size: 1.35em;
   color: var(--text);
 }
 
-.royalty-home-button {
-  margin-block-start: var(--space-4);
+.royalty-home-payment .royalty-home-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
 }
 
-@media (max-width: 540px) {
-  .royalty-home-button { width: 100%; }
+.royalty-home-payment .royalty-home-amount {
+  grid-row: 1;
+  font-size: 2.2em;
+  letter-spacing: -.025em;
+  line-height: 1.15;
+  color: #fff;
 }
+
+.royalty-home-button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  margin-block-start: var(--space-4);
+  background: var(--royalty-button-bg);
+  border-color: transparent;
+  color: var(--royalty-button-text);
+  font-weight: 700;
+  text-align: start;
+}
+
+.royalty-home-button > span { min-width: 0; }
+.royalty-home-button:hover { background: var(--royalty-button-hover); }
+.royalty-home-button:focus-visible { outline-color: var(--royalty-focus); }

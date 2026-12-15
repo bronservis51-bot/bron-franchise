@@ -33,11 +33,11 @@ export function RoyaltyHomeAction({ task, missingTo }: { task: RoyaltyHomeTask; 
     return <Card className="royalty-home-action royalty-home-missing" title={t('Срочно заполните выручку', 'Ciroyu şimdi girin')}
       icon={<ClipboardList size={17} />} iconTone="danger">
       <div className="royalty-home-details">
-        <span>{period}</span>
-        <span>{t(`${count} ${plural(count, 'пропуск', 'пропуска', 'пропусков')}`, `${count} eksik gün`)}</span>
+        <span className="royalty-home-period">{period}</span>
+        <strong>{t(`${count} ${plural(count, 'день', 'дня', 'дней')} без отчёта`, `${count} eksik gün`)}</strong>
       </div>
-      {missingTo && <Link className="btn btn-primary royalty-home-button" to={missingTo}>
-        {t('К пропущенному дню', 'Eksik güne git')} <ArrowRight size={17} aria-hidden />
+      {missingTo && <Link className="btn royalty-home-button" to={missingTo}>
+        <span>{t('Заполнить выручку', 'Ciroyu gir')}</span> <ArrowRight size={18} aria-hidden />
       </Link>}
     </Card>;
   }
@@ -45,13 +45,14 @@ export function RoyaltyHomeAction({ task, missingTo }: { task: RoyaltyHomeTask; 
   const href = task.state === 'pay' && expiry !== null && expiry > Math.max(now, Date.now()) ? paymentLink(task.payment_url) : null;
   const title = href ? t('Оплатите роялти', 'Royalty ödemesi') : task.state === 'preparing'
     ? t('Счёт по роялти готовится', 'Royalty faturası hazırlanıyor') : t('Роялти на сверке', 'Royalty inceleniyor');
-  return <Card className="royalty-home-action royalty-home-payment" title={title} icon={<ReceiptText size={17} />}>
+  return <Card className={href ? 'royalty-home-action royalty-home-payment' : 'royalty-home-action'} title={title}
+    icon={<ReceiptText size={17} />}>
     <div className="royalty-home-details">
-      <span>{period}</span>
-      <strong><Money minor={task.amount_minor} currency="RUB" /></strong>
+      <span className="royalty-home-period">{period}</span>
+      <strong className="royalty-home-amount"><Money minor={task.amount_minor} currency="RUB" /></strong>
     </div>
-    {href && <a className="btn btn-primary royalty-home-button" href={href} target="_blank" rel="noopener noreferrer">
-      {t('Оплатить в ЮKassa', 'ЮKassa ile öde')} <ArrowUpRight size={17} aria-hidden />
+    {href && <a className="btn royalty-home-button" href={href} target="_blank" rel="noopener noreferrer">
+      <span>{t('Оплатить в ЮKassa', 'ЮKassa ile öde')}</span> <ArrowUpRight size={18} aria-hidden />
     </a>}
   </Card>;
 }
