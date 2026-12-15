@@ -27,13 +27,13 @@ const updates: ReleaseUpdate[] = [
     id: 'staff-shift-home',
     emoji: '📋',
     title: ['Новый экран «Смена»', 'Yeni Vardiya ekranı'],
-    description: ['Кнопка «Закрыть смену» остаётся над меню при прокрутке.', 'Sayfayı kaydırırken Vardiyayı kapat düğmesi menünün üzerinde kalır.'],
+    description: ['Кнопка «Внести выручку» остаётся над меню при прокрутке.', 'Sayfayı kaydırırken Ciroyu gir düğmesi menünün üzerinde kalır.'],
     changes: [
       ['Если показ плана включён для вашей точки, на экране видны выручка за сегодня, выполнение цели и сумма до неё.',
         'Şubenizde hedef görünümü açıksa ekranda bugünkü ciroyu, hedefin ne kadarına ulaşıldığını ve kalan tutarı görebilirsiniz.'],
     ],
     images: [
-      { url: staffShiftHome, caption: ['Дневная цель и закреплённая кнопка закрытия', 'Günlük hedef ve sabit vardiya kapatma düğmesi'] },
+      { url: staffShiftHome, caption: ['Дневная цель и кнопка «Внести выручку»', 'Günlük hedef ve Ciroyu gir düğmesi'] },
     ],
   },
   {

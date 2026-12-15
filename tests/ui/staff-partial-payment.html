@@ -28,7 +28,7 @@ try {
   frame.src = '/tests/ui/responsive-app.html?role=staff&shift=open&text=200#/';
   const open = await until(() => {
     const card = read('.staff-shift-dock');
-    const action = card && button(card, 'Закрыть смену');
+    const action = card && button(card, 'Внести выручку');
     return action && !action.disabled && action;
   }, 'Кнопка закрытия смены не найдена', 20000);
   const app = frame.contentWindow;
@@ -53,7 +53,7 @@ try {
   open.click();
   const dialog = await until(() => read('dialog[open]'), 'Форма закрытия не открылась');
   const [cash, card] = dialog.querySelectorAll('.staff-payments input');
-  const save = button(dialog, 'Закрыть смену');
+  const save = button(dialog, 'Внести выручку');
   assert(save.disabled, 'Форма позволяет отправить две пустые суммы');
   fill(cash, '123,50');
   await until(() => !save.disabled, 'Одна заполненная сумма не принята');

@@ -235,7 +235,7 @@ if(qaParams.get('scene')){
   },50);setTimeout(()=>clearInterval(timer),10_000);
  }else{
  const resolving=qaParams.get('scene')==='resolve';
- const desired=qaParams.get('scene')==='close'?'Закрыть смену':'Разобрать';
+ const desired=qaParams.get('scene')==='close'?'Внести выручку':'Разобрать';
  const timer=setInterval(()=>{
   const buttons=[...document.querySelectorAll('button')];
   const section=resolving&&buttons.find(b=>b.textContent?.trim()==='Смены и начисления'&&b.getAttribute('aria-pressed')==='false');

@@ -10,7 +10,7 @@ const result = document.querySelector('#result');
 const frame = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario');
-const closeLabel = 'Закрыть смену';
+const closeLabel = 'Внести выручку';
 const queuedMessage = 'Итог сохранён на телефоне';
 const conflictMessage = 'Смена уже изменена. Сверьте суммы.';
 const delayedCorrection = scenario === 'correction-late';
@@ -90,7 +90,7 @@ async function check() {
     const [cashInput, cardInput] = dialog.querySelectorAll('input[inputmode="decimal"]');
     type(cashInput, cash);
     type(cardInput, '25');
-    const save = button(dialog, 'Закрыть смену');
+    const save = button(dialog, 'Внести выручку');
     await until(() => !save.disabled, 'Нельзя подтвердить введённые суммы');
     save.click();
   }

@@ -14,7 +14,7 @@ const firstPoint = 'qa-location';
 const secondPoint = 'qa-location-b';
 const pointA = 'Вымышленная точка А';
 const pointB = 'Вымышленная точка Б';
-const originalActionLabels = ['Закрыть смену', 'Закрыть смену на другой точке'];
+const originalActionLabels = ['Внести выручку', 'Внести выручку на другой точке'];
 const read = selector => frame.contentDocument.querySelector(selector);
 const button = (root, label) => [...root.querySelectorAll('button')].find(item => item.textContent.trim() === label);
 const form = () => read('dialog[open]');
@@ -112,7 +112,7 @@ try {
   await until(() => typedDate.validity.valid, 'Цифровой ввод не преобразуется в дату');
   typedDate.blur();
   await until(() => typedDate.validity.valid && typedDate.value === shownDate, 'Цифровой ввод не преобразуется в дату');
-  await submit('Закрыть смену', '125', '75');
+  await submit('Внести выручку', '125', '75');
   await until(() => receipts().some(receipt => receipt.textContent.includes(pointA)), 'Нет подтверждения по первой точке');
   const first = calls[0];
   assert(first?.name === 'shift_submit' && first.args.p_location === firstPoint && first.args.p_day === sameDay,
@@ -146,12 +146,12 @@ try {
   assert(corrected.response.shift.revision === 2 && corrected.response.shift.closed_at === first.response.shift.closed_at,
     'После исправления изменилась дата сдачи или не обновилась версия');
 
-  assert(read('button[data-tour-target="shift-close"]')?.textContent.trim() === 'Закрыть смену на другой точке',
+  assert(read('button[data-tour-target="shift-close"]')?.textContent.trim() === 'Внести выручку на другой точке',
     'После сдачи не предложено закрыть смену на другой точке');
   await openForm();
   assert((await choosePoint(firstPoint)).value === sameDay, 'Сданная дата подменяется при выборе первой точки');
   assert((await choosePoint(secondPoint)).value === sameDay, 'Дата сбрасывается при переходе на вторую точку');
-  await submit('Закрыть смену', '250', '60');
+  await submit('Внести выручку', '250', '60');
   await until(() => receipts().length === 2 && receipts().some(receipt => receipt.textContent.includes(pointB)),
     'Вторая точка не получила отдельное подтверждение');
   const second = calls[2];
@@ -168,7 +168,7 @@ try {
     const action = button(form(), 'Исправить смену');
     return action && !action.disabled && action;
   }, 'Смена перестала быть доступна спустя несколько минут');
-  assert(button(form(), 'Закрыть смену')?.disabled, 'Сданная смена доступна для повторной сдачи');
+  assert(button(form(), 'Внести выручку')?.disabled, 'Сданная смена доступна для повторной сдачи');
   editEarlier.click();
   const earlierDialog = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
     'Ранее сданная смена не открылась');

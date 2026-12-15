@@ -43,7 +43,7 @@ function fits() {
 try {
   if (role === 'staff') {
     const close = await until(() => read('.staff-shift-dock button:not(:disabled)'));
-    assert(close.textContent.trim() === 'Закрыть смену' && !button('Открыть смену') && !button('Отменить открытие'),
+    assert(close.textContent.trim() === 'Внести выручку' && !button('Открыть смену') && !button('Отменить открытие'),
       'Не показано единое действие закрытия смены');
     if (scenario === 'empty') {
       await new Promise(resolve => setTimeout(resolve, 150));

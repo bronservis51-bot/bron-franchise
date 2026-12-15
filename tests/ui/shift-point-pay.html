@@ -92,7 +92,7 @@ try {
     check(history.textContent.includes('По точке смены') && !history.textContent.includes('По ступеням кассы'),
       'Личный итог показывает старую схему вместо расчёта по точке');
     (await until(() => {
-      const action = button('Закрыть смену');
+      const action = button('Внести выручку');
       return action && !action.disabled && action;
     }, 'Нет доступной сдачи смены')).click();
     const dialog = await until(openDialog, 'Нет формы сдачи смены');
@@ -105,7 +105,7 @@ try {
     button('Был возврат', dialog).click();
     fill(await until(() => field('Сумма возврата', dialog), 'Не доступна запись возврата'), '25');
     (await until(() => {
-      const action = button('Закрыть смену', dialog);
+      const action = button('Внести выручку', dialog);
       return action && !action.disabled && action;
     }, 'Отсутствие схемы оплаты блокирует сдачу выручки с возвратом')).click();
     const receipt = await until(() => doc.querySelector('.shift-receipt[data-state="closed"]'), 'Смена без схемы не принята');
@@ -116,7 +116,7 @@ try {
     await until(() => history.querySelector('.staff-history-list')?.textContent.includes('Схема оплаты точки не назначена'),
       'В истории не показана причина ожидаемого начисления');
 
-    (await until(() => button('Закрыть смену на другой точке'), 'Вторая точка недоступна после смены без схемы')).click();
+    (await until(() => button('Внести выручку на другой точке'), 'Вторая точка недоступна после смены без схемы')).click();
     const another = await until(openDialog, 'Нет формы второй сдачи');
     fill(field('Торговая точка', another), point);
     fill(field('Наличные', another), '150');
@@ -124,7 +124,7 @@ try {
       'Для второй точки не рассчитан процент её действующей схемы');
     check(another.textContent.includes('Выход за эту дату уже учтён на другой точке.')
       && !another.textContent.includes('Схема оплаты точки не назначена'), 'Предупреждения остались от другой точки');
-    button('Закрыть смену', another).click();
+    button('Внести выручку', another).click();
     await until(() => !openDialog(), 'Вторая смена не принята');
     check(writes.length === 2 && writes[1].rpc === 'shift_submit' && writes[1].body.p_location === point,
       'Вторая смена не передана по выбранной фактической точке');

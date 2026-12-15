@@ -28,6 +28,7 @@ type ShiftSubmission = {
   correction?: Shift;
 };
 const maxShiftTotal = 100_000_000_000n;
+const revenueEntryLabel = ['Внести выручку', 'Ciroyu gir'] as const;
 const targetKey = (location: string, day: string) => `${location}:${day}`;
 
 function shiftDateRestriction(point: ShiftPoint, day: string, language: Language = 'ru') {
@@ -150,8 +151,10 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
       onCorrect({ ...closedShift, location_name: point?.location_name ?? closedShift.location_name });
     }
   };
+  const entryLabel = t(...revenueEntryLabel);
   return (<>
-    <ConfirmDialog open className="staff-close-dialog" title={editing ? t('Исправить смену', 'Vardiyayı düzelt') : t('Закрыть смену', 'Vardiyayı kapat')} confirmLabel={editing ? t('Сохранить', 'Kaydet') : t('Закрыть смену', 'Vardiyayı kapat')} busy={m.isPending} error={m.error}
+    <ConfirmDialog open className="staff-close-dialog" title={editing ? t('Исправить смену', 'Vardiyayı düzelt') : entryLabel}
+      confirmLabel={editing ? t('Сохранить', 'Kaydet') : entryLabel} busy={m.isPending} error={m.error}
       disabled={!canSave} dirty={dirty} onClose={onClose} onConfirm={submit}>
       {readOnly && <p role="status">{correctionPointUnavailable
         ? t('У вас больше нет доступа к этой точке. За исправлением обратитесь к руководителю.', 'Bu mağazaya erişiminiz artık yok. Düzeltme için yöneticinizle görüşün.')
@@ -507,7 +510,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                 {readOnly ? <div className="alert tone-info" role="status">
                   <div className="alert-body">{mayCloseShifts
                     ? t('Кабинет доступен для просмотра. Отправка смен приостановлена.', 'Hesap görüntülemeye açık. Vardiya gönderimi durduruldu.')
-                    : t('Вы можете смотреть свои начисления. Для закрытия смен обратитесь к франчайзи.', 'Kazancınızı görüntüleyebilirsiniz. Vardiyayı kapatmak için işletme sahibinizle görüşün.')}
+                    : t('Вы можете смотреть свои начисления. Для внесения выручки обратитесь к франчайзи.', 'Kazancınızı görüntüleyebilirsiniz. Ciro girmek için franchise işletmecinizle görüşün.')}
                   </div>
                 </div> : <>
                   {!d.locations.length && !openShift && <EmptyState title={t('Вам пока не назначены точки', 'Henüz atanmış mağazanız yok')} text={t('Попросите франчайзи добавить вас на точку.', 'İşletme sahibinizden sizi bir mağazaya atamasını isteyin.')} />}
@@ -560,7 +563,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
         <Button variant="primary" block className="btn-lg" data-tour-target="shift-close"
           disabled={openShift ? shiftBlocked(openShift.id) : !pending.isSuccess}
           onClick={() => setClosing(openShift ? { shift: openShift } : {})}>
-          {canSubmitAnotherToday ? t('Закрыть смену на другой точке', 'Başka mağazada vardiyayı kapat') : t('Закрыть смену', 'Vardiyayı kapat')}
+          {canSubmitAnotherToday ? t('Внести выручку на другой точке', 'Başka mağazada ciro gir') : t(...revenueEntryLabel)}
           <ArrowRight size={18} aria-hidden />
         </Button>
       </div>}
