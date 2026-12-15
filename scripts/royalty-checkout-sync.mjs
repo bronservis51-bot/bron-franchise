@@ -15,7 +15,7 @@ export async function syncRoyaltyCheckout(db, provider, invoiceId, candidatePaym
   const payment = await provider.checkout({ requestId: invoice.request_id, paymentId, amountMinor: invoice.amount_minor });
   if (payment.status === 'succeeded') {
     const { rows: [result] } = await db.query(`
-      select app_private.settle_royalty_checkout($1,$2,$3,$4) as royalty_payment_id
+      select app_private.royalty_checkout_settle($1,$2,$3,$4) as royalty_payment_id
     `, [invoice.id, payment.id, invoice.amount_minor, payment.paid_at]);
     return { status: result.royalty_payment_id ? 'paid' : 'review', royalty_payment_id: result.royalty_payment_id };
   }

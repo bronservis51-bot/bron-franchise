@@ -136,7 +136,7 @@ it('скрывает ссылку при пересчёте или истече�
   await expect(syncRoyaltyCheckout(db.db, { checkout: async () => { throw new Error('test timeout'); } }, invoiceId))
     .rejects.toThrow('test timeout');
   expect(await db.admin('select id from public.royalty_payment where partner_id=$1 and month=$2', [partner, month])).toEqual([]);
-  await expect(db.admin('select app_private.settle_royalty_checkout($1,$2,$3,$4)', [invoiceId, 'test-invoice', '246401', paidAt]))
+  await expect(db.admin('select app_private.royalty_checkout_settle($1,$2,$3,$4)', [invoiceId, 'test-invoice', '246401', paidAt]))
     .rejects.toThrow('version-conflict');
   const [booked, repeated] = await Promise.all([
     syncRoyaltyCheckout(db.db, readPayment('succeeded'), invoiceId),
@@ -162,7 +162,7 @@ it('ограничивает доступ владельцем и проверя
   await db.expectError(manager, home, 'forbidden');
   await expect(db.as(null, home)).rejects.toThrow('permission denied');
   await expect(db.as(owner, 'select * from app_private.royalty_invoice')).rejects.toThrow('permission denied');
-  await expect(db.as(owner, 'select app_private.settle_royalty_checkout(null,null,null,null)')).rejects.toThrow('permission denied');
+  await expect(db.as(owner, 'select app_private.royalty_checkout_settle(null,null,null,null)')).rejects.toThrow('permission denied');
   const user = await db.userId(owner);
   await expect(db.db.transaction(async tx => {
     await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user, role: 'authenticated', session_id: crypto.randomUUID() })]);

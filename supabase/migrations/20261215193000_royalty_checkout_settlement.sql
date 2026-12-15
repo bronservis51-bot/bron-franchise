@@ -4,7 +4,7 @@ alter table app_private.royalty_invoice
 
 -- The server checks the payment with YooKassa before invoking this function.
 -- Lock the invoice and book the payment in the same transaction.
-create function app_private.settle_royalty_checkout(p_invoice uuid, p_payment text, p_amount bigint, p_paid_at timestamptz)
+create function app_private.royalty_checkout_settle(p_invoice uuid, p_payment text, p_amount bigint, p_paid_at timestamptz)
 returns uuid language plpgsql set search_path = pg_catalog, public, app_private, pg_temp as $$
 declare
   v_invoice app_private.royalty_invoice;
@@ -44,4 +44,4 @@ begin
   return v_payment;
 end $$;
 
-revoke all on function app_private.settle_royalty_checkout(uuid,text,bigint,timestamptz) from public, anon, authenticated, service_role;
+revoke all on function app_private.royalty_checkout_settle(uuid,text,bigint,timestamptz) from public, anon, authenticated, service_role;

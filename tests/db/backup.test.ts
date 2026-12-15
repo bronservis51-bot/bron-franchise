@@ -52,7 +52,7 @@ describe('резервная копия и восстановление', () => 
       from public.partner where code='ALPHA';
       insert into app_private.royalty_invoice(partner_id,month,amount_minor,checkout_request_id,expires_at)
       select id,date '2026-12-01',14731,gen_random_uuid(),now()+interval '1 day' from public.partner where code='ALPHA';
-      select app_private.settle_royalty_checkout(id,'backup-paid-fixture',14731,now())
+      select app_private.royalty_checkout_settle(id,'backup-paid-fixture',14731,now())
       from app_private.royalty_invoice where month=date '2026-12-01';`);
     const leadId = '10000000-0000-0000-0000-000000000086';
     await src.query(`insert into public.franchise_lead(id,name,phone,phone_digits,contact_via,city,score,tier,status,deleted_at,note,partner_id)
