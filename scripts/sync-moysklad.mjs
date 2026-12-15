@@ -2,58 +2,13 @@
 import pg from 'pg';
 import { loadEnv, need } from './env.mjs';
 import { databaseConfig } from './database-config.mjs';
+import { moscowMoment, readMoySkladRows } from './moysklad-pages.mjs';
 import { normalizeProfitRows } from './supply-lib.mjs';
 
-const PAGE_SIZE = 200;
-const MAX_ROWS = 10_000;
-
-async function readPage(token, month, periodTo, offset) {
-  const url = new URL('https://api.moysklad.ru/api/remap/1.2/report/profit/bycounterparty');
-  url.search = new URLSearchParams({
-    momentFrom: `${month}-01 00:00:00`, momentTo: periodTo, limit: String(PAGE_SIZE), offset: String(offset),
-  }).toString();
-  let response;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip' },
-        redirect: 'error', signal: AbortSignal.timeout(30_000),
-      });
-    } catch {
-      throw new Error('MoySklad report could not be read');
-    }
-    if (response.status !== 429 || attempt === 2) break;
-    await response.body?.cancel();
-    const retryAfter = Number(response.headers.get('Retry-After') ?? 2);
-    const wait = Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : 2;
-    await new Promise(resolve => setTimeout(resolve, Math.min(10_000, wait * 1000)));
-  }
-  if (!response?.ok) throw new Error(`MoySklad HTTP ${response?.status}; last successful snapshot retained`);
-  try {
-    return await response.json();
-  } catch {
-    throw new Error('Invalid MoySklad report JSON');
-  }
-}
-
 async function readReport(token, month, periodTo) {
-  const rows = [];
-  let total;
-  for (let offset = 0; total === undefined || offset < total; offset += PAGE_SIZE) {
-    const page = await readPage(token, month, periodTo, offset);
-    const size = page?.meta?.size;
-    if (!Number.isSafeInteger(size) || size < 0 || size > MAX_ROWS || !Array.isArray(page.rows)) {
-      throw new Error('Incomplete MoySklad response');
-    }
-    if (total === undefined) total = size;
-    if (size !== total || (page.meta.offset !== undefined && page.meta.offset !== offset)) {
-      throw new Error('MoySklad report changed during pagination');
-    }
-    if (page.rows.length !== Math.min(PAGE_SIZE, total - offset)) {
-      throw new Error('Incomplete MoySklad report page');
-    }
-    rows.push(...page.rows);
-  }
+  const rows = await readMoySkladRows(token, 'report/profit/bycounterparty', {
+    momentFrom: `${month}-01 00:00:00`, momentTo: periodTo,
+  });
   return normalizeProfitRows(rows);
 }
 
@@ -76,10 +31,7 @@ loadEnv();
 const token = need('MOYSKLAD_READ_TOKEN');
 // A delayed run keeps its original observation time and cannot replace a newer snapshot.
 const startedAt = new Date();
-const moscowNow = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-}).format(startedAt);
+const moscowNow = moscowMoment(startedAt);
 const currentMonth = moscowNow.slice(0, 7);
 const [arg, ...extraArgs] = process.argv.slice(2);
 const month = arg?.startsWith('--month=') ? arg.slice(8) : currentMonth;

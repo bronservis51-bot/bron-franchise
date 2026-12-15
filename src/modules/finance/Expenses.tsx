@@ -2,7 +2,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Pencil, Plus } from 'lucide-react';
 import { command, toAppError } from '../../platform/backend';
-import { monthLabel } from '../../platform/dates';
+import { formatDate, formatDateTime, monthLabel } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import type { MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
@@ -11,7 +11,8 @@ import { useToast } from '../../ui/toast';
 import { saveFinancialOperation } from './financeOperations';
 
 export interface Expense { id: string; month: string; location_id: string | null; location_name: string | null; category: string;
-  amount_minor: number; note: string | null; recurring?: boolean; repeat_series_id?: string }
+  amount_minor: number; note: string | null; recurring?: boolean; repeat_series_id?: string;
+  source?: 'moysklad'; document_kind?: 'demand' | 'salesreturn'; document_number?: string; document_day?: string; adjusted?: boolean }
 
 const expenseCategories = [
   ['Аренда', 'Kira'], ['Интернет и связь', 'İnternet ve iletişim'], ['Плёнки и материалы', 'Film ve malzeme'],
@@ -183,13 +184,14 @@ function RepeatExpensesDialog({ month, currency, onClose }: { month: string; cur
   );
 }
 
-export function ExpensesCard({ month, currency, location, locations, expenses, own, prevCount, royaltyMinor, royaltyHoliday, royaltyHistory, readOnly = false }: {
+export function ExpensesCard({ month, currency, location, locations, expenses, own, prevCount, purchaseSync, royaltyMinor, royaltyHoliday, royaltyHistory, readOnly = false }: {
   month: string; currency: string; location: string | null; locations: ExpensePoint[];
   expenses: Expense[]; own: string[]; prevCount: number;
+  purchaseSync?: { fetched_at: string | null } | null;
   royaltyMinor?: MinorInput; royaltyHoliday?: { label: string; detail?: string; minor: bigint };
   royaltyHistory?: ReactNode; readOnly?: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showRepeat, setShowRepeat] = useState(false);
   const active = locations.filter(point => point.status === 'active');
@@ -207,16 +209,25 @@ export function ExpensesCard({ month, currency, location, locations, expenses, o
       <Copy size={16} aria-hidden />{t('Перенести регулярные расходы', 'Düzenli giderleri aktar')}
     </Button>}
   </>}>
+    {purchaseSync && <p className="faint">{purchaseSync.fetched_at
+      ? t(`МойСклад · обновлено ${formatDateTime(purchaseSync.fetched_at, locale)}`,
+        `MoySklad · güncellendi ${formatDateTime(purchaseSync.fetched_at, locale)}`)
+      : t('МойСклад · ожидается загрузка', 'MoySklad · aktarım bekleniyor')}</p>}
     {!expenses.length && <p className="faint">{t('Операционные расходы не внесены.', 'İşletme gideri kaydedilmedi.')}</p>}
     <ul className="expense-list">{expenses.map(e => {
+      const imported = e.source === 'moysklad';
+      const document = e.document_kind === 'salesreturn' ? t('Возврат', 'İade') : t('Отгрузка', 'Sevkiyat');
       const info = [
         location === null && (e.location_name ?? t('все точки', 'tüm noktalar')),
+        imported && t('МойСклад', 'MoySklad'),
+        imported && `${document} №${e.document_number} · ${formatDate(e.document_day, locale)}`,
+        imported && e.adjusted && t('с корректировкой', 'düzeltildi'),
         e.recurring && (e.repeat_series_id ? t('повторяющийся', 'yinelenen') : t('регулярный', 'düzenli')),
         e.note,
       ].filter(Boolean).join(' · ');
       const body = <><span className="expense-main"><strong>{e.category}</strong>
         {info && <span className="faint">{info}</span>}</span><Money minor={e.amount_minor} currency={currency} short strong /></>;
-      return <li key={e.id}>{readOnly ? <div className="expense-row">{body}</div> :
+      return <li key={e.id}>{readOnly || imported ? <div className="expense-row" data-source={imported ? 'moysklad' : undefined}>{body}</div> :
         <button type="button" className="expense-row" onClick={() => edit(e)}>
           {body}<Pencil size={15} className="faint" aria-hidden />
         </button>}</li>;

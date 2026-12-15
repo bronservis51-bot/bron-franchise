@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Bron Franchise purchase expenses hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+Unit=bron-moysklad-purchase-expenses.service
+
+[Install]
+WantedBy=timers.target
