@@ -3,7 +3,8 @@ import { ArrowRight, ArrowUpRight, ClipboardList, ReceiptText } from 'lucide-rea
 import { Link } from 'react-router';
 import { monthLabel, plural } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
-import { Card, Money } from '../../ui';
+import { formatMoney } from '../../platform/money';
+import { Card } from '../../ui';
 import type { RoyaltyHomeTask } from './api';
 
 function paymentLink(value: string) {
@@ -45,11 +46,12 @@ export function RoyaltyHomeAction({ task, missingTo }: { task: RoyaltyHomeTask; 
   const href = task.state === 'pay' && expiry !== null && expiry > Math.max(now, Date.now()) ? paymentLink(task.payment_url) : null;
   const title = href ? t('Оплатите роялти', 'Royalty ödemesi') : task.state === 'preparing'
     ? t('Счёт по роялти готовится', 'Royalty faturası hazırlanıyor') : t('Роялти на сверке', 'Royalty inceleniyor');
+  const amount = formatMoney(task.amount_minor, 'RUB', locale).replace(/[\u00a0\u202f]/g, ' ');
   return <Card className={href ? 'royalty-home-action royalty-home-payment' : 'royalty-home-action'} title={title}
     icon={<ReceiptText size={17} />}>
     <div className="royalty-home-details">
       <span className="royalty-home-period">{period}</span>
-      <strong className="royalty-home-amount"><Money minor={task.amount_minor} currency="RUB" /></strong>
+      <strong className="num royalty-home-amount">{amount}</strong>
     </div>
     {href && <a className="btn royalty-home-button" href={href} target="_blank" rel="noopener noreferrer">
       <span>{t('Оплатить в ЮKassa', 'ЮKassa ile öde')}</span> <ArrowUpRight size={18} aria-hidden />
