@@ -10,7 +10,7 @@ const frame = document.querySelector('#app');
 const result = document.querySelector('#result');
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario');
-const closeLabel = 'Закрыть смену';
+const closeLabel = 'Внести выручку';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function until(read, failure, timeout = 6000) {

@@ -34,8 +34,8 @@ const profile: Step = {
   icon: User, target: 'profile',
 };
 const shift: Step = {
-  id: 'shift', title: ['Закройте смену', 'Vardiyayı kapatın'], text: ['Укажите выручку наличными и картой.', 'Nakit ve kart cirosunu girin.'],
-  fallbackText: ['Кнопка появится на главной, когда смену можно закрыть.', 'Vardiyayı kapatabileceğiniz zaman düğme ana sayfada görünür.'],
+  id: 'shift', title: ['Внесите выручку', 'Ciroyu girin'], text: ['Укажите суммы наличными и картой.', 'Nakit ve kart tutarlarını girin.'],
+  fallbackText: ['Кнопка «Внести выручку» появится на главной, когда смену можно сдать.', 'Vardiyanızı gönderebildiğinizde ana sayfada Ciroyu gir düğmesi görünür.'],
   icon: ClipboardCheck, target: 'shift-close', fallback: 'nav-home', route: '/',
 };
 const earnings: Step = {

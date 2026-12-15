@@ -116,7 +116,7 @@ try {
   await until(() => compact(doc.querySelector('main').textContent).includes('202000₽') && compact(doc.querySelector('main').textContent).includes('4560₽'), 'Нет итогов выбранного месяца');
   assert(doc.querySelector('.payroll-schedule-period:nth-child(2) time').dateTime === '2026-11-01', 'При выборе месяца не изменилась дата выплаты');
   assert(payDetails.textContent.includes('Дополнительная точка') && payDetails.textContent.includes('выручка смен'), 'Дополнительная точка скрыта при нуле основных выходов');
-  const close = button('Закрыть смену');
+  const close = button('Внести выручку');
   if (paused) {
     assert(!close && !doc.querySelector('.home-missing button'), 'На паузе доступна сдача выручки');
     assert(payDetails.querySelector('li'), 'На паузе исчезла история смен');
@@ -136,7 +136,7 @@ try {
   assert(dialog.scrollWidth <= dialog.clientWidth + 1, 'Диалог выбора точки шире экрана');
   const point = dialog.querySelector('select');
   assert(point, 'Нет доступного выбора точки');
-  const confirm = [...dialog.querySelectorAll('button')].find(item => item.textContent.trim() === 'Закрыть смену');
+  const confirm = [...dialog.querySelectorAll('button')].find(item => item.textContent.trim() === 'Внести выручку');
   assert(confirm?.disabled, 'Смену можно сдать без выбора точки и кассы');
   if (historical) {
     assert(point.value === points[1].location_id, 'Напоминание открыло чужую точку');
@@ -159,7 +159,7 @@ try {
   confirm.click();
   if (testOffline) {
     await until(() => doc.querySelector('.shift-receipt[data-state="queued"]')?.textContent.includes('Итог сохранён на телефоне'), 'Нет подтверждения локальной записи');
-    button('Закрыть смену').click();
+    button('Внести выручку').click();
     const pendingDialog = await until(() => doc.querySelector('dialog[open]'), 'Не открылся список доступных точек');
     const pendingPoint = pendingDialog.querySelector('select');
     pendingPoint.value = points[1].location_id;
