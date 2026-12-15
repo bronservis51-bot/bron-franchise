@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 // @ts-expect-error — общий модуль на JS без деклараций типов
 import { connectYooKassaSandbox } from '../../scripts/yookassa-invoice-sandbox.mjs';
+// @ts-expect-error — общий модуль на JS без деклараций типов
+import { connectYooKassaMerchant } from '../../scripts/yookassa-checkout.mjs';
 
 const shop = { account_id: '123', test: true, status: 'enabled' };
 const config = { shopId: shop.account_id, secret: 'test_fixture' };
@@ -87,4 +89,25 @@ it('проверяет отдельно тестовую платёжную сс
   });
   request.mockResolvedValueOnce(Response.json({ ...fixture, metadata: { ...fixture.metadata, request_id: 'other' } }));
   await expect(sandbox.checkout({ ...operation, paymentId: fixture.id })).rejects.toThrow('указанной операции');
+});
+
+it('пилот использует рабочий магазин и возвращает покупателя на главную', async () => {
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  await expect(connectYooKassaMerchant({ ...config, request, test: false })).rejects.toThrow('рабочего магазина');
+  expect(request).not.toHaveBeenCalled();
+  const liveConfig = { shopId: config.shopId, secret: 'live_fixture', test: false, request };
+  request.mockResolvedValueOnce(Response.json(shop));
+  await expect(connectYooKassaMerchant(liveConfig)).rejects.toThrow('не подтвердила');
+  request.mockResolvedValueOnce(Response.json({ ...shop, test: false }));
+  const live = await connectYooKassaMerchant(liveConfig);
+  request.mockResolvedValueOnce(Response.json({
+    id: 'pilot-payment', status: 'pending', test: false, amount, recipient: { account_id: shop.account_id },
+    metadata: { request_id: requestId, purpose: 'bron_royalty_checkout' },
+    confirmation: { type: 'redirect', confirmation_url: paymentUrl },
+  }));
+  await expect(live.checkout({ requestId, amountMinor: '14731' })).resolves.toMatchObject({ status: 'pending', payment_url: paymentUrl });
+  const [, init] = request.mock.calls.at(-1)!;
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    amount, capture: true, confirmation: { type: 'redirect', return_url: 'https://app.bronservis.ru/#/' },
+  });
 });

@@ -1,57 +1,11 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { checkAmount, connectYooKassaMerchant, operationId, payLink, providerId, rubles } from './yookassa-checkout.mjs';
 
-const api = 'https://api.yookassa.ru/v3';
 const sandboxPurpose = 'bron_royalty_sandbox';
-const checkoutPurpose = 'bron_royalty_checkout_check';
-const operationId = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
-const providerId = /^[\da-z_-]{1,128}$/i;
-
-function rubles(minor) {
-  if (typeof minor !== 'string' || !/^[1-9]\d*$/.test(minor)) throw new Error('Укажите положительную сумму в копейках');
-  const formatted = minor.padStart(3, '0');
-  return { value: `${formatted.slice(0, -2)}.${formatted.slice(-2)}`, currency: 'RUB' };
-}
-
-function checkAmount(amount, expected) {
-  if (amount?.value !== expected.value || amount?.currency !== expected.currency) {
-    throw new Error('Сумма или валюта в ответе ЮKassa отличается от запрошенной');
-  }
-}
-
-function payLink(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-        /^(?:[a-z0-9-]+\.)*(?:yookassa|yoomoney)\.ru$/.test(url.hostname)) return url.href;
-  } catch { /* The provider did not return a usable URL. */ }
-  throw new Error('ЮKassa не вернула ссылку на тестовую оплату');
-}
 
 export async function connectYooKassaSandbox({ shopId, secret, request = fetch }) {
-  if (!/^\d+$/.test(shopId ?? '') || !secret?.startsWith('test_')) throw new Error('Нужны реквизиты тестового магазина ЮKassa');
-
-  async function call(path, { body, key } = {}) {
-    const headers = { Authorization: `Basic ${Buffer.from(`${shopId}:${secret}`).toString('base64')}`, Accept: 'application/json' };
-    if (body) {
-      headers['Content-Type'] = 'application/json';
-      headers['Idempotence-Key'] = key;
-    }
-    const response = await request(`${api}${path}`, {
-      method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body),
-      redirect: 'error', signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Тестовый API ЮKassa вернул HTTP ${response.status}`);
-    }
-    return response.json();
-  }
-
-  const shop = await call('/me');
-  if (shop?.test !== true || shop.status !== 'enabled' || String(shop.account_id) !== shopId) {
-    throw new Error('ЮKassa не подтвердила доступ к указанному тестовому магазину');
-  }
+  const { call, checkout } = await connectYooKassaMerchant({ shopId, secret, test: true, request });
 
   async function inspect(invoice, expectedAmount) {
     if (typeof invoice?.id !== 'string' || !providerId.test(invoice.id) || invoice.metadata?.purpose !== sandboxPurpose ||
@@ -112,34 +66,7 @@ export async function connectYooKassaSandbox({ shopId, secret, request = fetch }
       if (invoice?.id !== invoiceId) throw new Error('ЮKassa вернула другой счёт');
       return inspect(invoice, amount);
     },
-    async checkout({ amountMinor, requestId, paymentId }) {
-      if (!operationId.test(requestId ?? '')) throw new Error('Параметр --request должен содержать UUID операции');
-      if (paymentId !== undefined && (typeof paymentId !== 'string' || !providerId.test(paymentId))) {
-        throw new Error('Укажите идентификатор тестовой оплаты');
-      }
-      const amount = rubles(amountMinor);
-      const payment = paymentId ? await call(`/payments/${paymentId}`) : await call('/payments', {
-        key: requestId,
-        body: {
-          amount, capture: true, payment_method_data: { type: 'bank_card' }, description: 'Тестовая оплата роялти',
-          confirmation: { type: 'redirect', return_url: 'https://app.bronservis.ru/#/finance?section=expenses' },
-          metadata: { purpose: checkoutPurpose, request_id: requestId },
-        },
-      });
-      checkAmount(payment?.amount, amount);
-      if (typeof payment.id !== 'string' || !providerId.test(payment.id) || (paymentId && paymentId !== payment.id) ||
-          payment.test !== true || String(payment.recipient?.account_id) !== shopId ||
-          payment.metadata?.purpose !== checkoutPurpose || payment.metadata?.request_id !== requestId ||
-          !['pending', 'succeeded', 'canceled'].includes(payment.status) || (payment.status === 'succeeded' && payment.paid !== true)) {
-        throw new Error('ЮKassa не подтвердила тестовую оплату для указанной операции');
-      }
-      const result = { id: payment.id, status: payment.status, amount };
-      if (payment.status === 'pending') {
-        result.payment_url = payLink(payment.confirmation?.type === 'redirect' ? payment.confirmation.confirmation_url : null);
-      }
-      if (payment.status === 'succeeded') result.paid_at = payment.captured_at;
-      return result;
-    },
+    checkout,
   };
 }
 

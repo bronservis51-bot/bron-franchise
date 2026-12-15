@@ -90,7 +90,7 @@ export function FranchiseeHome() {
   const royalty = useQuery({
     queryKey: ['royalty', 'home', me?.user.id, partner],
     enabled: Boolean(partner && status === 'active' && canReadRevenue), queryFn: royaltyHome,
-    refetchInterval: 60_000,
+    refetchInterval: 60_000, refetchOnWindowFocus: 'always',
   });
   const royaltyTask = status === 'active' && partner && !royalty.isError && !royalty.isPaused ? royalty.data : null;
   const [historyCycle, setHistoryCycle] = useState<number | null>(null);

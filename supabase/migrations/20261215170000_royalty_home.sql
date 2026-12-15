@@ -9,6 +9,7 @@ create table app_private.royalty_invoice (
   month date not null check (isfinite(month) and extract(day from month) = 1),
   amount_minor bigint not null check (amount_minor > 0),
   status text not null default 'preparing' check (status in ('preparing', 'pending', 'paid', 'canceled')),
+  checkout_request_id uuid unique,
   provider_reference text unique,
   provider_payment_id text unique,
   payment_url text,
@@ -46,6 +47,7 @@ declare
   v_partner uuid;
   v_start date;
   v_last date;
+  v_period record;
   v_month date;
   v_missing record;
   v_invoice app_private.royalty_invoice;
@@ -68,12 +70,17 @@ begin
     - interval '1 month')::date into v_last from public.location l where l.partner_id=v_partner;
 
   -- Keep the first unfinished period visible if completion takes more than a month.
-  for v_month in
-    select period.day::date from generate_series(v_start, v_last, interval '1 month') period(day)
-    where not exists (select 1 from app_private.royalty_invoice i
-      where i.partner_id=v_partner and i.month=period.day::date and i.status='paid')
+  for v_period in
+    select period.day::date as month, g.debt_minor, i as invoice
+    from generate_series(v_start, v_last, interval '1 month') period(day)
+    left join app_private.royalty_ledger(v_partner) g on g.month=period.day::date
+    left join app_private.royalty_invoice i on i.partner_id=v_partner and i.month=period.day::date
+    where i.status is distinct from 'paid' or g.debt_minor > 0
     order by period.day
   loop
+    v_month := v_period.month;
+    v_debt := v_period.debt_minor;
+    v_invoice := v_period.invoice;
     select g.location_id, g.day, count(*) over () as n into v_missing
     from app_private.royalty_revenue_gaps(v_partner, v_month) g
     order by g.day, g.location_id limit 1;
@@ -82,10 +89,9 @@ begin
         'location_id',v_missing.location_id, 'day',v_missing.day);
     end if;
 
-    select g.debt_minor into v_debt from app_private.royalty_ledger(v_partner) g where g.month=v_month;
     if coalesce(v_debt,0) <= 0 then continue; end if;
-    select * into v_invoice from app_private.royalty_invoice i where i.partner_id=v_partner and i.month=v_month;
-    if not found or v_invoice.status='preparing' then
+    if v_invoice.id is null or
+       (v_invoice.status='preparing' and v_invoice.expires_at > now() and v_invoice.amount_minor=v_debt) then
       return jsonb_build_object('state','preparing', 'month',v_month, 'amount_minor',v_debt::text);
     end if;
     if v_invoice.status='pending' and v_invoice.expires_at > now() and v_invoice.amount_minor=v_debt then
