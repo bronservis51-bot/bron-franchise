@@ -8,3 +8,25 @@
   font-weight: 600;
 }
 .home-finance-link svg { flex: none; }
+
+.royalty-home-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  color: var(--text-2);
+}
+
+.royalty-home-details > strong {
+  font-size: 1.35em;
+  color: var(--text);
+}
+
+.royalty-home-button {
+  margin-block-start: var(--space-4);
+}
+
+@media (max-width: 540px) {
+  .royalty-home-button { width: 100%; }
+}

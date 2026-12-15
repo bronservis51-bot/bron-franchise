@@ -1,0 +1,57 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, ArrowUpRight, ClipboardList, ReceiptText } from 'lucide-react';
+import { Link } from 'react-router';
+import { monthLabel, plural } from '../../platform/dates';
+import { useLocale } from '../../platform/locale';
+import { Card, Money } from '../../ui';
+import type { RoyaltyHomeTask } from './api';
+
+function paymentLink(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+        /^(?:[a-z0-9-]+\.)*(?:yookassa|yoomoney)\.ru$/.test(url.hostname)) return url.href;
+  } catch { /* An incomplete link cannot be used for payment. */ }
+  return null;
+}
+
+export function RoyaltyHomeAction({ task, missingTo }: { task: RoyaltyHomeTask; missingTo?: string }) {
+  const { t, locale } = useLocale();
+  const [now, setNow] = useState(Date.now);
+  const expiry = task.state === 'pay' ? Date.parse(task.expires_at) : null;
+  useEffect(() => {
+    if (expiry === null) return;
+    const remaining = expiry - Date.now();
+    if (!(remaining > 0)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(remaining, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [expiry, now]);
+
+  const period = monthLabel(task.month, true, locale);
+  if (task.state === 'missing') {
+    const count = task.missing_days;
+    return <Card className="royalty-home-action royalty-home-missing" title={t('Срочно заполните выручку', 'Ciroyu şimdi girin')}
+      icon={<ClipboardList size={17} />} iconTone="danger">
+      <div className="royalty-home-details">
+        <span>{period}</span>
+        <span>{t(`${count} ${plural(count, 'пропуск', 'пропуска', 'пропусков')}`, `${count} eksik gün`)}</span>
+      </div>
+      {missingTo && <Link className="btn btn-primary royalty-home-button" to={missingTo}>
+        {t('К пропущенному дню', 'Eksik güne git')} <ArrowRight size={17} aria-hidden />
+      </Link>}
+    </Card>;
+  }
+
+  const href = task.state === 'pay' && expiry !== null && expiry > Math.max(now, Date.now()) ? paymentLink(task.payment_url) : null;
+  const title = href ? t('Оплатите роялти', 'Royalty ödemesi') : task.state === 'preparing'
+    ? t('Счёт по роялти готовится', 'Royalty faturası hazırlanıyor') : t('Роялти на сверке', 'Royalty inceleniyor');
+  return <Card className="royalty-home-action royalty-home-payment" title={title} icon={<ReceiptText size={17} />}>
+    <div className="royalty-home-details">
+      <span>{period}</span>
+      <strong><Money minor={task.amount_minor} currency="RUB" /></strong>
+    </div>
+    {href && <a className="btn btn-primary royalty-home-button" href={href} target="_blank" rel="noopener noreferrer">
+      {t('Оплатить в ЮKassa', 'ЮKassa ile öde')} <ArrowUpRight size={17} aria-hidden />
+    </a>}
+  </Card>;
+}

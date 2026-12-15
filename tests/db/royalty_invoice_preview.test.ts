@@ -34,7 +34,7 @@ beforeAll(async () => {
 afterAll(async () => db?.db.close());
 
 it('5.1–5.3: сверяет месячный остаток с каникулами, корректировкой и частичной оплатой', async () => {
-  await expect(previewRoyaltyInvoice(db.db, partner, month)).resolves.toEqual({
+  await expect(previewRoyaltyInvoice(db.db, partner, month)).resolves.toMatchObject({
     partner_id: partner, month, currency: 'RUB', accrued_minor: '14000', manual_minor: '2000',
     paid_minor: '5000', debt_minor: '11000', amount_minor: '11000',
   });

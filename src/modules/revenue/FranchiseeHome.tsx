@@ -12,9 +12,10 @@ import { MissingRevenue } from '../../ui/MissingRevenue';
 import { MonthNav, PlanCard } from './components';
 import { PointsSummary } from './PointsSummary';
 import { LaunchChecklist, LaunchNotScheduled, usePartnerLaunch } from './LaunchChecklist';
-import { canEditRevenueDay, revenueMonth, revenueOverview, type DayRow, type LocationMonth, type MonthDetail } from './api';
+import { canEditRevenueDay, revenueMonth, revenueOverview, royaltyHome, type DayRow, type LocationMonth, type MonthDetail } from './api';
 import { FRANCHISEE_CARD_AMBIGUITY, franchiseePartnerCards, isPartnerReadOnly, usePartnerLifecycle } from './partnerLifecycle';
 import { RevenueDialog } from './RevenueDialog';
+import { RoyaltyHomeAction } from './RoyaltyHomeAction';
 import './franchisee-home.css';
 
 const LOC_KEY = 'bron.location';
@@ -28,15 +29,16 @@ function financeDays(month: string, location?: string, day?: string) {
   return `/finance?${params}`;
 }
 
-function RevenueReminders({ points, month, showLocation }: {
+function RevenueReminders({ points, month, showLocation, royaltyMonth }: {
   points: LocationMonth[];
   month: string;
   showLocation: boolean;
+  royaltyMonth?: string;
 }) {
   const { t, locale } = useLocale();
   const pointPeriods = points.map(point => {
     const currentMonth = monthOf(point.today);
-    return { point, periods: [currentMonth, shiftMonth(currentMonth, -1)] };
+    return { point, periods: [currentMonth, shiftMonth(currentMonth, -1)].filter(period => period !== royaltyMonth) };
   });
   const otherMonths = [...new Set(pointPeriods.flatMap(({ periods }) => periods))].filter(period => period !== month);
   const otherReports = useQueries({ queries: otherMonths.map(period => ({
@@ -85,6 +87,12 @@ export function FranchiseeHome() {
   const partnerPaused = isPartnerReadOnly(status);
   const canReadRevenue = can('revenue.read');
   const readOnly = partnerPaused || !can('revenue.enter');
+  const royalty = useQuery({
+    queryKey: ['royalty', 'home', me?.user.id, partner],
+    enabled: Boolean(partner && status === 'active' && canReadRevenue), queryFn: royaltyHome,
+    refetchInterval: 60_000,
+  });
+  const royaltyTask = status === 'active' && partner && !royalty.isError && !royalty.isPaused ? royalty.data : null;
   const [historyCycle, setHistoryCycle] = useState<number | null>(null);
   const launchCycle = launch.data?.cycle ?? 0;
   const inLaunchHistory = launchCycle > 0 && historyCycle === launchCycle;
@@ -152,6 +160,9 @@ export function FranchiseeHome() {
       {!partnerPaused && readOnly && <Alert title={t('Только просмотр', 'Salt okunur')} />}
       {!partnerPaused && inLaunchHistory && <Button size="sm" onClick={() => setHistoryCycle(null)}>{t('К подготовке открытия', 'Açılış hazırlığına dön')}</Button>}
       {!partnerPaused && noActivePoints && !inLaunchHistory && <Alert title={t('Нет действующих точек', 'Aktif şube yok')} />}
+      {royaltyTask && <RoyaltyHomeAction task={royaltyTask}
+        missingTo={!readOnly && royaltyTask.state === 'missing'
+          ? financeDays(royaltyTask.month, royaltyTask.location_id, royaltyTask.day) : undefined} />}
       <MonthNav month={month} onChange={(next) => setPeriod({ month: next, followCurrent: next === currentMonth })} max={currentMonth} />
       <DataState query={overview} skeleton={4} empty={(o) => (o.rows.length ? null : <EmptyState title={t('В этом месяце записей нет', 'Bu ay kayıt yok')} />)}>
         {() => (
@@ -186,7 +197,8 @@ export function FranchiseeHome() {
               )}
             </DataState>
             )}
-            {!readOnly && <RevenueReminders points={current ? [current] : points} month={month} showLocation={all} />}
+            {!readOnly && <RevenueReminders points={current ? [current] : points} month={month} showLocation={all}
+              royaltyMonth={royaltyTask?.state === 'missing' ? royaltyTask.month : undefined} />}
             <Link className="home-finance-link" to={financeDays(month, current?.location_id)}>
               {t('Выручка по дням', 'Günlük satış geliri')}<ArrowUpRight size={16} aria-hidden />
             </Link>

@@ -13,7 +13,11 @@ export async function previewRoyaltyInvoice(db, partnerId, month) {
   }
   const { rows: [balance] } = await db.query(`
     select p.id as partner_id, p.currency, p.status, p.is_demo,
-           $2::date < app_private.current_month() as closed_month,
+           $2::date < app_private.current_month() and not exists (
+             select 1 from public.location point where point.partner_id=p.id
+               and app_private.local_today(point.id) < $2::date + interval '1 month'
+           ) as closed_month,
+           (select count(*)::int from app_private.royalty_revenue_gaps(p.id,$2::date)) as missing_days,
            l.accrued_minor::text, l.manual_minor::text, l.paid_minor::text, l.debt_minor::text
     from public.partner p
     left join lateral (
@@ -27,6 +31,7 @@ export async function previewRoyaltyInvoice(db, partnerId, month) {
   if (balance.status !== 'active' || balance.is_demo) throw new Error('Франчайзи не участвует в сверке для пилота');
   if (balance.currency !== 'RUB') throw new Error('Для пилота нужна сумма в рублях');
 
+  const amount = balance.debt_minor !== null && BigInt(balance.debt_minor) > 0n ? balance.debt_minor : null;
   return {
     partner_id: balance.partner_id,
     month,
@@ -35,7 +40,9 @@ export async function previewRoyaltyInvoice(db, partnerId, month) {
     manual_minor: balance.manual_minor,
     paid_minor: balance.paid_minor,
     debt_minor: balance.debt_minor,
-    amount_minor: balance.debt_minor !== null && BigInt(balance.debt_minor) > 0n ? balance.debt_minor : null,
+    amount_minor: amount,
+    missing_days: balance.missing_days,
+    ready_to_issue: balance.missing_days === 0 && amount !== null,
   };
 }
 

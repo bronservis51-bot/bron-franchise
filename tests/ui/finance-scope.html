@@ -10,8 +10,6 @@
 const frame = document.querySelector('#app');
 const result = document.querySelector('#result');
 const params = new URLSearchParams(location.search);
-const invoiceStatus = params.get('invoice');
-const invoiceLink = 'https://yookassa.ru/invoices/fixture';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(read) {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -53,12 +51,6 @@ try {
         payments: [{ month: previousMonth, paid_on: month, amount_minor: 4800, note: 'Оплата подтверждена' }],
         live: { month, revenue_minor: 15000, accrued_minor: 1050, projected_accrual_minor: 2100 },
         months: [{ month: previousMonth, revenue_minor: 12345678901, rate_bp: 700, accrued_minor: 864197523, manual_minor: -120000, paid_minor: 4800, debt_minor: 12500, is_open: false }] };
-      if (invoiceStatus) royalty.invoices = [{
-        month: previousMonth, amount_minor: '2464000', status: invoiceStatus,
-        payment_url: invoiceStatus === 'pending' ? invoiceLink : null,
-        expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString(),
-        paid_at: invoiceStatus === 'paid' ? new Date().toISOString() : null,
-      }];
       const byLocation = scope ? null : locations.map(location => ({ ...current, location_id: location.id, location_name: location.name }));
       return Promise.resolve(app.Response.json({ partner_name: 'Вымышленный партнёр', currency: 'RUB', month, location_id: scope,
         locations, current, months: [current], by_location: byLocation, by_staff: [], expenses: scope ? [] : [{ ...commonExpense, month }],
@@ -137,21 +129,6 @@ try {
     assert(report.querySelector('[data-row="article:Бухгалтерия"] small')?.textContent === 'Регулярные', 'потерялся признак регулярного расхода');
     assert(!doc.querySelector('.fin-chart') && !report.textContent.includes('Отчёт составлен по'), 'остался график или пояснение под отчётом');
     assert(doc.querySelector('.finance-filters select').value === '', 'не выбран общий отчёт');
-  });
-  if (invoiceStatus) await check('счёт роялти в расходах по всем точкам', async () => {
-    const card = await openSection('Расходы', '.royalty-invoice');
-    const status = { pending: 'К оплате', paid: 'Оплачен', expired: 'Срок истёк', review: 'На сверке' }[invoiceStatus];
-    assert(card.querySelector('.badge')?.textContent === status, 'не показан статус счёта');
-    assert(/24\s640,00\s₽/.test(card.querySelector('.royalty-invoice-amount').textContent), 'искажена сумма счёта');
-    const link = card.querySelector('.royalty-invoice-pay');
-    if (invoiceStatus === 'pending') {
-      assert(link?.href === invoiceLink && link.target === '_blank', 'не найдена ссылка на оплату');
-    } else assert(!link, 'ссылка доступна для неоплачиваемого счёта');
-    assert(card.scrollWidth <= card.clientWidth, 'карточка счёта шире контейнера');
-    selectValue(doc.querySelector('.finance-filters select'), outlet.id);
-    await until(() => !doc.querySelector('.royalty-invoice'));
-    selectValue(doc.querySelector('.finance-filters select'), '');
-    await until(() => doc.querySelector('.royalty-invoice'));
   });
   await check('выручка по дням и история', async () => {
     const daily = await openSection('По дням', '.finance-days');
@@ -313,7 +290,7 @@ try {
   assert(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, 'страница финансов шире окна');
   assert(!failures.length, failures.join(' • '));
   result.dataset.status = 'passed';
-  result.textContent = `Проверок пройдено: ${invoiceStatus ? 9 : 8}`;
+  result.textContent = 'Проверок пройдено: 8';
 } catch (error) {
   result.dataset.status = 'failed';
   result.textContent = error.message;

@@ -31,6 +31,13 @@ export function canEditRevenueDay(m: LocationMonth & { editable_from?: string | 
 
 export interface Overview { month: string; rows: LocationMonth[]; fact_rub_minor: number | null; plan_rub_minor: number | null; missing_fx: string[] }
 
+export type RoyaltyHomeTask =
+  | { state: 'missing'; month: string; missing_days: number; location_id: string; day: string }
+  | { state: 'preparing' | 'review'; month: string; amount_minor: string }
+  | { state: 'pay'; month: string; amount_minor: string; payment_url: string; expires_at: string };
+
+export const royaltyHome = () => command<RoyaltyHomeTask | null>('royalty_home');
+
 export const revenueOverview = (month: string) => command<Overview>('revenue_overview', { month });
 export const revenueMonth = (location: string, month: string) => command<MonthDetail>('revenue_month', { location, month });
 export const revenueDayOffSet = (location: string, day: string, dayOff: boolean) =>
