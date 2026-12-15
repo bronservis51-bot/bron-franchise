@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Действие по роялти на главной</title>
+<p id="result" role="status">Проверка роялти…</p>
+<iframe id="app" title="Кабинет с вымышленными данными" height="840"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const params = new URLSearchParams(location.search);
+const point = { id: '00000000-0000-4000-8000-000000000033', name: 'ТЦ «Маяк»', status: 'active' };
+const month = '2026-11-01';
+const day = '2026-11-30';
+const today = '2026-12-15';
+const paymentUrl = 'https://yookassa.ru/invoices/fixture';
+let saved = false;
+let paid = false;
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+
+async function until(read, message) {
+  for (let attempt = 0; attempt < 160; attempt++) {
+    const node = read();
+    if (node) return node;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(message);
+}
+
+async function check() {
+  const query = new URLSearchParams({ role: 'franchisee', access: 'filled', today, text: params.get('text') || '100' });
+  frame.width = params.get('width') || '390';
+  frame.src = `/tests/ui/responsive-app.html?${query}#/staff`;
+  const home = await until(() => frame.contentDocument.querySelector('.bottom-nav a[href="#/"]'), 'Кабинет не открылся');
+  const app = frame.contentWindow;
+  const doc = app.document;
+  const original = app.fetch;
+  const row = { day, total_minor: 0, cash_minor: 0, card_minor: 0, day_version: 'saved', entries: [] };
+  app.fetch = async (request, init) => {
+    const url = new URL(request instanceof app.Request ? request.url : request, app.location.href);
+    const name = url.pathname.split('/').pop();
+    if (name === 'royalty_home') {
+      if (paid) return app.Response.json(null);
+      return app.Response.json(saved
+        ? { state: 'pay', month, amount_minor: '2464000', payment_url: paymentUrl, expires_at: new Date(Date.now() + 86400000).toISOString() }
+        : { state: 'missing', month, day, location_id: point.id, missing_days: 1 });
+    }
+    if (name === 'revenue_split_set') {
+      const payload = JSON.parse(init.body);
+      assert(payload.p_location === point.id && payload.p_day === day, 'Выручка сохраняется за чужую дату');
+      saved = true;
+      return app.Response.json(row);
+    }
+    if (!['revenue_month', 'revenue_overview', 'finance_my'].includes(name)) return original(request, init);
+    const { p_month: selected, p_location: scope } = JSON.parse(init.body);
+    const historical = selected === month;
+    const detail = {
+      location_id: point.id, location_name: point.name, partner_id: 'qa-partner', partner_name: 'Тестовый франчайзи',
+      city: 'Вымышленный город', status: 'active', currency: 'RUB', month: selected, today, opened_on: '2026-11-01',
+      plan_minor: null, fact_minor: 0, cash_minor: 0, card_minor: 0, pct: null, days_in_month: historical ? 30 : 31,
+      days_left: 0, need_per_day_minor: null, last_day: null, fx_rub: 1,
+      editable_days: [historical ? day : today], missing_days: historical && !saved ? [day] : [],
+      days_off: [], days: historical && saved ? [row] : [], staff: [], weekday_avg: [],
+    };
+    if (name === 'revenue_month') return app.Response.json(detail);
+    if (name === 'revenue_overview') return app.Response.json({ month: selected, rows: [detail], fact_rub_minor: 0, plan_rub_minor: null, missing_fx: [] });
+    const current = { month: selected, revenue_minor: 0, cash_minor: 0, card_minor: 0, plan_minor: null, pct: null,
+      payroll_minor: 0, shifts: 0, rate_bp: 700, royalty_minor: 0, expenses_minor: 0, net_minor: 0, is_open: !historical };
+    return app.Response.json({ partner_name: detail.partner_name, currency: 'RUB', month: selected, location_id: scope,
+      locations: [point], current, months: [current], by_location: null, by_staff: [], expenses: [], expense_categories: [],
+      prev_expenses_count: 0, royalty: null });
+  };
+
+  home.click();
+  const gap = await until(() => doc.querySelector('.royalty-home-missing a'), 'Не появилась плашка о выручке');
+  assert(!doc.querySelector('.royalty-home-payment'), 'Ссылка на оплату появилась до сдачи выручки');
+  const destination = new URLSearchParams(gap.hash.split('?')[1]);
+  assert(destination.get('day') === day && destination.get('location') === point.id && destination.get('month') === month,
+    'Плашка не ведёт к пропущенному дню');
+  if (params.get('preview') === 'missing') return;
+
+  gap.click();
+  const dialog = await until(() => doc.querySelector('dialog[open]'), 'Форма пропущенного дня не открылась');
+  const amounts = [...dialog.querySelectorAll('input[inputmode="decimal"]')].filter(input => !input.closest('[hidden]'));
+  assert(amounts.length === 2, 'Не выведены наличные и карта');
+  for (const input of amounts) {
+    Object.getOwnPropertyDescriptor(app.HTMLInputElement.prototype, 'value').set.call(input, '0');
+    input.dispatchEvent(new app.Event('input', { bubbles: true }));
+  }
+  const save = await until(() => [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Сохранить' && !button.disabled),
+    'Нулевая выручка не может быть сохранена');
+  save.click();
+  await until(() => saved && !doc.querySelector('dialog[open]'), 'Последний день не сохранился');
+
+  doc.querySelector('.bottom-nav a[href="#/"]').click();
+  const pay = await until(() => doc.querySelector('.royalty-home-payment a'), 'После заполнения выручки не появилась оплата');
+  assert(pay.href === paymentUrl && !doc.querySelector('.royalty-home-missing'), 'На главной осталась связь с пропущенным днём');
+  const card = pay.closest('.royalty-home-action');
+  assert(/24\s640,00\s₽/.test(card.textContent) && card.scrollWidth <= card.clientWidth + 1, 'Неверная сумма или ширина плашки');
+  if (params.get('preview') === 'pay') return;
+
+  paid = true;
+  app.dispatchEvent(new app.Event('visibilitychange'));
+  await until(() => !doc.querySelector('.royalty-home-action'), 'После оплаты плашка осталась на главной');
+
+  app.location.hash = '#/finance?section=expenses';
+  await until(() => doc.querySelector('.expense-list'), 'Раздел расходов не открылся');
+  assert(!doc.querySelector('.royalty-home-action') && !doc.querySelector('.royalty-invoice'), 'В расходах появилась плашка оплаты');
+}
+
+try {
+  await check();
+  result.dataset.status = 'passed';
+  result.textContent = 'Проверен сценарий роялти на главной.';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = error.message;
+}
+</script>
+</html>

@@ -143,7 +143,7 @@ window.fetch = async (input, init) => {
       manager_partner_status: [{ partner_id: partner.id, working: !launchStage, owner_access: 'granted' }],
       support_accounts:[],learning_config_get:{for_managers:false,for_sales:false,questions:[],version:0},
       pay_scheme_list:[],location_pay_policy_list:[],staff_location_pay_covered:false,automatic_pay_days:[],motivation_get:{version:0,policy:qaPolicy,currency:'RUB'},learning_report:[],learning_today:{day:'2026-11-09',items:qaParams.get('learning')==='empty'?[]:[qaTask]},
-      staff_home:emptyStaffHome,
+      staff_home:emptyStaffHome, royalty_home:null,
       staff_profile_save:'qa-created',staff_profile_save_phone:'qa-created',account_create_phone:'qa-created-owner',staff_account_create_phone:'qa-created-manager',
       user_set_phone_login:{phone:'79001234567',login:'79001234567',changed:true},
       staff_access_set:null,user_set_password:null,team_set_active:null,

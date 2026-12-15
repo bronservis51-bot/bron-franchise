@@ -40,6 +40,7 @@ async function privateTablesInOrder(db) {
       and (c.relname in ('supply_snapshot','supply_counterparty','operation_receipt','motivation_scheme',
         'automatic_pay_basis','shift_pay_correction','shift_correction_notification','expense_repeat_schedule','expense_repeat_omission',
         'learning_config','learning_task','revenue_day_off','partner_launch_task',
+        'royalty_invoice','royalty_invoice_pilot',
         'location_pay_policy_version','staff_location_pay_version',
         'pay_scheme','team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact')
         or c.relname ~ '^(procurement|learning)_[a-z_]+$') order by c.relname`)).rows.map(r => r.name);
@@ -77,7 +78,8 @@ export async function exportData(db) {
     : [];
   const private_tables = {};
   for (const name of await privateTablesInOrder(db)) {
-    private_tables[name] = (await db.query(`select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) as rows from app_private.${name} x`)).rows[0].rows;
+    const row = name === 'royalty_invoice' ? "to_jsonb(x) || jsonb_build_object('amount_minor', x.amount_minor::text)" : 'to_jsonb(x)';
+    private_tables[name] = (await db.query(`select coalesce(jsonb_agg(${row}), '[]'::jsonb) as rows from app_private.${name} x`)).rows[0].rows;
   }
   const auth_users = (await db.query(`select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) as rows from auth.users x`)).rows[0].rows;
   return { format: 'bron-backup', version: 1, private_tables, auth_users, exported_at: new Date().toISOString(), migrations, users, tables: data };
