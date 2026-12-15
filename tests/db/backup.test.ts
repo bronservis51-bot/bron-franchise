@@ -45,6 +45,11 @@ describe('резервная копия и восстановление', () => 
     await src.query(`insert into app_private.partner_launch_task(partner_id,task,completed_by)
       select p.id,'island_brief',u.id from public.partner p, public.app_user u
       where p.code='ALPHA' and u.email='alpha.owner@demo.example.com'`);
+    await src.exec(`insert into app_private.royalty_invoice_pilot(partner_id,starts_month)
+      select id,date '2026-11-01' from public.partner where code='ALPHA';
+      insert into app_private.royalty_invoice(partner_id,month,amount_minor,status,provider_reference,payment_url,expires_at)
+      select id,date '2026-11-01',9007199254740993,'pending','backup-fixture','https://yookassa.ru/invoices/backup-fixture',now()+interval '1 day'
+      from public.partner where code='ALPHA';`);
     const leadId = '10000000-0000-0000-0000-000000000086';
     await src.query(`insert into public.franchise_lead(id,name,phone,phone_digits,contact_via,city,score,tier,status,deleted_at,note,partner_id)
       select $1,'Проверка связи','+70000000086','70000000086','call','Мурманск',0,'cold','won',now()-interval '1 day','История',id
@@ -120,6 +125,8 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.procurement_incoming).toHaveLength(1);
     expect(dump.private_tables.revenue_day_off).toHaveLength(1);
     expect(dump.private_tables.partner_launch_task).toHaveLength(1);
+    expect(dump.private_tables.royalty_invoice_pilot).toHaveLength(1);
+    expect(dump.private_tables.royalty_invoice).toMatchObject([{ amount_minor: '9007199254740993' }]);
     expect(dump.private_tables.lead_recontact).toHaveLength(1);
     expect(dump.private_tables.pay_scheme).toHaveLength(2);
     expect(dump.private_tables.team_pay_version).toHaveLength(2);
@@ -164,6 +171,10 @@ describe('резервная копия и восстановление', () => 
     expect(restoredDayOff).toEqual({ ...dump.private_tables.revenue_day_off[0], marked_by: restoredOwner });
     const restoredLaunchTask = (await dst.query('select to_jsonb(t) as task from app_private.partner_launch_task t')).rows[0].task;
     expect(restoredLaunchTask).toEqual({ ...dump.private_tables.partner_launch_task[0], completed_by: restoredOwner });
+    expect((await dst.query('select to_jsonb(p) as pilot from app_private.royalty_invoice_pilot p')).rows[0].pilot)
+      .toEqual(dump.private_tables.royalty_invoice_pilot[0]);
+    expect((await dst.query(`select to_jsonb(i) || jsonb_build_object('amount_minor',i.amount_minor::text) as invoice
+      from app_private.royalty_invoice i`)).rows[0].invoice).toEqual(dump.private_tables.royalty_invoice[0]);
     expect((await dst.query('select app_private.lead_json($1) as lead', [leadId])).rows[0].lead).toMatchObject({
       partner_id: dump.tables.franchise_lead[0].partner_id, note: 'История', pending_recontact: true,
       last_recontact: { name: 'Повторное обращение', contact_via: 'telegram' },
