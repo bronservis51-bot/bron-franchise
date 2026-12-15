@@ -44,7 +44,7 @@ begin
     perform app_private.fail('validation', 'Неверная выгрузка закупок');
   end if;
 
-  lock table app_private.purchase_expense_scope in share row exclusive mode;
+  perform pg_advisory_xact_lock(hashtextextended('bron.purchase_expense_store', 0));
   if exists (select 1 from app_private.purchase_expense_snapshot where fetched_at >= p_fetched_at) then
     return false;
   end if;
@@ -163,5 +163,7 @@ begin
     execute format('grant execute on function app_private.purchase_expense_store(jsonb,timestamptz),
       app_private.purchase_expense_entries(uuid,date,date,boolean), app_private.purchase_expense_status(uuid,uuid,date),
       app_private.expense_finance_rows(uuid,date,date) to %I', trusted);
+    execute format('grant select on app_private.supply_counterparty, app_private.purchase_expense_scope,
+      app_private.purchase_expense_snapshot, app_private.purchase_expense_adjustment to %I', trusted);
   end loop;
 end $acl$;
