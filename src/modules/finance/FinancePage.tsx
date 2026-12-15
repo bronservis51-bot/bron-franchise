@@ -59,6 +59,7 @@ interface Finance {
   by_staff: { user_id: string; full_name: string; shifts: number; revenue_minor: number; earned_minor: number;
     payroll_halves?: readonly [MinorInput, MinorInput] }[];
   expenses: Expense[]; expense_categories: string[]; prev_expenses_count: number;
+  purchase_sync?: { fetched_at: string | null } | null;
   royalty: Royalty | null;
 }
 
@@ -282,6 +283,7 @@ export function FinancePage({ partnerId }: { partnerId?: string }) {
           return <ExpensesCard key={f.month + (f.location_id ?? '')} month={f.month}
             currency={f.currency} location={f.location_id} locations={f.locations}
             expenses={f.expenses} own={f.expense_categories} prevCount={Number(f.prev_expenses_count)}
+            purchaseSync={f.purchase_sync}
             royaltyMinor={holiday && toBigInt(f.current.royalty_minor) === 0n ? undefined : f.current.royalty_minor}
             royaltyHoliday={holiday}
             royaltyHistory={mayReadRoyaltyHistory && !f.location_id && f.royalty ? <RoyaltyHistory r={f.royalty} currency={f.currency} /> : undefined}

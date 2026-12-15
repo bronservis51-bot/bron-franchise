@@ -54,6 +54,19 @@ describe('резервная копия и восстановление', () => 
       select id,date '2026-12-01',14731,gen_random_uuid(),now()+interval '1 day' from public.partner where code='ALPHA';
       select app_private.royalty_checkout_settle(id,'backup-paid-fixture',14731,now())
       from app_private.royalty_invoice where month=date '2026-12-01';`);
+    const cp = '10000000-0000-0000-0000-000000000091';
+    const supplyDocument = '10000000-0000-0000-0000-000000000092';
+    await src.query(`insert into app_private.supply_counterparty(counterparty_id,partner_id)
+      select $1,id from public.partner where code='ALPHA'`, [cp]);
+    await src.query(`insert into app_private.purchase_expense_scope(counterparty_id,partner_id,starts_on,enabled)
+      select counterparty_id,partner_id,date '2026-11-01',true from app_private.supply_counterparty where counterparty_id=$1`, [cp]);
+    await src.query(`insert into app_private.purchase_expense_snapshot(counterparty_id,partner_id,starts_on,fetched_at,documents)
+      select counterparty_id,partner_id,starts_on,now(),$2::jsonb
+      from app_private.purchase_expense_scope where counterparty_id=$1`,
+    [cp, JSON.stringify([{ id: supplyDocument, kind: 'demand', document_number: 'Т-1', document_day: '2026-11-01', amount_minor: 54321 }])]);
+    await src.query(`insert into app_private.purchase_expense_adjustment(counterparty_id,partner_id,document_id,amount_minor,reason)
+      select counterparty_id,partner_id,$2,-500,'Уже внесено вручную'
+      from app_private.purchase_expense_scope where counterparty_id=$1`, [cp, supplyDocument]);
     const leadId = '10000000-0000-0000-0000-000000000086';
     await src.query(`insert into public.franchise_lead(id,name,phone,phone_digits,contact_via,city,score,tier,status,deleted_at,note,partner_id)
       select $1,'Проверка связи','+70000000086','70000000086','call','Мурманск',0,'cold','won',now()-interval '1 day','История',id
@@ -130,6 +143,9 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.revenue_day_off).toHaveLength(1);
     expect(dump.private_tables.partner_launch_task).toHaveLength(1);
     expect(dump.private_tables.royalty_invoice_pilot).toHaveLength(1);
+    expect(dump.private_tables.purchase_expense_scope).toHaveLength(1);
+    expect(dump.private_tables.purchase_expense_snapshot[0].documents[0].id).toBe(supplyDocument);
+    expect(dump.private_tables.purchase_expense_adjustment[0].amount_minor).toBe('-500');
     expect(dump.private_tables.royalty_invoice).toEqual(expect.arrayContaining([
       expect.objectContaining({ status: 'pending', amount_minor: '9007199254740993' }),
       expect.objectContaining({ status: 'paid', amount_minor: '14731', royalty_payment_id: expect.any(String) }),
@@ -184,6 +200,14 @@ describe('резервная копия и восстановление', () => 
       from app_private.royalty_invoice i`)).rows.map((row: { invoice: unknown }) => row.invoice);
     expect(restoredInvoices).toHaveLength(2);
     expect(restoredInvoices).toEqual(expect.arrayContaining(dump.private_tables.royalty_invoice));
+    const [restoredPurchase] = (await dst.query(`select snap.documents, adj.amount_minor::text
+      from app_private.purchase_expense_scope s
+      join app_private.purchase_expense_snapshot snap on snap.counterparty_id=s.counterparty_id
+      join app_private.purchase_expense_adjustment adj on adj.counterparty_id=s.counterparty_id
+      where s.counterparty_id=$1 and s.enabled`, [cp])).rows;
+    expect(restoredPurchase).toEqual({
+      documents: dump.private_tables.purchase_expense_snapshot[0].documents, amount_minor: '-500',
+    });
     expect((await dst.query('select app_private.lead_json($1) as lead', [leadId])).rows[0].lead).toMatchObject({
       partner_id: dump.tables.franchise_lead[0].partner_id, note: 'История', pending_recontact: true,
       last_recontact: { name: 'Повторное обращение', contact_via: 'telegram' },

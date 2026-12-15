@@ -38,6 +38,7 @@ async function privateTablesInOrder(db) {
     join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='app_private' and c.relkind='r'
       and (c.relname in ('supply_snapshot','supply_counterparty','operation_receipt','motivation_scheme',
+        'purchase_expense_scope','purchase_expense_snapshot','purchase_expense_adjustment',
         'automatic_pay_basis','shift_pay_correction','shift_correction_notification','expense_repeat_schedule','expense_repeat_omission',
         'learning_config','learning_task','revenue_day_off','partner_launch_task',
         'royalty_invoice','royalty_invoice_pilot',
@@ -78,7 +79,8 @@ export async function exportData(db) {
     : [];
   const private_tables = {};
   for (const name of await privateTablesInOrder(db)) {
-    const row = name === 'royalty_invoice' ? "to_jsonb(x) || jsonb_build_object('amount_minor', x.amount_minor::text)" : 'to_jsonb(x)';
+    const row = ['royalty_invoice','purchase_expense_adjustment'].includes(name)
+      ? "to_jsonb(x) || jsonb_build_object('amount_minor', x.amount_minor::text)" : 'to_jsonb(x)';
     private_tables[name] = (await db.query(`select coalesce(jsonb_agg(${row}), '[]'::jsonb) as rows from app_private.${name} x`)).rows[0].rows;
   }
   const auth_users = (await db.query(`select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) as rows from auth.users x`)).rows[0].rows;
