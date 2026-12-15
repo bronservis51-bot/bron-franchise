@@ -28,7 +28,9 @@ export function dailyPlansFixture(params: URLSearchParams, primary: Point, secon
     const closed = days.filter(day => day.confirmed && day.working);
     const closedTarget = closed.reduce((sum, day) => sum + Number(day.target_minor), 0);
     const closedFact = closed.reduce((sum, day) => sum + Number(day.fact_minor), 0);
-    const forecast = kickoff && closedTarget && scenario !== 'pending' ? Math.round(amount * closedFact / closedTarget) : null;
+    const forecast = kickoff && closedTarget && scenario !== 'pending'
+      ? scenario === 'below' ? amount - 5000000 : scenario === 'equal' ? amount : Math.round(amount * closedFact / closedTarget)
+      : null;
     return { location_id: point.id, location_name: point.name, currency: point.currency, month: selectedMonth, today,
       days, work_weekdays: weekdays, planned_days_off: daysOff, staff_visible: draft?.staff_visible ?? false,
       confirmed_days: kickoff ? 13 : 0, missing_days: kickoff ? 1 : 0,

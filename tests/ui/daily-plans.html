@@ -33,7 +33,8 @@ async function until(get, details = 'Экран или результат дей
 }
 function fits() {
   const root = doc().documentElement;
-  const blocks = [root, read('.staff-daily-plan'), read('.daily-plan-outlook'), read('.daily-plan-table'), read('dialog[open]')].filter(Boolean);
+  const blocks = [root, read('.staff-daily-plan'), read('.daily-plan-outlook'), read('.daily-plan-forecast'),
+    read('.daily-plan-table'), read('dialog[open]')].filter(Boolean);
   for (const block of blocks) {
     if (block.clientWidth) assert(block.scrollWidth <= block.clientWidth + 1, `${block.className || block.tagName} выходит за ширину экрана`);
   }
@@ -62,10 +63,24 @@ try {
     }
   } else if (role === 'franchisee') {
     const outlook = await until(() => read('.daily-plan-outlook'));
-    assert(outlook.textContent.includes(scenario === 'multi' ? 'Прогноз' : 'Прогноз месяца') &&
-      (scenario !== 'multi' || !outlook.textContent.includes('Отклонение от плана')), 'Неверный прогноз сводки');
+    const comparison = outlook.querySelector(':scope > .daily-plan-forecast');
+    if (scenario === 'multi') assert(!comparison, 'Сложены прогнозы точек в разных валютах');
+    else if (scenario === 'pending') assert(!comparison && outlook.textContent.includes('Прогноз пока недоступен'),
+      'Пустой прогноз показывает сумму');
+    else {
+      const [forecastLabel, planLabel] = comparison?.querySelectorAll('dt') ?? [];
+      assert(forecastLabel?.textContent.startsWith('Прогноз на ') && planLabel?.textContent === 'План месяца',
+        'Месячный прогноз и его план не подписаны рядом');
+      const message = comparison.querySelector('.daily-plan-comparison');
+      const direction = scenario === 'below' ? 'below' : scenario === 'equal' ? 'on-target' : 'above';
+      const sentence = scenario === 'below' ? /Прогноз на 50\s000\s₽ ниже плана/
+        : scenario === 'equal' ? /^Прогноз на уровне плана$/ : /Прогноз на \S.* выше плана/;
+      assert(message?.dataset.direction === direction && sentence.test(message.textContent), 'Сравнение с планом неоднозначно');
+    }
     outlook.querySelector('summary').click();
     await until(() => outlook.querySelector('details[open]'));
+    if (scenario === 'multi') assert(outlook.querySelector('details[open] .daily-plan-comparison'),
+      'У отдельной точки нет сравнения прогноза с планом');
     const [, zero, missing] = outlook.querySelectorAll('tr[data-plan-day]');
     assert(zero.lastElementChild.textContent.trim().startsWith('0') && missing.lastElementChild.textContent === 'Не внесено',
       'Внесённый ноль и пропуск выглядят одинаково');

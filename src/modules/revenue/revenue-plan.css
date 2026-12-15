@@ -28,6 +28,22 @@
   overflow-wrap: anywhere;
 }
 
+.daily-plan-forecast {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.daily-plan-comparison {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.daily-plan-comparison[data-direction="above"] { color: var(--success); }
+.daily-plan-comparison[data-direction="below"] { color: var(--danger); }
+
 .daily-plan-location {
   font-weight: 650;
   overflow-wrap: anywhere;
