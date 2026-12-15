@@ -27,10 +27,10 @@ async function until(readState, failure, timeout = 12000) {
 try {
   frame.src = '/tests/ui/responsive-app.html?role=staff&shift=open&text=200#/';
   const open = await until(() => {
-    const card = read('.shift-card');
+    const card = read('.staff-shift-dock');
     const action = card && button(card, 'Закрыть смену');
     return action && !action.disabled && action;
-  }, 'Открытая смена не найдена', 20000);
+  }, 'Кнопка закрытия смены не найдена', 20000);
   const app = frame.contentWindow;
   const fetchFixture = app.fetch;
   const calls = [];

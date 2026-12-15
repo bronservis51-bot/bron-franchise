@@ -42,17 +42,22 @@ function fits() {
 
 try {
   if (role === 'staff') {
+    const close = await until(() => read('.staff-shift-dock button:not(:disabled)'));
+    assert(close.textContent.trim() === 'Закрыть смену' && !button('Открыть смену') && !button('Отменить открытие'),
+      'Не показано единое действие закрытия смены');
     if (scenario === 'empty') {
-      await until(() => button('Закрыть смену'));
       await new Promise(resolve => setTimeout(resolve, 150));
       assert(!read('.staff-daily-plan'), 'Показан план без доступа к пилоту');
     } else {
       const card = await until(() => read('.staff-daily-plan'));
-      assert(card.querySelectorAll('dl:first-of-type dt').length === 2 && card.querySelector('progress').value === 73,
+      assert(card.querySelector('.staff-goal-revenue dt')?.textContent === 'Выручка сегодня' &&
+        card.querySelector('.staff-goal-meter dt')?.textContent === 'Цель дня' && card.querySelector('progress').value === 73,
         'В карточке отсутствуют дневные показатели');
+      assert(/До цели 6\s600\s₽/.test(card.querySelector('.staff-goal-remaining').textContent), 'Сумма до цели не совпала с выручкой');
       assert(doc().documentElement.dataset.theme === theme, 'Неверная тема');
-      if (scenario === 'pending') assert(card.textContent.includes('Прогноз пока недоступен'), 'Пустой прогноз показывается как сумма');
-      else assert(card.textContent.includes('Прогноз месяца'), 'Нет прогноза');
+      const forecast = card.querySelector('.staff-goal-forecast');
+      assert(forecast?.querySelector('dt').textContent === 'Прогноз месяца', 'Нет прогноза');
+      if (scenario === 'pending') assert(forecast.querySelector('dd').textContent === 'Пока недоступен', 'Пустой прогноз показывается как сумма');
       if (scenario === 'multi') {
         const select = card.querySelector('select');
         assert(select?.options.length === 2, 'Нет выбора назначенной точки');
@@ -60,6 +65,19 @@ try {
         select.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true }));
         await until(() => card.textContent.includes('₸'), 'Не поменялась валюта выбранной точки');
       }
+    }
+    const navigation = read('.bottom-nav');
+    if (navigation?.getBoundingClientRect().height) {
+      const dock = read('.staff-shift-dock');
+      const main = read('main.content');
+      const history = read('.staff-period');
+      const pinned = () => Math.abs(dock.getBoundingClientRect().bottom - navigation.getBoundingClientRect().top) <= 2;
+      assert(pinned(), 'Кнопка закрытия оторвана от нижнего меню');
+      history.open = true;
+      await wait();
+      main.scrollTop = main.scrollHeight;
+      await wait();
+      assert(pinned(), 'Кнопка закрытия уходит при прокрутке');
     }
   } else if (role === 'franchisee') {
     const outlook = await until(() => read('.daily-plan-outlook'));

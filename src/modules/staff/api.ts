@@ -98,8 +98,6 @@ export async function staffShiftCorrect(userId: string, shift: PayrollShift, cas
   receipt.complete();
 }
 
-export const shiftCancel = (shift: string) => command('shift_cancel', { shift });
-
 export const staffList = (partner: string, month: string) => command<StaffRow[]>('staff_list', { partner, month });
 export const locationPayPolicies = (partner: string) => command<LocationPayPolicy[]>('location_pay_policy_list', { partner });
 export const locationPayUpdate = (args: { location: string; policy: LocationPayTerms;

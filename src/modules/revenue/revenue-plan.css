@@ -1,5 +1,4 @@
-.daily-plan-outlook,
-.staff-daily-plan {
+.daily-plan-outlook {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-l);
@@ -44,11 +43,6 @@
 .daily-plan-comparison[data-direction="above"] { color: var(--success); }
 .daily-plan-comparison[data-direction="below"] { color: var(--danger); }
 
-.daily-plan-location {
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-
 .daily-plan-days summary {
   cursor: pointer;
   font-weight: 650;
@@ -88,12 +82,6 @@
 
 .daily-plan-table [aria-current="date"] {
   background: var(--primary-weak);
-}
-
-.staff-daily-plan progress {
-  width: 100%;
-  height: 6px;
-  accent-color: var(--primary);
 }
 
 .plan-calendar-fields {

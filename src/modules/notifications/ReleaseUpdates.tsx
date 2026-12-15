@@ -9,6 +9,7 @@ import appearanceLight from './assets/appearance-light.webp';
 import appearanceDark from './assets/appearance-dark.webp';
 import staffGoal from './assets/daily-plan-staff.webp';
 import revenueOutlook from './assets/daily-plan-franchisee.webp';
+import staffShiftHome from './assets/staff-shift-home.webp';
 
 type Text = readonly [russian: string, turkish: string];
 
@@ -22,6 +23,19 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'staff-shift-home',
+    emoji: '📋',
+    title: ['Новый экран «Смена»', 'Yeni Vardiya ekranı'],
+    description: ['Кнопка «Закрыть смену» остаётся над меню при прокрутке.', 'Sayfayı kaydırırken Vardiyayı kapat düğmesi menünün üzerinde kalır.'],
+    changes: [
+      ['Если показ плана включён для вашей точки, на экране видны выручка за сегодня, выполнение цели и сумма до неё.',
+        'Şubenizde hedef görünümü açıksa ekranda bugünkü ciroyu, hedefin ne kadarına ulaşıldığını ve kalan tutarı görebilirsiniz.'],
+    ],
+    images: [
+      { url: staffShiftHome, caption: ['Дневная цель и закреплённая кнопка закрытия', 'Günlük hedef ve sabit vardiya kapatma düğmesi'] },
+    ],
+  },
   {
     id: 'daily-goals-monthly-forecast',
     emoji: '🎯',

@@ -1,16 +1,17 @@
 // Экран сотрудника: закрытие смены с выручкой и личные начисления.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown } from 'lucide-react';
 import { calculatePay } from './Motivation';
+import { toAppError } from '../../platform/backend';
 import { addDays, dayLabel, formatDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
 import { localized, useLocale, type Language } from '../../platform/locale';
 import { formatMoneyShort, sumMinor, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { ActionError, Alert, Button, ConfirmDialog, DataState, DateInput, EmptyState, Field, Input, Money, MoneyInput, Checkbox, Select } from '../../ui';
+import { Alert, Button, ConfirmDialog, DataState, DateInput, EmptyState, Field, Input, Money, MoneyInput, Checkbox, Select } from '../../ui';
 import { MissingRevenue } from '../../ui/MissingRevenue';
 import { onOutboxChange, queuedOperationState, queuedOps } from '../../platform/outbox';
-import { shiftCancel, shiftClose, shiftSubmit, staffHome, type CloseResult, type Shift, type StaffHomeData } from './api';
+import { shiftClose, shiftSubmit, staffHome, type CloseResult, type Shift, type StaffHomeData } from './api';
 import { MonthNav } from '../revenue/components';
 import { useOwnPartnerLifecycle } from '../revenue/partnerLifecycle';
 import { ShiftReturnField, validShiftReturn } from './ShiftReturnField';
@@ -393,7 +394,6 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
   const mayCloseShifts = can('shift.work');
   const readOnly = partnerPaused || !mayCloseShifts;
   const q = useQuery({ queryKey: ['staff', 'home', userId], queryFn: () => staffHome(null), refetchInterval: 120_000 });
-  const [cancelling,setCancelling]=useState<Shift|null>(null);
   const queueKey = ['staff', 'pending', userId];
   const pending = useQuery({
     queryKey: queueKey,
@@ -451,19 +451,22 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
   };
   const available = q.data?.locations.map(point => ({ ...point, dates: availableDates(point, q.data.shifts, dateBlocked) }))
     .filter(point => !point.awaiting_opening_date && (!point.opened_on || point.opened_on <= point.today)) ?? [];
-  const cancel = useMutation({ mutationFn: shiftCancel, onSuccess: () => {setCancelling(null);void qc.invalidateQueries({ queryKey: ['staff'] });} });
+  const openShift = q.data?.open_shift?.id === saved?.shift.id ? null : q.data?.open_shift;
+  const accessDenied = q.error && ['unauthenticated', 'forbidden'].includes(toAppError(q.error).code);
+  const showCloseAction = !readOnly && !accessDenied && (Boolean(openShift) || available.length > 0);
+  const canSubmitAnotherToday = !openShift && available.some(point => point.dates.includes(point.today)) &&
+    receipts.some(({ shift }) => q.data?.locations.some(point => point.location_id === shift.location_id && point.today === shift.day));
 
   return (
     <div className="home staff-home">
       <header className="home-head">
-        <div className="home-date">{new Date(q.data?.today ? `${q.data.today}T12:00:00Z` : Date.now()).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', ...(q.data?.today ? { timeZone: 'UTC' } : {}) })}</div>
         <h1>{t('Смена', 'Vardiya')}</h1>
+        <time className="home-date" dateTime={q.data?.today}>{new Date(q.data?.today ? `${q.data.today}T12:00:00Z` : Date.now()).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', ...(q.data?.today ? { timeZone: 'UTC' } : {}) })}</time>
       </header>
 
       <div className="home-body">
         <DataState query={q} skeleton={4}>
           {(d) => {
-            const openShift = d.open_shift?.id === saved?.shift.id ? null : d.open_shift;
             const queuedClose = shownQueued?.correction ? undefined : shownQueued;
             const queuedConfirmed = queuedClose && receipts.some(({ shift }) => queuedClose.key === shift.id || queuedClose.key === targetKey(shift.location_id, shift.day));
             const queuedReceipt = queuedConfirmed ? undefined : queuedClose;
@@ -487,9 +490,6 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
             const otherReceipts = receipts.filter(receipt => receipt !== primaryReceipt);
             const missingCorrectionReceipt = [queuedCorrection?.key, ...corrections.map(op => op.payload.shift)].find(id =>
               typeof id === 'string' && (readOnly || Boolean(openShift) || !receipts.some(({ shift }) => shift.id === id)));
-            const submittedToday = receipts.some(({ shift }) =>
-              d.locations.some(point => point.location_id === shift.location_id && point.today === shift.day));
-            const canSubmitAnotherToday = submittedToday && available.some(point => point.dates.includes(point.today));
             const renderReceipt = ({ shift, currency, pointName }: SavedShift) => {
               const notice = correctionNotice(shift.id);
               return <ShiftReceipt key={shift.id} day={shift.day} pointName={pointName} amount={shift.earned_minor}
@@ -508,32 +508,19 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                   <div className="alert-body">{mayCloseShifts
                     ? t('Кабинет доступен для просмотра. Отправка смен приостановлена.', 'Hesap görüntülemeye açık. Vardiya gönderimi durduruldu.')
                     : t('Вы можете смотреть свои начисления. Для закрытия смен обратитесь к франчайзи.', 'Kazancınızı görüntüleyebilirsiniz. Vardiyayı kapatmak için işletme sahibinizle görüşün.')}
-                  {openShift && <p>{t('Открытая смена', 'Açık vardiya')}, {formatDate(openShift.day, locale)}. {openShift.location_name}</p>}
                   </div>
-                </div> : openShift ? (
-                  <section className="shift-card" aria-label={t('Открытая смена', 'Açık vardiya')}>
-                    <Button variant="primary" block className="btn-lg" data-tour-target="shift-close" disabled={shiftBlocked(openShift.id)} onClick={() => setClosing({ shift: openShift })}>
-                      {t('Закрыть смену', 'Vardiyayı kapat')}
-                    </Button>
-                    <div className="shift-label">{t('Незакрытая смена', 'Açık vardiya')}</div>
-                    <div className="staff-open-details"><span>{dayLabel(openShift.day, locale)}</span><span>{openShift.location_name}</span></div>
-                    {d.locations.find(l => l.location_id === openShift.location_id)?.today !== openShift.day && <p className="danger-text">{t('Сдайте выручку за указанную дату.', 'Belirtilen tarihin cirosunu girin.')}</p>}
-                    <button type="button" className="link-btn" disabled={shiftBlocked(openShift.id)} onClick={() => setCancelling(openShift)}>{t('Отменить открытие', 'Vardiyayı iptal et')}</button>
-                  </section>
-                ) : d.locations.length ? (
-                  <section className="stack" aria-label={t('Смены сегодня', 'Bugünkü vardiyalar')}>
-                    {available.length > 0 && <Button disabled={!pending.isSuccess} variant="primary" block className="btn-lg" data-tour-target="shift-close" onClick={() => setClosing({})}>
-                      {canSubmitAnotherToday ? t('Закрыть смену на другой точке', 'Başka mağazada vardiyayı kapat') : t('Закрыть смену', 'Vardiyayı kapat')}
-                    </Button>}
-                    {d.locations.map(point => {
-                      if (available.some(item => item.location_id === point.location_id)) return null;
-                      const restriction = shiftDateRestriction(point, point.today, language) ?? shiftDateRestriction(point, addDays(point.today, -1), language);
-                      return restriction && <p key={point.location_id} className="muted">{point.location_name} · {restriction}</p>;
-                    })}
-                  </section>
-                ) : <EmptyState title={t('Вам пока не назначены точки', 'Henüz atanmış mağazanız yok')} text={t('Попросите франчайзи добавить вас на точку.', 'İşletme sahibinizden sizi bir mağazaya atamasını isteyin.')} />}
-
-                {!readOnly && <StaffDailyGoal userId={userId} scopeRevision={scopeRevision} activePoint={openShift?.location_id} />}
+                </div> : <>
+                  {!d.locations.length && !openShift && <EmptyState title={t('Вам пока не назначены точки', 'Henüz atanmış mağazanız yok')} text={t('Попросите франчайзи добавить вас на точку.', 'İşletme sahibinizden sizi bir mağazaya atamasını isteyin.')} />}
+                  <StaffDailyGoal userId={userId} scopeRevision={scopeRevision} activePoint={openShift?.location_id}
+                    pointName={openShift?.location_name ?? (d.locations.length === 1 ? d.locations[0].location_name : undefined)} />
+                  {openShift ? d.locations.find(point => point.location_id === openShift.location_id)?.today !== openShift.day && (
+                    <p className="staff-shift-note" role="status">{t(`К сдаче смена за ${formatDate(openShift.day, locale)}.`, `${formatDate(openShift.day, locale)} tarihli vardiya gönderilmeyi bekliyor.`)}</p>
+                  ) : d.locations.map(point => {
+                    if (available.some(item => item.location_id === point.location_id)) return null;
+                    const restriction = shiftDateRestriction(point, point.today, language) ?? shiftDateRestriction(point, addDays(point.today, -1), language);
+                    return restriction && <p key={point.location_id} className="staff-shift-note" role="status">{point.location_name} · {restriction}</p>;
+                  })}
+                </>}
                 {queuedReceipt && <ShiftReceipt day={queuedReceipt.day} pointName={queuedReceipt.pointName}
                   amount={queuedReceipt.earned} currency={queuedReceipt.currency} queued announce />}
                 {!readOnly && !openShift && <>
@@ -544,7 +531,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                   </details>}
                 </>}
 
-                {!readOnly && <MissingRevenue hint={openShift ? t('Сначала закройте открытую смену.', 'Önce açık vardiyayı kapatın.')
+                {!readOnly && <MissingRevenue hint={openShift ? t(`Сначала сдайте смену за ${formatDate(openShift.day, locale)}.`, `Önce ${formatDate(openShift.day, locale)} tarihli vardiyayı gönderin.`)
                   : t('Выберите дату, если вы работали в этот день.', 'Çalıştığınız günü seçin.')}
                   points={d.locations.map(point => ({ id: point.location_id, name: point.location_name, count: point.missing_count,
                     dates: (point.missing_periods ?? []).map(({ from, until }) => {
@@ -554,7 +541,6 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                     }),
                   }))} />}
 
-                <ActionError error={cancel.error} />
                 {pending.isError && <Alert tone="danger" title={t('Не удалось проверить очередь смен', 'Vardiya kuyruğu kontrol edilemedi')}
                   action={<Button size="sm" onClick={() => void pending.refetch()}>{t('Повторить', 'Tekrar dene')}</Button>} />}
                 {typeof missingCorrectionReceipt === 'string' && <p role="status">{correctionNotice(missingCorrectionReceipt)}</p>}
@@ -570,12 +556,14 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
         {pointRevenue && <ShiftHistory userId={userId} current={q.data} pointRevenue={pointRevenue}
           correctionAction={readOnly ? undefined : historyCorrection} />}
       </div>
-      {cancelling && <ConfirmDialog open title={t('Отменить ошибочное открытие?', 'Yanlış açılan vardiya iptal edilsin mi?')}
-        confirmLabel={t('Отменить открытие', 'Vardiyayı iptal et')} cancelLabel={t('Вернуться', 'Geri dön')}
-        busy={cancel.isPending} disabled={readOnly} error={cancel.error} onClose={() => setCancelling(null)} onConfirm={() => cancel.mutate(cancelling.id)}>
-        <p>{cancelling.location_name} · {dayLabel(cancelling.day, locale)}</p>
-        <p>{t('Можно отменить пустую открытую смену. Учтённая выручка сохранится.', 'Yalnızca boş ve açık bir vardiya iptal edilebilir. Kayıtlı ciro korunur.')}</p>
-      </ConfirmDialog>}
+      {showCloseAction && <div className="staff-shift-dock">
+        <Button variant="primary" block className="btn-lg" data-tour-target="shift-close"
+          disabled={openShift ? shiftBlocked(openShift.id) : !pending.isSuccess}
+          onClick={() => setClosing(openShift ? { shift: openShift } : {})}>
+          {canSubmitAnotherToday ? t('Закрыть смену на другой точке', 'Başka mağazada vardiyayı kapat') : t('Закрыть смену', 'Vardiyayı kapat')}
+          <ArrowRight size={18} aria-hidden />
+        </Button>
+      </div>}
       {closing && q.data && (
         <CloseDialog key={closing.shift?.id ?? 'new'} userId={userId} shift={closing.shift} initialPoint={closing.locationId} initialDay={closing.day}
           home={q.data} lastSaved={saved?.shift} readOnly={readOnly || Boolean(closing.shift?.status === 'closed' && !assignedPoint(closing.shift))}

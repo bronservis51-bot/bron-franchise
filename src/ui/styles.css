@@ -738,8 +738,6 @@ a.list-item, .nav a, .btn, a.stat-link, .bottom-nav a, .back-link, a.chip, .prod
 
 /* ============ Сотрудники, смены, рейтинг, роялти, вопросы ============ */
 .link-btn { border: 0; background: none; padding: 6px 0; color: var(--text-2); font: inherit; font-size: var(--fs-s); text-decoration: underline; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-.shift-card { border-radius: 20px; padding: 18px 20px; background: var(--success-weak); border: 1px solid color-mix(in srgb, var(--success) 30%, transparent); display: grid; gap: 10px; }
-.shift-label { font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .team-monthly .month-nav { margin-bottom: 12px; }
 .team-monthly .month-nav-label { text-align: center; }
 .team-point-revenue h3 { margin: 16px 0 8px; font-size: var(--fs); }

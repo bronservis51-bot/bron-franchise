@@ -127,14 +127,14 @@ async function check() {
 
   const updateCards = all('button.notification-update');
   const brief = read('article[data-update-id="google-finance-readability"]');
-  assert(updateCards.length === 6 && brief && !brief.querySelector('.notification-card-arrow'), 'Короткая новость не показана обычной карточкой');
+  assert(updateCards.length === 7 && brief && !brief.querySelector('.notification-card-arrow'), 'Короткая новость не показана обычной карточкой');
   assert(!read('.notifications-page img') && !app.performance.getEntriesByType('resource').some(resource =>
     resource.initiatorType === 'img' && resource.name.includes('/modules/notifications/assets/')),
     'Иллюстрации запросились до открытия подробностей');
-  assert(read('.notification-update .notification-card-title')?.textContent === 'Дневные цели и прогноз месяца',
-    'Анонс дневных целей не появился первым');
+  assert(read('.notification-update .notification-card-title')?.textContent === 'Новый экран «Смена»',
+    'Анонс нового экрана смены не появился первым');
   const emojis = all('.notification-update .notification-emoji[aria-hidden="true"]');
-  assert(emojis.length === 7,
+  assert(emojis.length === 8,
     'Не все объявления получили смысловой эмодзи');
   const emojiStyle = app.getComputedStyle(emojis[0]);
   assert(['Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'].every(font => emojiStyle.fontFamily.includes(font))
@@ -167,7 +167,7 @@ async function check() {
     await close(card);
     assert(!read('.notifications-page img'), 'После закрытия иллюстрация осталась в ленте');
   }
-  assert(totalImages === 10, 'Часть иллюстраций выпуска потерялась');
+  assert(totalImages === 11, 'Часть иллюстраций выпуска потерялась');
   const viewport = app.document.documentElement;
   assert(viewport.scrollWidth <= viewport.clientWidth + 1 && read('main').scrollWidth <= read('main').clientWidth + 1,
     'Лента шире экрана');
