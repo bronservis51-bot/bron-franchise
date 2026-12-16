@@ -36,8 +36,10 @@ begin
     'expenses', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'month', e.month, 'location_id', e.location_id, 'location_name', l.name,
         'category', e.category, 'amount_minor', e.amount_minor, 'note', e.note, 'recurring', e.recurring)
       || case when e.repeat_series_id is null then '{}'::jsonb else jsonb_build_object('repeat_series_id', e.repeat_series_id) end
-      || case when d.id is null then '{}'::jsonb else jsonb_build_object('source', 'moysklad',
-        'document_kind', d.kind, 'document_day', d.document_day) end
+      || case when d.id is not null then jsonb_build_object('source', 'moysklad',
+        'document_kind', d.kind, 'document_day', d.document_day)
+        when e.id = app_private.purchase_allocation_id(p_partner, v_month, e.location_id)
+          then jsonb_build_object('source', 'moysklad') else '{}'::jsonb end
       order by e.category, l.name nulls first, d.document_day, e.id)
       from app_private.expense_rows(p_partner, v_locs, v_month, v_include_common) e
       left join app_private.purchase_expense_entries(p_partner, v_month, (v_month + interval '1 month - 1 day')::date) d
