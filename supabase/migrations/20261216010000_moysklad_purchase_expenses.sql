@@ -3,7 +3,8 @@ create table app_private.purchase_expense_scope (
   partner_id uuid not null references public.partner(id),
   location_id uuid references public.location(id),
   starts_on date not null check (isfinite(starts_on)),
-  enabled boolean not null default false
+  enabled boolean not null default false,
+  sync_enabled boolean not null default true
 );
 
 create table app_private.purchase_expense_snapshot (
@@ -51,14 +52,14 @@ begin
     return false;
   end if;
 
-  if jsonb_array_length(p_batch) <> (select count(*) from app_private.purchase_expense_scope)
+  if jsonb_array_length(p_batch) <> (select count(*) from app_private.purchase_expense_scope where sync_enabled)
      or exists (
        select 1
        from jsonb_to_recordset(p_batch) b(counterparty_id uuid, partner_id uuid, starts_on date, currency text, documents jsonb)
        left join app_private.purchase_expense_scope s on s.counterparty_id = b.counterparty_id
        left join app_private.supply_counterparty c on c.counterparty_id = s.counterparty_id
        left join public.partner p on p.id = s.partner_id
-       where s.partner_id is distinct from b.partner_id or c.partner_id is distinct from s.partner_id
+       where s.sync_enabled is not true or s.partner_id is distinct from b.partner_id or c.partner_id is distinct from s.partner_id
           or s.starts_on is distinct from b.starts_on or p.currency is distinct from coalesce(b.currency, 'RUB')
           or p.currency not in ('RUB', 'TRY', 'KZT') or p.is_demo
           or (s.location_id is not null and not exists (
@@ -83,9 +84,15 @@ begin
         or d.cbr_nominal is null or d.cbr_nominal <= 0
         or d.cbr_value is null or d.cbr_value <= 0 or d.cbr_value >= 'Infinity'::numeric))
   ) or exists (
-    select 1 from jsonb_to_recordset(p_batch) b(documents jsonb)
-    cross join lateral jsonb_to_recordset(b.documents) d(id uuid)
-    group by d.id having count(*) > 1
+    select 1 from (
+      select d.id from jsonb_to_recordset(p_batch) b(documents jsonb)
+      cross join lateral jsonb_to_recordset(b.documents) d(id uuid)
+      union all
+      select d.id from app_private.purchase_expense_snapshot snap
+      join app_private.purchase_expense_scope s using (counterparty_id)
+      cross join lateral jsonb_to_recordset(snap.documents) d(id uuid)
+      where s.enabled and not s.sync_enabled
+    ) documents group by documents.id having count(*) > 1
   ) then
     perform app_private.fail('validation', 'Некорректные или повторяющиеся документы закупок');
   end if;
@@ -140,7 +147,7 @@ returns jsonb language sql stable set search_path = pg_catalog, public, app_priv
   left join app_private.purchase_expense_snapshot snap on snap.counterparty_id = s.counterparty_id
     and snap.partner_id = s.partner_id and snap.starts_on = s.starts_on and snap.currency = p.currency
   where s.partner_id = p_partner and s.enabled and s.starts_on < p_month + interval '1 month'
-    and (p_location is null or s.location_id = p_location)
+    and (p_location is null or s.location_id is null or s.location_id = p_location)
 $$;
 
 -- Keep the manual-only row helper used by expense mutations and recurring
@@ -158,12 +165,57 @@ returns setof public.expense language sql stable set search_path = pg_catalog, p
     (date_trunc('month', p_through) + interval '1 month - 1 day')::date) d
 $$;
 
+create function app_private.purchase_allocation_id(p_partner uuid, p_month date, p_location uuid)
+returns uuid language sql immutable strict set search_path = pg_catalog, pg_temp as $$
+  select md5('moysklad-allocation:' || p_partner || ':' || (p_month - date '2000-01-01') || ':' || p_location)::uuid
+$$;
+
+create function app_private.purchase_expense_allocations(p_partner uuid, p_month date)
+returns table (location_id uuid, amount_minor bigint, fetched_at timestamptz)
+language sql stable set search_path = pg_catalog, public, app_private, pg_temp as $$
+  with common as (
+    select sum(x.amount_minor) as amount, max(x.fetched_at) as fetched_at
+    from app_private.purchase_expense_entries(p_partner, p_month, (p_month + interval '1 month - 1 day')::date) x
+    where x.location_id is null having sum(x.amount_minor) <> 0
+  ), revenue as (
+    select r.location_id, sum(r.total_minor) as total
+    from public.daily_revenue r
+    join public.partner p on p.id = r.partner_id and p.currency = r.currency
+    where r.partner_id = p_partner and r.day >= p_month and r.day < (p_month + interval '1 month')::date
+    group by r.location_id having sum(r.total_minor) > 0
+  ), weights as (
+    select revenue.*, sum(total) over () as denominator from revenue
+  ), shares as (
+    select w.location_id, c.amount, c.fetched_at, div(abs(c.amount) * w.total, w.denominator) as base,
+      mod(abs(c.amount) * w.total, w.denominator) as remainder
+    from weights w cross join common c
+  ), rounded as (
+    select s.location_id, s.fetched_at, (sign(s.amount) * (s.base + case when
+      row_number() over (order by s.remainder desc, s.location_id) <= abs(s.amount) - sum(s.base) over ()
+      then 1 else 0 end))::bigint as amount_minor
+    from shares s
+  )
+  select r.location_id, r.amount_minor, r.fetched_at from rounded r where r.amount_minor <> 0
+$$;
+
 create or replace function app_private.expense_rows(p_partner uuid, p_locations uuid[], p_month date, p_include_common boolean)
 returns setof public.expense language sql stable security definer
 set search_path = pg_catalog, public, app_private, pg_temp as $$
   select e.* from app_private.expense_finance_rows(p_partner, p_month, p_month) e
   where e.location_id = any(p_locations) or (p_include_common and e.location_id is null)
+  union all
+  select (jsonb_populate_record(null::public.expense, jsonb_build_object(
+    'id', app_private.purchase_allocation_id(p_partner, p_month, a.location_id),
+    'partner_id', p_partner, 'location_id', a.location_id, 'month', p_month,
+    'category', 'Доля общих закупок', 'amount_minor', a.amount_minor, 'recurring', false,
+    'created_at', a.fetched_at, 'updated_at', a.fetched_at
+  ))).*
+  from app_private.purchase_expense_allocations(p_partner, p_month) a
+  where not p_include_common and a.location_id = any(p_locations)
 $$;
+
+revoke all on function app_private.purchase_allocation_id(uuid,date,uuid),
+  app_private.purchase_expense_allocations(uuid,date) from public, anon, authenticated, service_role;
 
 revoke all on function app_private.purchase_expense_store(jsonb,timestamptz),
   app_private.purchase_expense_entries(uuid,date,date,boolean),
@@ -176,6 +228,8 @@ begin
     execute format('grant execute on function app_private.purchase_expense_store(jsonb,timestamptz),
       app_private.purchase_expense_entries(uuid,date,date,boolean), app_private.purchase_expense_status(uuid,uuid,date),
       app_private.expense_finance_rows(uuid,date,date) to %I', trusted);
+    execute format('grant execute on function app_private.purchase_allocation_id(uuid,date,uuid),
+      app_private.purchase_expense_allocations(uuid,date) to %I', trusted);
     execute format('grant select on app_private.supply_counterparty, app_private.purchase_expense_scope,
       app_private.purchase_expense_snapshot, app_private.purchase_expense_adjustment to %I', trusted);
   end loop;

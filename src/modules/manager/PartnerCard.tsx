@@ -9,6 +9,7 @@ import { formatMoneyShort } from '../../platform/money';
 import { ActionError, Button, Card, ConfirmDialog, DataState, DateInput, Field, Input, KV, MoneyInput, Select, Textarea } from '../../ui';
 import { useToast } from '../../ui/toast';
 import type { Location, Partner } from './api';
+import { MoySkladPurchases } from './MoySkladPurchases';
 
 export interface Profile {
   owner_name: string | null; phone2: string | null; telegram: string | null; whatsapp: string | null; contact_notes: string | null;
@@ -225,9 +226,9 @@ function OrderLinkCard({ partnerId, url }: { partnerId: string; url: string | nu
   );
 }
 
-export function PartnerCardPanel({ partner, section, locations = [], showRevenue, showRoyalty, showStaff, onEditContact }: {
+export function PartnerCardPanel({ partner, section, locations = [], showRevenue, showRoyalty, showStaff, managePurchases, onEditContact }: {
   partner: Partner; section: 'contacts' | 'terms' | 'locations' | 'documents'; locations?: Location[];
-  showRevenue?: boolean; showRoyalty?: boolean; showStaff?: boolean; onEditContact?: () => void;
+  showRevenue?: boolean; showRoyalty?: boolean; showStaff?: boolean; managePurchases?: boolean; onEditContact?: () => void;
 }) {
   const [edit, setEdit] = useState(false);
   const q = useQuery({ queryKey: ['partner-card', partner.id], queryFn: () => partnerCard(partner.id) });
@@ -310,6 +311,7 @@ export function PartnerCardPanel({ partner, section, locations = [], showRevenue
               ]} />
               {p && <p className="faint" style={{ marginTop: 10 }}>Обновлено {formatDate(p.updated_at)}{c.updated_by_name ? ` · ${c.updated_by_name}` : ''}</p>}
             </Card>
+            {managePurchases && <MoySkladPurchases partnerId={partner.id} locations={locations} />}
             <OrderLinkCard partnerId={partner.id} url={c.partner.order_url} />
             {edit && <ProfileDialog partnerId={partner.id} currency={cur} profile={p} section="terms" onClose={() => setEdit(false)} />}
           </div>

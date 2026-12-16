@@ -71,10 +71,28 @@ export async function collectPurchaseExpenses(token, scopes, fetchedAt) {
   return batch;
 }
 
+export async function collectPurchaseCounterparties(token) {
+  const rows = await readMoySkladRows(token, 'entity/counterparty', {});
+  return rows.map(({ id, name, archived }) => {
+    if (!uuid.test(id ?? '') || typeof name !== 'string' || name.trim().length === 0 || name.length > 500) {
+      throw new Error('Invalid MoySklad counterparty');
+    }
+    return { id, name: name.trim(), archived: archived === true };
+  });
+}
+
+export async function syncPurchaseCounterparties(db, token, fetchedAt = new Date()) {
+  const counterparties = await collectPurchaseCounterparties(token);
+  await db.query('select app_private.purchase_counterparty_store($1::jsonb,$2)',
+    [JSON.stringify(counterparties), fetchedAt.toISOString()]);
+  return counterparties.length;
+}
+
 export async function syncPurchaseExpenses(db, token, fetchedAt = new Date()) {
   const { rows: scopes } = await db.query(`
     select s.counterparty_id, s.partner_id, s.starts_on::text, p.currency
     from app_private.purchase_expense_scope s join public.partner p on p.id=s.partner_id
+    where s.sync_enabled
     order by s.counterparty_id
   `);
   if (!scopes.length) return { scopes: 0, documents: 0, updated: false };
@@ -109,7 +127,9 @@ async function main() {
   });
   try {
     await db.connect();
-    console.log(JSON.stringify(await syncPurchaseExpenses(db, token)));
+    const fetchedAt = new Date();
+    const counterparties = await syncPurchaseCounterparties(db, token, fetchedAt);
+    console.log(JSON.stringify({ counterparties, ...await syncPurchaseExpenses(db, token, fetchedAt) }));
   } finally {
     await db.end();
   }

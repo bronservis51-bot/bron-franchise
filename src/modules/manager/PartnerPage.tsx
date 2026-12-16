@@ -254,7 +254,7 @@ function PartnerWorkspace({ id }: { id: string }) {
             {section.id === 'terms' && <>
               {mayRoyalty && <div><Link className="btn btn-secondary" to={`/royalty/${partner.id}`}><Landmark size={16} aria-hidden />Роялти по месяцам</Link></div>}
               <PartnerCardPanel key="terms" partner={partner} section="terms" locations={locs.data} showRevenue={mayRevenue}
-                showRoyalty={maySeeRoyalty} showStaff={mayTeam} />
+                showRoyalty={maySeeRoyalty} showStaff={mayTeam} managePurchases={mayManage} />
             </>}
             {section.id === 'team' && mayTeam && <>
                 <h2 className="section-title">Сотрудники франчайзи</h2>
