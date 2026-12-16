@@ -139,9 +139,10 @@ set search_path = pg_catalog, public, app_private, pg_temp as $$
     from app_private.expense_effective_rows(null, p_from, p_through) e join public.partner p on p.id = e.partner_id
     where e.month between p_from and p_through
     union all
-    select d.partner_id, d.location_id, d.month, d.document_day, 'RUB',
+    select d.partner_id, d.location_id, d.month, d.document_day, p.currency,
       'expense', 'expense:' || d.id, 'Плёнки и материалы', d.amount_minor, null, null
     from app_private.purchase_expense_entries(null, p_from, p_through) d
+    join public.partner p on p.id = d.partner_id
     union all
     select p.id, null, d.month, null, p.currency,
       'royalty', 'royalty:' || p.id || ':' || d.month, null,

@@ -5,6 +5,7 @@ import pg from 'pg';
 import { loadEnv, need } from './env.mjs';
 import { databaseConfig } from './database-config.mjs';
 import { moscowMoment, readMoySkladRows } from './moysklad-pages.mjs';
+import { attachPurchaseRates } from './moysklad-cbr-rates.mjs';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const moment = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,3})?$/;
@@ -58,21 +59,27 @@ export async function readPurchaseDocuments(token, scope, through, currencies) {
   return result;
 }
 
-export async function syncPurchaseExpenses(db, token, fetchedAt = new Date()) {
-  const { rows: scopes } = await db.query(`
-    select counterparty_id, partner_id, starts_on::text
-    from app_private.purchase_expense_scope order by counterparty_id
-  `);
-  if (!scopes.length) return { scopes: 0, documents: 0, updated: false };
+export async function collectPurchaseExpenses(token, scopes, fetchedAt) {
   const through = moscowMoment(fetchedAt);
   const currencies = await readPurchaseCurrencies(token);
   const batch = [];
-  let documents = 0;
   for (const scope of scopes) {
-    const rows = await readPurchaseDocuments(token, scope, through, currencies);
-    documents += rows.length;
-    batch.push({ ...scope, documents: rows });
+    const documents = await readPurchaseDocuments(token, scope, through, currencies);
+    batch.push({ ...scope, documents });
   }
+  await attachPurchaseRates(batch);
+  return batch;
+}
+
+export async function syncPurchaseExpenses(db, token, fetchedAt = new Date()) {
+  const { rows: scopes } = await db.query(`
+    select s.counterparty_id, s.partner_id, s.starts_on::text, p.currency
+    from app_private.purchase_expense_scope s join public.partner p on p.id=s.partner_id
+    order by s.counterparty_id
+  `);
+  if (!scopes.length) return { scopes: 0, documents: 0, updated: false };
+  const batch = await collectPurchaseExpenses(token, scopes, fetchedAt);
+  const documents = batch.reduce((total, row) => total + row.documents.length, 0);
   const { rows: [result] } = await db.query('select app_private.purchase_expense_store($1::jsonb,$2) as updated',
     [JSON.stringify(batch), fetchedAt.toISOString()]);
   return { scopes: scopes.length, documents, updated: result.updated };
