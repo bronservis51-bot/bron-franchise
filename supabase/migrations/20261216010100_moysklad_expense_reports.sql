@@ -37,8 +37,7 @@ begin
         'category', e.category, 'amount_minor', e.amount_minor, 'note', e.note, 'recurring', e.recurring)
       || case when e.repeat_series_id is null then '{}'::jsonb else jsonb_build_object('repeat_series_id', e.repeat_series_id) end
       || case when d.id is null then '{}'::jsonb else jsonb_build_object('source', 'moysklad',
-        'document_kind', d.kind, 'document_number', d.document_number, 'document_day', d.document_day,
-        'source_minor', d.source_minor, 'adjusted', d.adjusted) end
+        'document_kind', d.kind, 'document_day', d.document_day) end
       order by e.category, l.name nulls first, d.document_day, e.id)
       from app_private.expense_rows(p_partner, v_locs, v_month, v_include_common) e
       left join app_private.purchase_expense_entries(p_partner, v_month, (v_month + interval '1 month - 1 day')::date) d

@@ -78,10 +78,11 @@ it('показывает пробную выгрузку отдельно и в�
   const active = await report();
   const imported = active.expenses.filter(e => e.source === 'moysklad');
   expect(imported).toEqual(expect.arrayContaining([
-    expect.objectContaining({ document_number: 'П-14', document_day: month, document_kind: 'demand', amount_minor: 124000 }),
-    expect.objectContaining({ document_number: 'В-18', document_day: month, document_kind: 'salesreturn', amount_minor: -24000 }),
+    expect.objectContaining({ document_day: month, document_kind: 'demand', amount_minor: 124000 }),
+    expect.objectContaining({ document_day: month, document_kind: 'salesreturn', amount_minor: -24000 }),
   ]));
   expect(imported).toHaveLength(2);
+  for (const row of imported) expect(row).not.toHaveProperty('document_number');
   expect(active.current.expenses_minor).toBe(before.current.expenses_minor + 100000);
   expect(active.current.net_minor).toBe(before.current.net_minor - 100000);
   expect(active.purchase_sync?.fetched_at).toBeTruthy();
@@ -118,7 +119,11 @@ it('обновляет отгрузку и возврат по документ�
   expect(await upload(revised, 30)).toEqual([{ updated: true }]);
   const after = await report();
   expect(after.expenses.filter(e => e.source === 'moysklad')).toEqual([
-    expect.objectContaining({ id, amount_minor: 134500, source_minor: 135000, adjusted: true }),
+    expect.objectContaining({ id, amount_minor: 134500 }),
+  ]);
+  expect(await db.admin(`select document_number, source_minor::text, adjusted
+    from app_private.purchase_expense_entries($1,$2,$2) where id=$3`, [partner, month, id])).toEqual([
+    { document_number: 'П-14', source_minor: '135000', adjusted: true },
   ]);
   expect(after.current.expenses_minor).toBe(before.current.expenses_minor + 34500);
   expect((await report(owner, null, current)).expenses.filter(e => e.source === 'moysklad')).toEqual([

@@ -12,7 +12,7 @@ import { saveFinancialOperation } from './financeOperations';
 
 export interface Expense { id: string; month: string; location_id: string | null; location_name: string | null; category: string;
   amount_minor: number; note: string | null; recurring?: boolean; repeat_series_id?: string;
-  source?: 'moysklad'; document_kind?: 'demand' | 'salesreturn'; document_number?: string; document_day?: string; adjusted?: boolean }
+  source?: 'moysklad'; document_kind?: 'demand' | 'salesreturn'; document_day?: string }
 
 const expenseCategories = [
   ['Аренда', 'Kira'], ['Интернет и связь', 'İnternet ve iletişim'], ['Плёнки и материалы', 'Film ve malzeme'],
@@ -216,12 +216,11 @@ export function ExpensesCard({ month, currency, location, locations, expenses, o
     {!expenses.length && <p className="faint">{t('Операционные расходы не внесены.', 'İşletme gideri kaydedilmedi.')}</p>}
     <ul className="expense-list">{expenses.map(e => {
       const imported = e.source === 'moysklad';
-      const document = e.document_kind === 'salesreturn' ? t('Возврат', 'İade') : t('Отгрузка', 'Sevkiyat');
       const info = [
         location === null && (e.location_name ?? t('все точки', 'tüm noktalar')),
         imported && t('МойСклад', 'MoySklad'),
-        imported && `${document} №${e.document_number} · ${formatDate(e.document_day, locale)}`,
-        imported && e.adjusted && t('с корректировкой', 'düzeltildi'),
+        imported && e.document_kind === 'salesreturn' && t('Возврат', 'İade'),
+        imported && e.document_day && formatDate(e.document_day, locale),
         e.recurring && (e.repeat_series_id ? t('повторяющийся', 'yinelenen') : t('регулярный', 'düzenli')),
         e.note,
       ].filter(Boolean).join(' · ');
