@@ -138,3 +138,37 @@ it('обновляет отгрузку и возврат по документ�
   expect(await upload([], 50)).toEqual([{ updated: true }]);
   expect((await report()).expenses.some(e => e.source === 'moysklad')).toBe(false);
 });
+
+it('включает рублёвые закупки Стамбула и Караганды в валюте их ОПиУ по курсу на дату', async () => {
+  const foreign = await db.admin<{ partner_id: string; location_id: string; currency: string }>(`
+    select p.id as partner_id,l.id as location_id,p.currency
+    from public.partner p join public.location l on l.partner_id=p.id
+    where p.code in ('BETA','GAMMA') order by p.currency`);
+  const batch = [{ counterparty_id: counterparty, partner_id: partner, starts_on: month, currency: 'RUB', documents: [] as Document[] }];
+  for (const [index, target] of foreign.entries()) {
+    const id = `c3000000-0000-4000-8000-00000000001${index}`;
+    const doc = document(`c3000000-0000-4000-8000-00000000002${index}`, 'demand', 10000);
+    await db.admin('update public.partner set is_demo=false where id=$1', [target.partner_id]);
+    await db.admin('insert into app_private.supply_counterparty(counterparty_id,partner_id) values($1,$2)', [id, target.partner_id]);
+    await db.admin(`insert into app_private.purchase_expense_scope(counterparty_id,partner_id,location_id,starts_on,enabled)
+      values($1,$2,$3,$4,true)`, [id, target.partner_id, target.location_id, month]);
+    batch.push({ ...target, counterparty_id: id, starts_on: month, documents: [Object.assign(doc, {
+      cbr_rate_day: month, cbr_nominal: target.currency === 'KZT' ? 100 : 10,
+      cbr_value: target.currency === 'KZT' ? '20.0000' : '10.1000',
+    })] });
+  }
+  expect(await db.admin(storeSql, [JSON.stringify(batch), new Date(observed + 60).toISOString()])).toEqual([{ updated: true }]);
+  const [kzt, tryReport] = await Promise.all([report(otherOwner), report('gamma.owner@demo.example.com')]);
+  expect(kzt.expenses.filter(row => row.source === 'moysklad')).toEqual([expect.objectContaining({ amount_minor: 50000 })]);
+  expect(tryReport.expenses.filter(row => row.source === 'moysklad')).toEqual([expect.objectContaining({ amount_minor: 9901 })]);
+  expect(kzt.current.expenses_minor).toBe(50000);
+  expect(tryReport.current.expenses_minor).toBe(9901);
+  const ids = [...kzt.expenses, ...tryReport.expenses].filter(row => row.source === 'moysklad').map(row => `expense:${row.id}`);
+  expect(await db.admin(`select currency,amount from app_private.google_finance_rows($1,$2)
+    where key = any($3::text[]) order by currency`, [month, current, ids])).toEqual([
+    { currency: 'KZT', amount: '50000' }, { currency: 'TRY', amount: '9901' },
+  ]);
+  const missingRate = batch.map(row => ({ ...row, documents: row.documents.map(d => ({ ...d, cbr_value: null })) }));
+  await expect(db.admin(storeSql, [JSON.stringify(missingRate), new Date(observed + 70).toISOString()])).rejects.toThrow('validation');
+  expect(await report('gamma.owner@demo.example.com')).toEqual(tryReport);
+});
