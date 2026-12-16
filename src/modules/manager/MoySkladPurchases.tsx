@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link2 } from 'lucide-react';
 import { command } from '../../platform/backend';
-import { formatDateTime, monthLabel, monthStart } from '../../platform/dates';
+import { formatDate, formatDateTime, monthLabel, monthStart } from '../../platform/dates';
 import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import type { Location } from './api';
@@ -23,7 +23,11 @@ function LinkDialog({ partnerId, locations, refresh, onClose }: {
 }) {
   const toast = useToast();
   const activeLocations = locations.filter(point => point.status === 'active');
-  const maxMonth = monthStart().slice(0, 7);
+  const today = new Date();
+  const maxMonth = monthStart(0, today).slice(0, 7);
+  const year = Number(maxMonth.slice(0, 4));
+  const monthCount = (year - Math.min(year, 2026)) * 12 + Number(maxMonth.slice(5));
+  const months = Array.from({ length: monthCount }, (_, index) => monthStart(index - monthCount + 1, today));
   const [reference, setReference] = useState('');
   const [month, setMonth] = useState(`${maxMonth.slice(0, 4)}-01`);
   const [location, setLocation] = useState(locations.length === 1 ? activeLocations[0]?.id ?? '' : '');
@@ -46,7 +50,7 @@ function LinkDialog({ partnerId, locations, refresh, onClose }: {
     onClose={onClose} onConfirm={() => result ? save.mutate(result.id) : preview.mutate()}>
     {result ? <>
       <p><strong>{result.name}</strong></p>
-      <p className="muted">{activeLocations.find(point => point.id === location)?.name ?? 'Все точки'} · с {monthLabel(`${month}-01`, false)}</p>
+      <p className="muted">{activeLocations.find(point => point.id === location)?.name ?? 'Все точки'} · {monthLabel(`${month}-01`, false)}</p>
       {result.manual_count > 0 && <Checkbox label="Ручные расходы на закупки сверены" checked={manualChecked}
         onChange={setManualChecked} hint={`Ручных записей за выбранный период — ${result.manual_count}`} />}
       <Button size="sm" variant="ghost" onClick={() => { preview.reset(); save.reset(); setManualChecked(false); }} disabled={busy}>
@@ -56,8 +60,10 @@ function LinkDialog({ partnerId, locations, refresh, onClose }: {
       <Field label="Ссылка на карточку контрагента" required>{id => <Input id={id} autoFocus
         placeholder="https://online.moysklad.ru/…" value={reference} maxLength={500} disabled={busy}
         onChange={event => { preview.reset(); setReference(event.target.value); }} />}</Field>
-      <Field label="Загружать с месяца" required>{id => <Input id={id} type="month" lang="ru" value={month} max={maxMonth}
-        disabled={busy} onChange={event => { preview.reset(); setMonth(event.target.value); }} />}</Field>
+      <Field label="Загружать с месяца" required>{id => <Select id={id} value={month} disabled={busy}
+        onChange={event => { preview.reset(); setMonth(event.target.value); }}>
+        {months.map(value => <option key={value} value={value.slice(0, 7)}>{monthLabel(value, false)}</option>)}
+      </Select>}</Field>
       {activeLocations.length > 0 && <Field label="Куда относить закупки">{id => <Select id={id} value={location}
         onChange={event => setLocation(event.target.value)} disabled={busy}>
         <option value="">Все точки</option>
@@ -90,7 +96,7 @@ export function MoySkladPurchases({ partnerId, locations }: { partnerId: string;
       {rows => rows.map(link => <div key={link.id} className="row between access-row">
         <div>
           <a href={`https://online.moysklad.ru/app/#company/edit?id=${link.id}`} target="_blank" rel="noopener noreferrer"><strong>{link.name}</strong></a>
-          <p className="faint">{[link.location_name ?? 'Все точки', `с ${monthLabel(link.starts_on, false)}`,
+          <p className="faint">{[link.location_name ?? 'Все точки', `с ${formatDate(link.starts_on)}`,
             !link.active ? 'На паузе' : link.fetched_at ? `Обновлено ${formatDateTime(link.fetched_at)}` : 'Ожидает загрузки'].join(' · ')}</p>
         </div>
         <Button size="sm" variant="ghost" disabled={toggle.isPending} onClick={() => toggle.mutate(link)}>
