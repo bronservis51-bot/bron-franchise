@@ -50,7 +50,7 @@ function LinkDialog({ partnerId, locations, refresh, onClose }: {
     onClose={onClose} onConfirm={() => result ? save.mutate(result.id) : preview.mutate()}>
     {result ? <>
       <p><strong>{result.name}</strong></p>
-      <p className="muted">{activeLocations.find(point => point.id === location)?.name ?? 'Все точки'} · {monthLabel(`${month}-01`, false)}</p>
+      <p className="muted">{activeLocations.find(point => point.id === location)?.name ?? 'Все точки'} · {monthLabel(`${month}-01`)}</p>
       {result.manual_count > 0 && <Checkbox label="Ручные расходы на закупки сверены" checked={manualChecked}
         onChange={setManualChecked} hint={`Ручных записей за выбранный период — ${result.manual_count}`} />}
       <Button size="sm" variant="ghost" onClick={() => { preview.reset(); save.reset(); setManualChecked(false); }} disabled={busy}>
@@ -62,7 +62,7 @@ function LinkDialog({ partnerId, locations, refresh, onClose }: {
         onChange={event => { preview.reset(); setReference(event.target.value); }} />}</Field>
       <Field label="Загружать с месяца" required>{id => <Select id={id} value={month} disabled={busy}
         onChange={event => { preview.reset(); setMonth(event.target.value); }}>
-        {months.map(value => <option key={value} value={value.slice(0, 7)}>{monthLabel(value, false)}</option>)}
+        {months.map(value => <option key={value} value={value.slice(0, 7)}>{monthLabel(value)}</option>)}
       </Select>}</Field>
       {activeLocations.length > 0 && <Field label="Куда относить закупки">{id => <Select id={id} value={location}
         onChange={event => setLocation(event.target.value)} disabled={busy}>
