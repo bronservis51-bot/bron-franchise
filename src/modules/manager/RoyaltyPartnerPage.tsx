@@ -11,7 +11,7 @@ import { RoyaltyHolidayNote } from '../finance/RoyaltyHolidayNote';
 import { royaltyHolidayDates } from '../finance/financeReport';
 import { RoyaltyHolidayDialog } from './RoyaltyHolidayDialog';
 import { pct, rateSet, royaltyPartner } from './api';
-import { CorrectionDialog, ManualDebtDialog, monthOptions, PaymentDialog, RoyaltyOps } from './RoyaltyDialogs';
+import { CorrectionDialog, ManualDebtDialog, MonthPaymentButton, monthOptions, PaymentDialog, RoyaltyOps } from './RoyaltyDialogs';
 
 function RateDialog({ partner, current, onClose }: { partner: string; current: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -84,12 +84,15 @@ export function RoyaltyPartnerPage() {
                         const openingInMonth = r.royalty_holiday_from && r.royalty_holiday_until
                           && shiftMonth(m.month, 1) > r.royalty_holiday_from && m.month < r.royalty_holiday_until;
                         const inHoliday = Boolean(m.royalty_holiday_periods?.length) || openingInMonth;
+                        const unpaid = !m.is_open && m.debt_minor > 0;
                         return (
                           <tr key={m.month}>
                             <td className="table-month">{monthLabel(m.month)}
                               {inHoliday ? <RoyaltyHolidayNote currency={r.currency} waived={m.waived_royalty_minor}
                                 until={r.royalty_holiday_until} accrualFrom={r.royalty_accrual_from} periods={m.royalty_holiday_periods} />
                                 : m.is_open && <div className="faint">начисляется</div>}
+                              {unpaid && <MonthPaymentButton partner={{ id: r.partner_id, name: r.partner_name }} month={m.month}
+                                debt={m.debt_minor} currency={r.currency} />}
                             </td>
                             <td className="r num">{formatMoneyShort(m.revenue_minor, r.currency)}</td>
                             <td className="r">{pct(m.rate_bp)}</td>
@@ -97,9 +100,9 @@ export function RoyaltyPartnerPage() {
                             <td className="r num">{(m.correction_minor ?? m.manual_minor) ? formatMoneyShort(m.correction_minor ?? m.manual_minor, r.currency) : '—'}</td>
                             <td className="r num">{m.past_debt_minor ? formatMoneyShort(m.past_debt_minor, r.currency) : '—'}</td>
                             <td className="r num">{formatMoneyShort(m.paid_minor, r.currency)}</td>
-                            <td className={`r num${m.debt_minor > 0 && !m.is_open ? ' danger-text' : ''}`}>{m.is_open ? '—' : <Money minor={m.debt_minor} currency={r.currency} short strong />}</td>
+                            <td className={`r num${unpaid ? ' danger-text' : ''}`}>{m.is_open ? '—' : <Money minor={m.debt_minor} currency={r.currency} short strong />}</td>
                             <td className="r"><span className="table-actions">
-                              {!m.is_open && m.debt_minor > 0 && <Button size="sm" onClick={() => setPay({ month: m.month, amount: m.debt_minor })}>Оплата</Button>}
+                              {unpaid && <Button size="sm" onClick={() => setPay({ month: m.month, amount: m.debt_minor })}>Ввести оплату</Button>}
                               <Button size="sm" variant="ghost" onClick={() => setFix(m.month)}>Исправить</Button></span></td>
                           </tr>
                         );

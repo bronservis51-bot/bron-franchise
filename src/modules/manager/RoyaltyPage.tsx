@@ -9,7 +9,7 @@ import { Button, DataState, Money, PageHeader, Select } from '../../ui';
 import { ActionError } from '../../ui';
 import { pct, royaltySummary, type RoyaltyRow } from './api';
 import { downloadRoyaltyExcel, royaltyRubleTotal } from './royaltyExcel';
-import { CorrectionDialog, ManualDebtDialog, monthOptions, PaymentDialog, RoyaltyOps } from './RoyaltyDialogs';
+import { CorrectionDialog, ManualDebtDialog, MonthPaymentButton, monthOptions, PaymentDialog, RoyaltyOps } from './RoyaltyDialogs';
 
 export function RoyaltyPage() {
   const [month, setMonth] = useState<string>('');
@@ -66,6 +66,8 @@ export function RoyaltyPage() {
                         <Link to={`/royalty/${r.partner_id}`}><strong>{r.partner_name}</strong></Link>
                         <div className="faint">{r.currency}{r.last_payment_on ? ` · оплата ${formatDate(r.last_payment_on)}` : ''}{all && r.debt_months.length ? ` · долг за ${r.debt_months.length} мес.` : ''}</div>
                         {all && Number(r.undated_debt_minor) > 0 && <div className="faint">Без периода · {formatMoneyShort(r.undated_debt_minor, r.currency)}</div>}
+                        {s.month && !open && r.debt_minor > 0 && <MonthPaymentButton partner={{ id: r.partner_id, name: r.partner_name }}
+                          month={s.month} debt={r.debt_minor} currency={r.currency} />}
                       </td>
                       <td className="r">{pct(r.rate_bp)}</td>
                       <td className="r num">{formatMoneyShort(r.revenue_minor, r.currency)}</td>
