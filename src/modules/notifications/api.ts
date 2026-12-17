@@ -21,9 +21,27 @@ export interface ShiftCorrectionNotice {
   read_at: string | null;
 }
 
+export interface MonthlyReviewNotice {
+  partner_id: string;
+  partner_name: string;
+  month: string;
+  currency: string;
+  missing_days: number;
+  purchase_state: 'unlinked' | 'pending' | 'ready';
+  purchase_minor: string | null;
+  revenue_minor: string;
+  net_minor: string;
+  fingerprint: string;
+  unread: boolean;
+  confirmed: boolean;
+  changed: boolean;
+}
+
 interface NotificationFeed {
   unread_count: number;
   items: ShiftCorrectionNotice[];
+  month_reviews?: MonthlyReviewNotice[];
+  month_review_unread_count?: number;
 }
 
 export function useNotificationFeed() {
@@ -46,4 +64,11 @@ export function useNotificationFeed() {
 export async function markNotificationsRead(userId: string, ids: string[]) {
   const session = await captureSession(userId);
   return command<void>('notifications_read', { ids }, { accessToken: session.access_token });
+}
+
+export async function updateMonthlyReview(userId: string, item: MonthlyReviewNotice, confirm: boolean) {
+  const session = await captureSession(userId);
+  return command<void>('month_review_update', {
+    partner: item.partner_id, month: item.month, fingerprint: item.fingerprint, confirm,
+  }, { accessToken: session.access_token });
 }

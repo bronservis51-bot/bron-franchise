@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link2 } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { formatDate, formatDateTime, monthLabel, monthStart } from '../../platform/dates';
-import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
+import { ActionError, Alert, Button, Card, Checkbox, ConfirmDialog, DataState, Field, Input, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import type { Location } from './api';
 
@@ -73,16 +73,35 @@ function LinkDialog({ partnerId, locations, refresh, onClose }: {
   </ConfirmDialog>;
 }
 
-export function MoySkladPurchases({ partnerId, locations }: { partnerId: string; locations: Location[] }) {
-  const toast = useToast();
+function usePurchaseLinks(partnerId: string) {
   const qc = useQueryClient();
-  const [adding, setAdding] = useState(false);
   const queryKey = ['partner-purchase-links', partnerId];
   const refresh = () => {
     void qc.invalidateQueries({ queryKey });
     void qc.invalidateQueries({ queryKey: ['finance'] });
   };
   const links = useQuery({ queryKey, queryFn: () => command<PurchaseLink[]>('manager_purchase_links', { partner: partnerId }) });
+  return { links, refresh };
+}
+
+export function MoySkladPurchaseLinkNotice({ partnerId, locations }: { partnerId: string; locations: Location[] }) {
+  const { links, refresh } = usePurchaseLinks(partnerId);
+  const [adding, setAdding] = useState(false);
+  if (!links.isSuccess || links.data.length > 0) return null;
+
+  return <>
+    <div className="partner-purchase-notice">
+      <Alert tone="warning" title="Контрагент МойСклад не указан"
+        action={<Button size="sm" onClick={() => setAdding(true)}>Указать ссылку</Button>} />
+    </div>
+    {adding && <LinkDialog partnerId={partnerId} locations={locations} refresh={refresh} onClose={() => setAdding(false)} />}
+  </>;
+}
+
+export function MoySkladPurchases({ partnerId, locations }: { partnerId: string; locations: Location[] }) {
+  const toast = useToast();
+  const { links, refresh } = usePurchaseLinks(partnerId);
+  const [adding, setAdding] = useState(false);
   const toggle = useMutation({
     mutationFn: (link: PurchaseLink) => command('manager_purchase_link_enable', {
       partner: partnerId, counterparty: link.id, active: !link.active,

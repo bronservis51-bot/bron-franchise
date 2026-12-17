@@ -2,6 +2,11 @@
   margin-bottom: var(--space-3);
 }
 
+.partner-purchase-notice { margin-block-end: var(--space-2); }
+.partner-purchase-notice .alert { flex-wrap: wrap; align-items: center; }
+.partner-purchase-notice .alert-body { flex-basis: 8rem; overflow-wrap: anywhere; }
+.partner-purchase-notice .btn { max-width: 100%; }
+
 .partner-section-nav {
   display: flex;
   flex-wrap: wrap;

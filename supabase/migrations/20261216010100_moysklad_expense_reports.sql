@@ -142,7 +142,7 @@ set search_path = pg_catalog, public, app_private, pg_temp as $$
     where e.month between p_from and p_through
     union all
     select d.partner_id, d.location_id, d.month, d.document_day, p.currency,
-      'expense', 'expense:' || d.id, 'Плёнки и материалы', d.amount_minor, null, null
+      'expense', 'expense:' || d.id, 'Закуп', d.amount_minor, null, null
     from app_private.purchase_expense_entries(null, p_from, p_through) d
     join public.partner p on p.id = d.partner_id
     union all
