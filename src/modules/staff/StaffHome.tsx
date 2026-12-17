@@ -1,7 +1,7 @@
 // Экран сотрудника: закрытие смены с выручкой и личные начисления.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, ChevronDown } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ChevronDown } from 'lucide-react';
 import { calculatePay } from './Motivation';
 import { toAppError } from '../../platform/backend';
 import { addDays, dayLabel, formatDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
@@ -52,9 +52,9 @@ function defaultShiftDay(point?: ClosePoint) {
   return shiftDateRestriction(point, point.today) ? point.dates[0] ?? '' : point.today;
 }
 
-function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, lastSaved, readOnly, blocked, correctionBlocked, currency: homeCurrency, onClose, onCorrect, onDone }: {
+function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, lastSaved, readOnly, blocked, correctionBlocked, currency: homeCurrency, onClose, onDone }: {
   userId: string; shift?: Shift; points: ClosePoint[]; initialPoint?: string; initialDay?: string; home: StaffHomeData; readOnly: boolean; blocked: (key: string) => boolean;
-  lastSaved?: Shift; correctionBlocked: (shift: Shift) => boolean; onCorrect: (shift: Shift) => void;
+  lastSaved?: Shift; correctionBlocked: (shift: Shift) => boolean;
   currency: string; onClose: () => void;
   onDone: (submission: ShiftSubmission) => void;
 }) {
@@ -69,7 +69,6 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const dateWasChosen = useRef(initialDay !== undefined);
   const [cash, setCash] = useState(initialCash);
   const [card, setCard] = useState(initialCard);
-  const [confirmCorrection, setConfirmCorrection] = useState(false);
   const initialReturn = shift?.return_minor ? String(shift.return_minor) : null;
   const [returned, setReturned] = useState<string | null>(initialReturn);
   const [returnValid, setReturnValid] = useState(true);
@@ -102,12 +101,10 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   ].reduce<Shift | undefined>((latest, item) =>
     item && matchesSelection(item) && (!latest || item.revision > latest.revision) ? item : latest, undefined);
   const key = shift?.id ?? (point && day ? targetKey(point.location_id, day) : '');
-  const restriction = !shift && datePoint && day && (
-    (closedShift && t('Ваша смена на этой точке за эту дату уже сдана.', 'Bu mağazadaki vardiyanız bu tarih için zaten kaydedildi.')) ||
+  const restriction = !shift && !closedShift && datePoint && day && (
     shiftDateRestriction(datePoint, day, language) ||
     (blocked(key) && t('Проверяем статус отправки смены.', 'Vardiyanın gönderim durumu kontrol ediliyor.')));
   const correctionPointUnavailable = editing && !home.locations.some(item => item.location_id === shift.location_id);
-  const selectedCorrectionAvailable = closedShift && !readOnly && !correctionBlocked(closedShift);
   const currency = point?.currency ?? homeCurrency;
   const pointTerms = datePoint && (day === datePoint.today ? datePoint.pay_today :
     day === addDays(datePoint.today, -1) ? datePoint.pay_yesterday : undefined);
@@ -138,7 +135,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
     onSettled: () => { submitting.current = false; },
   });
   const queued = editing ? correctionBlocked(shift) : blocked(key);
-  const canSave = !readOnly && Boolean(key) && !restriction && !queued && hasSalesInput && cashValid && cardValid
+  const canSave = !readOnly && Boolean(key) && !closedShift && !restriction && !queued && hasSalesInput && cashValid && cardValid
     && !exceedsLimit && validShiftReturn(returned, returnValid) && (total !== 0n || zero);
   const submit = () => {
     if (!canSave || m.isPending || submitting.current) return;
@@ -146,15 +143,11 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
     m.mutate();
   };
   const dirty = cash !== initialCash || card !== initialCard || !cashValid || !cardValid || returnChanged || !returnValid || zero || comment !== (shift?.comment ?? '');
-  const openCorrection = () => {
-    if (closedShift && selectedCorrectionAvailable && !m.isPending) {
-      onCorrect({ ...closedShift, location_name: point?.location_name ?? closedShift.location_name });
-    }
-  };
   const entryLabel = t(...revenueEntryLabel);
-  return (<>
+  return (
     <ConfirmDialog open className="staff-close-dialog" title={editing ? t('Исправить смену', 'Vardiyayı düzelt') : entryLabel}
-      confirmLabel={editing ? t('Сохранить', 'Kaydet') : entryLabel} busy={m.isPending} error={m.error}
+      confirmLabel={closedShift ? undefined : editing ? t('Сохранить', 'Kaydet') : entryLabel}
+      cancelLabel={closedShift ? t('Закрыть', 'Kapat') : undefined} busy={m.isPending} error={closedShift ? undefined : m.error}
       disabled={!canSave} dirty={dirty} onClose={onClose} onConfirm={submit}>
       {readOnly && <p role="status">{correctionPointUnavailable
         ? t('У вас больше нет доступа к этой точке. За исправлением обратитесь к руководителю.', 'Bu mağazaya erişiminiz artık yok. Düzeltme için yöneticinizle görüşün.')
@@ -177,40 +170,34 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
               setSelectedDay(value);
             }} />
         )}</Field>}
-        {closedShift && <Button size="sm" disabled={!selectedCorrectionAvailable || m.isPending}
-          onClick={() => { if (dirty) setConfirmCorrection(true); else openCorrection(); }}>
-          {t('Исправить смену', 'Vardiyayı düzelt')}
-        </Button>}
         {points.length === 0 && <p className="muted">{t('Доступных дат для сдачи смены больше нет. Проверьте статус точки.', 'Vardiya girebileceğiniz tarih kalmadı. Mağazanın durumunu kontrol edin.')}</p>}
       </>}
-      <div className="staff-payments">
-        <Field label={t('Наличные', 'Nakit')} error={!cashValid ? t('Укажите сумму наличными.', 'Nakit tutarını girin.') : undefined}>{(id, describedBy) => (
-          <MoneyInput id={id} describedBy={describedBy} value={cash} onChange={value => { setCash(value); setZero(false); }} preserveBlank onValidityChange={setCashValid} onEnter={() => cardInput.current?.focus()} enterKeyHint="next" currency={currency} placeholder="0" disabled={m.isPending || readOnly} />
-        )}</Field>
-        <Field label={t('Картой', 'Kart')} error={!cardValid ? t('Укажите сумму по карте.', 'Kart tutarını girin.') : undefined}>{(id, describedBy) => (
-          <MoneyInput id={id} inputRef={el => { cardInput.current = el; }} describedBy={describedBy} value={card} onChange={value => { setCard(value); setZero(false); }} preserveBlank onValidityChange={setCardValid} onEnter={() => commentInput.current?.focus()} enterKeyHint="next" currency={currency} placeholder="0" disabled={m.isPending || readOnly} />
-        )}</Field>
-      </div>
-      <ShiftReturnField currency={currency} value={returned} onChange={setReturned} valid={returnValid}
-        onValidityChange={setReturnValid} busy={m.isPending || readOnly} />
-      {hasSalesInput && cashValid && cardValid && total === 0n && <Checkbox label={t('Продаж за смену не было', 'Bu vardiyada satış yapılmadı')} checked={zero} onChange={setZero} />}
-      {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
-        <div className="day-total-line"><span>{t('Выручка смены', 'Vardiya cirosu')}</span><Money minor={total} currency={currency} strong /></div>}
-      {(shift?.counts_as_exit === false || snapshot?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
-      {missingScheme ? <p className="faint" role="status">{t('Схема оплаты точки не назначена. Выручку можно сдать.',
-        'Mağazanın ücret planı henüz atanmamış. Ciroyu gönderebilirsiniz.')}</p>
-        : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
-      {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
-      <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
+      {closedShift ? <div className="staff-entered-revenue" role="status">
+        <div><Check size={18} aria-hidden />{t('Выручка за этот день внесена', 'Bu günün cirosu zaten girildi')}</div>
+        <Money minor={closedShift.total_minor} currency={currency} strong />
+      </div> : <>
+        <div className="staff-payments">
+          <Field label={t('Наличные', 'Nakit')} error={!cashValid ? t('Укажите сумму наличными.', 'Nakit tutarını girin.') : undefined}>{(id, describedBy) => (
+            <MoneyInput id={id} describedBy={describedBy} value={cash} onChange={value => { setCash(value); setZero(false); }} preserveBlank onValidityChange={setCashValid} onEnter={() => cardInput.current?.focus()} enterKeyHint="next" currency={currency} placeholder="0" disabled={m.isPending || readOnly} />
+          )}</Field>
+          <Field label={t('Картой', 'Kart')} error={!cardValid ? t('Укажите сумму по карте.', 'Kart tutarını girin.') : undefined}>{(id, describedBy) => (
+            <MoneyInput id={id} inputRef={el => { cardInput.current = el; }} describedBy={describedBy} value={card} onChange={value => { setCard(value); setZero(false); }} preserveBlank onValidityChange={setCardValid} onEnter={() => commentInput.current?.focus()} enterKeyHint="next" currency={currency} placeholder="0" disabled={m.isPending || readOnly} />
+          )}</Field>
+        </div>
+        <ShiftReturnField currency={currency} value={returned} onChange={setReturned} valid={returnValid}
+          onValidityChange={setReturnValid} busy={m.isPending || readOnly} />
+        {hasSalesInput && cashValid && cardValid && total === 0n && <Checkbox label={t('Продаж за смену не было', 'Bu vardiyada satış yapılmadı')} checked={zero} onChange={setZero} />}
+        {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
+          <div className="day-total-line"><span>{t('Выручка смены', 'Vardiya cirosu')}</span><Money minor={total} currency={currency} strong /></div>}
+        {(shift?.counts_as_exit === false || snapshot?.additional_point) && <p className="faint">{t('Выход за эту дату уже учтён на другой точке.', 'Bu tarihin vardiya ücreti başka bir mağazada hesaplandı.')}</p>}
+        {missingScheme ? <p className="faint" role="status">{t('Схема оплаты точки не назначена. Выручку можно сдать.',
+          'Mağazanın ücret planı henüz atanmamış. Ciroyu gönderebilirsiniz.')}</p>
+          : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
+        {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
+        <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
+      </>}
     </ConfirmDialog>
-    {confirmCorrection && <ConfirmDialog open
-      title={t('Перейти к исправлению?', 'Düzeltmeye geçilsin mi?')}
-      confirmLabel={t('Перейти к исправлению', 'Düzeltmeye geç')}
-      cancelLabel={t('Вернуться', 'Geri dön')}
-      disabled={!selectedCorrectionAvailable} onClose={() => setConfirmCorrection(false)} onConfirm={openCorrection}>
-      <p>{t('Введённые суммы и комментарий в новой форме не сохранятся.', 'Yeni formdaki tutarlar ve not kaydedilmeyecek.')}</p>
-    </ConfirmDialog>}
-  </>);
+  );
 }
 
 type PointRevenue = (month: string) => ReactNode;
@@ -276,6 +263,7 @@ function ShiftHistory({ userId, current, pointRevenue, correctionAction }: {
   userId: string; current?: StaffHomeData; pointRevenue?: PointRevenue; correctionAction?: CorrectionAction;
 }) {
   const { t } = useLocale();
+  const [expanded, setExpanded] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState('');
   const currentMonth = current?.month ?? monthStart();
@@ -286,21 +274,16 @@ function ShiftHistory({ userId, current, pointRevenue, correctionAction }: {
   const currentView = month === currentMonth;
   const history = useQuery({
     queryKey: ['staff', 'history', userId, month],
-    enabled: !currentView,
+    enabled: expanded && !currentView,
     queryFn: () => staffHome(month),
     refetchInterval: 120_000,
   });
-  const visibleMonth = currentView ? current : history.data;
-  const compact = Boolean(pointRevenue);
-  return <details className="home-disclosure staff-period">
+  return <details className="home-disclosure staff-period" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary data-tour-target="payroll-history">
-      <span className="staff-disclosure-label">
-        <strong>{compact ? t('Итоги месяца', 'Ay özeti') : t('Смены и начисления', 'Vardiya ve kazanç')}</strong>
-        {visibleMonth && <span className="staff-period-preview"><Money minor={visibleMonth.month_earned_minor} currency={visibleMonth.currency} short /></span>}
-      </span>
+      <span className="staff-disclosure-label"><CalendarDays size={20} aria-hidden /><strong>{t('Мои смены', 'Vardiyalarım')}</strong></span>
       <ChevronDown size={18} aria-hidden />
     </summary>
-    <div className="home-disclosure-body">
+    {expanded && <div className="home-disclosure-body">
       <MonthNav month={month} max={lastDay ? `${lastDay.slice(0, 7)}-01` : currentMonth} onChange={next => {
         setSelectedMonth(next);
         setSelectedDay('');
@@ -312,11 +295,11 @@ function ShiftHistory({ userId, current, pointRevenue, correctionAction }: {
           setSelectedDay(day);
         }} />
       )}</Field>
-      {currentView ? current && <ShiftMonth data={current} current compact={compact} day={selectedDay} correctionAction={correctionAction} /> : history.isPaused && !history.data
+      {currentView ? current && <ShiftMonth data={current} current day={selectedDay} correctionAction={correctionAction} /> : history.isPaused && !history.data
         ? <p className="faint" role="status">{t('Для загрузки этого месяца нужна связь.', 'Bu ayı yüklemek için internet bağlantısı gerekiyor.')}</p>
-        : <DataState query={history}>{(data) => <ShiftMonth data={data} compact={compact} day={selectedDay} correctionAction={correctionAction} />}</DataState>}
+        : <DataState query={history}>{(data) => <ShiftMonth data={data} day={selectedDay} correctionAction={correctionAction} />}</DataState>}
       {pointRevenue?.(month)}
-    </div>
+    </div>}
   </details>;
 }
 
@@ -332,8 +315,8 @@ export function MonthlyDetails({ label, total, currency, children }: {
   </details>;
 }
 
-function ShiftMonth({ data: d, current, compact, day, correctionAction }: {
-  data: StaffHomeData; current?: boolean; compact: boolean; day: string; correctionAction?: CorrectionAction;
+function ShiftMonth({ data: d, current, day, correctionAction }: {
+  data: StaffHomeData; current?: boolean; day: string; correctionAction?: CorrectionAction;
 }) {
   const { t, locale } = useLocale();
   const shiftCount = `${d.month_shifts} ${d.month_shifts % 10 === 1 && d.month_shifts % 100 !== 11 ? 'смена' : [2, 3, 4].includes(d.month_shifts % 10) && ![12, 13, 14].includes(d.month_shifts % 100) ? 'смены' : 'смен'}`;
@@ -342,7 +325,7 @@ function ShiftMonth({ data: d, current, compact, day, correctionAction }: {
   const terms = current && d.locations.length > 0 && t('По точке смены', 'Vardiyanın mağazasına göre');
   const visibleShifts = day ? d.shifts.filter(shift => shift.day === day) : d.shifts;
   const shifts = visibleShifts.length ? (
-    <ul className="staff-history-list">
+    <ul className="staff-history-list" aria-label={day ? t('Смены за выбранный день', 'Seçilen günün vardiyaları') : t('Смены за месяц', 'Aylık vardiyalar')}>
       {visibleShifts.map((s) => (
         <li key={s.id} className="staff-history-row">
           <div className="staff-history-details">
@@ -355,7 +338,7 @@ function ShiftMonth({ data: d, current, compact, day, correctionAction }: {
           {s.earned_minor === null ? <span>{s.pay_policy?.point_pay_error === 'missing_scheme'
             ? t('Схема оплаты точки не назначена', 'Mağazanın ücret planı henüz atanmamış')
             : t('Ожидает расчёта', 'Hesaplama bekleniyor')}</span>
-            : <Money minor={s.earned_minor} currency={d.currency} short strong />}
+            : <span className="staff-history-pay">{t('Начислено', 'Kazanç')} <Money minor={s.earned_minor} currency={d.currency} short strong /></span>}
           {correctionAction?.(s)}
         </li>
       ))}
@@ -364,17 +347,9 @@ function ShiftMonth({ data: d, current, compact, day, correctionAction }: {
     ? t('За эту дату закрытых смен нет.', 'Bu tarihte kapanmış vardiya yok.')
     : t('Закрытых смен в этом месяце пока нет.', 'Bu ay henüz kapanmış vardiya yok.')}</p>;
   if (day) return shifts;
-  const schedule = <PayrollSchedule month={d.month} amounts={splitPayroll(d.month, d.shifts)} currency={d.currency} />;
-  if (compact) return <div className="stack">
-    <MonthlyDetails label={t('Мои начисления', 'Kazancım')} total={d.month_earned_minor} currency={d.currency}>
-      {(d.month_shifts > 0 || d.shifts.length > 0) && <p className="faint">{activity}</p>}
-      {terms && <p className="faint">{terms}</p>}
-      {shifts}
-    </MonthlyDetails>
-    {schedule}
-  </div>;
   return (
     <>
+      {shifts}
       <div className="earn-card staff-month-summary" aria-label={t('Начислено за месяц', 'Aylık kazanç')}>
         <div className="staff-month-total">
           <span>{t(`Начислено за ${monthLabel(d.month, false)}`, `${monthLabel(d.month, false, locale)} ayı kazancı`)}</span>
@@ -383,8 +358,7 @@ function ShiftMonth({ data: d, current, compact, day, correctionAction }: {
         {(d.month_shifts > 0 || d.shifts.length > 0) && <span className="faint">{activity}</span>}
         {terms && <span className="faint">{terms}</span>}
       </div>
-      {schedule}
-      {d.shifts.length ? <details className="staff-history-fold"><summary>{t('Смены за месяц', 'Aylık vardiyalar')}</summary>{shifts}</details> : shifts}
+      <PayrollSchedule month={d.month} amounts={splitPayroll(d.month, d.shifts)} currency={d.currency} />
     </>
   );
 }
@@ -468,6 +442,8 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
       </header>
 
       <div className="home-body">
+        {!accessDenied && (q.data || pointRevenue) && <ShiftHistory userId={userId} current={q.data} pointRevenue={pointRevenue}
+          correctionAction={readOnly ? undefined : historyCorrection} />}
         <DataState query={q} skeleton={4}>
           {(d) => {
             const queuedClose = shownQueued?.correction ? undefined : shownQueued;
@@ -550,14 +526,10 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                 {!queuedClose && pending.data?.some(op => (op.kind === 'shift_submit' ||
                   (op.kind === 'shift_record_with_return' && !op.payload.shift) ||
                   op.payload.shift === d.open_shift?.id && d.open_shift) && !op.lastError) && <p role="status">{t('Итог ожидает отправки. Экран обновится после подтверждения сервера.', 'Vardiya gönderilmeyi bekliyor. Sunucu onayladığında ekran güncellenecek.')}</p>}
-
-                {!pointRevenue && <ShiftHistory userId={userId} current={d} correctionAction={readOnly ? undefined : historyCorrection} />}
               </>
             );
           }}
         </DataState>
-        {pointRevenue && <ShiftHistory userId={userId} current={q.data} pointRevenue={pointRevenue}
-          correctionAction={readOnly ? undefined : historyCorrection} />}
       </div>
       {showCloseAction && <div className="staff-shift-dock">
         <Button variant="primary" block className="btn-lg" data-tour-target="shift-close"
@@ -573,7 +545,6 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
           points={closing.shift ? [] : available} blocked={dateBlocked} correctionBlocked={correctionBlocked}
           currency={q.data.locations.find(point => point.location_id === closing.shift?.location_id)?.currency ?? q.data.currency}
           onClose={() => setClosing(null)}
-          onCorrect={openCorrection}
           onDone={({ response, ...submitted }) => {
             setClosing(null);
             setResult('queued' in response

@@ -93,12 +93,12 @@ try {
   const cards = [...doc.querySelectorAll('.payroll-schedule-period')];
   assert(cards.length === 2 && compact(cards[0].textContent).includes('1000₽') && compact(cards[1].textContent).includes('230₽'), 'Начисления не разбиты по половинам месяца');
   assert(cards[0].querySelector('time').dateTime === '2026-11-16' && cards[1].querySelector('time').dateTime === '2026-12-01', 'Неверный график выплат');
-  assert(doc.querySelector('.monthly-details')?.textContent.includes('По точке смены'), 'Скрыты действующие условия начисления по точке');
+  assert(doc.querySelector('.staff-month-summary')?.textContent.includes('По точке смены'), 'Скрыты действующие условия начисления по точке');
   const navigation = doc.querySelector('main .month-nav');
   assert(doc.querySelectorAll('main .month-nav').length === 1, 'В главной два переключателя месяца');
   assert(link === doc.querySelector('.bottom-nav a') && link.textContent.trim() === 'Главная', 'Главная расположена после другого раздела');
   assert(!period.querySelector('details[open]'), 'Помесячные подробности открыты при входе');
-  const payDetails = [...doc.querySelectorAll('main details')].find(details => details.querySelector('summary').textContent.includes('Мои начисления'));
+  const ownShifts = period.querySelector('.staff-history-list');
   const revenueDetails = [...doc.querySelectorAll('main details')].find(details => details.querySelector('summary').textContent.includes(points[0].location_name));
   const firstLabel = revenueDetails?.querySelector('summary span span')?.firstChild;
   assert(firstLabel, 'Не найдено название точки');
@@ -107,19 +107,18 @@ try {
   firstWord.setStart(firstLabel, 0);
   firstWord.setEnd(firstLabel, firstLabel.textContent.indexOf(' '));
   assert(firstWord.getClientRects().length === 1, 'Название точки разбито по буквам');
-  payDetails?.querySelector('summary').click();
   revenueDetails?.querySelector('summary').click();
-  assert(payDetails?.open && payDetails.querySelector('li')?.getClientRects().length, 'Недоступна история своих смен');
+  assert(ownShifts?.querySelector('li')?.getClientRects().length, 'Личные смены не открылись после первого нажатия');
   assert(revenueDetails?.open && revenueDetails.querySelector('li')?.getClientRects().length, 'Недоступна история выручки точки');
   navigation.querySelector('button').click();
   await until(() => requested.pay.includes(previousMonth) && requested.revenue.includes(previousMonth), 'Выручка и начисления запрашивают разные месяцы');
   await until(() => compact(doc.querySelector('main').textContent).includes('202000₽') && compact(doc.querySelector('main').textContent).includes('4560₽'), 'Нет итогов выбранного месяца');
   assert(doc.querySelector('.payroll-schedule-period:nth-child(2) time').dateTime === '2026-11-01', 'При выборе месяца не изменилась дата выплаты');
-  assert(payDetails.textContent.includes('Дополнительная точка') && payDetails.textContent.includes('выручка смен'), 'Дополнительная точка скрыта при нуле основных выходов');
+  assert(period.textContent.includes('Дополнительная точка') && period.textContent.includes('выручка смен'), 'Дополнительная точка скрыта при нуле основных выходов');
   const close = button('Внести выручку');
   if (paused) {
     assert(!close && !doc.querySelector('.home-missing button'), 'На паузе доступна сдача выручки');
-    assert(payDetails.querySelector('li'), 'На паузе исчезла история смен');
+    assert(period.querySelector('.staff-history-row'), 'На паузе исчезла история смен');
   } else {
   assert(close?.closest('.staff-shift-dock') && !button('Открыть смену'), 'Закрытие смены недоступно в нижней панели');
   if (historical) {
