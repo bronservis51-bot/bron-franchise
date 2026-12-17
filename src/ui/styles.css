@@ -171,7 +171,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .sidebar { display: none; }
   .main { min-height: 0; }
   .topbar { position: relative; flex: 0 0 auto; padding: env(safe-area-inset-top) max(var(--space-4), env(safe-area-inset-right)) 0 max(var(--space-4), env(safe-area-inset-left)); min-height: calc(max(56px, var(--account-height)) + env(safe-area-inset-top)); }
-  .content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left)); }
+  .content { min-height: 0; overflow-y: auto; overscroll-behavior: none; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left)); }
   .bottom-nav {
     display: grid; position: relative; z-index: 30;
     background: var(--surface); border-top: 1px solid var(--border); padding: 3px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
