@@ -63,6 +63,7 @@ try {
   await until(() => !save.disabled, 'Очищенное поле по карте не принято');
   save.click();
   const receipt = await until(() => read('.shift-receipt[data-state="closed"]'), 'Не показано подтверждение');
+  read('.staff-period > summary').click();
   await until(() => read('.staff-month-total')?.textContent.replace(/\s/g, '').includes('1000₽'), 'Состояние смен не обновилось после сохранения');
   assert(frame.contentDocument.querySelectorAll('.shift-receipt[data-state="closed"]').length === 1, 'Подтверждение задвоилось');
   assert(calls[0]?.p_cash === '12350' && calls[0]?.p_card === '0', 'Пустая оплата картой не передана как ноль');

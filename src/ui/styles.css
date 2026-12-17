@@ -156,6 +156,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .bottom-nav { display: none; }
 
 @media (max-width: 960px) {
+  /* The phone scrolls the content region and individual tables, not the document viewport. */
+  :is(html, body):has(#root > .app) { overflow: hidden; overflow: clip; overscroll-behavior: none; }
   html { touch-action: pan-x pan-y; }
   body { position: fixed; inset: 0; width: 100%; height: 100%; }
   #root { position: fixed; top: 0; left: 0; right: 0; height: var(--app-height, 100dvh); min-height: 0; }
@@ -169,7 +171,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .sidebar { display: none; }
   .main { min-height: 0; }
   .topbar { position: relative; flex: 0 0 auto; padding: env(safe-area-inset-top) max(var(--space-4), env(safe-area-inset-right)) 0 max(var(--space-4), env(safe-area-inset-left)); min-height: calc(max(56px, var(--account-height)) + env(safe-area-inset-top)); }
-  .content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left)); }
+  .content { min-height: 0; overflow-y: auto; overscroll-behavior: none; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left)); }
   .bottom-nav {
     display: grid; position: relative; z-index: 30;
     background: var(--surface); border-top: 1px solid var(--border); padding: 3px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -301,11 +303,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
 .date-entry-text { padding-inline-end: var(--touch); }
 .date-entry-picker {
   position: absolute; inset-block: 0; inset-inline-end: 0; width: var(--touch);
-  display: grid; place-items: center; color: var(--text-2); border-radius: var(--radius-s);
+  display: grid; place-items: center; color: var(--text-2); border-radius: var(--radius-s); overflow: clip;
 }
 .date-entry-picker:focus-within { outline: 3px solid color-mix(in srgb, var(--focus) 40%, transparent); }
 .date-entry-picker input {
-  position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; opacity: 0;
+  position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: 100%; margin: 0; padding: 0; border: 0; opacity: 0;
   cursor: pointer;
 }
 .date-entry-picker input::-webkit-calendar-picker-indicator {

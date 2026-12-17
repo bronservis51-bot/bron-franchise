@@ -43,6 +43,9 @@ try {
     assert(bottomPad() === initialPad, 'Нижний отступ изменился');
     const root = frame.contentDocument.documentElement;
     assert(root.scrollWidth <= root.clientWidth + 1, 'Документ прокручивается по горизонтали');
+    assert(['clip', 'hidden'].includes(app.getComputedStyle(root).overflow) && app.scrollX === 0 && app.scrollY === 0,
+      'Документ остался отдельной областью прокрутки');
+    assert(app.getComputedStyle(read('main')).overscrollBehavior === 'none', 'Содержимое сдвигается на границе прокрутки');
   }
 
   async function simulateViewport(visibleHeight, offset) {

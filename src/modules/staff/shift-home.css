@@ -166,12 +166,11 @@
 
 .staff-period .month-nav { margin: 0; }
 .staff-period .month-nav-label { text-align: center; }
-.staff-disclosure-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.staff-period[open] .staff-period-preview { display: none; }
+.staff-disclosure-label { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
+.staff-period > summary .staff-disclosure-label svg { flex: none; color: var(--link); transform: none; }
 
 .shift-receipt,
-.staff-month-summary,
-.staff-history-fold {
+.staff-month-summary {
   display: grid;
   gap: var(--space-2);
   min-width: 0;
@@ -202,11 +201,14 @@
 .shift-receipt-pay > .num, .staff-month-total > .num { font-size: var(--fs-xl); }
 .staff-month-summary .faint { font-size: var(--fs-s); }
 
-.staff-history-fold summary { cursor: pointer; min-height: var(--touch); padding-block: var(--space-2); font-weight: 650; }
 .staff-history-list { list-style: none; padding: 0; margin: 0; }
 .staff-history-row { padding-block: var(--space-3); border-top: 1px solid var(--border); }
+.staff-history-row:first-child { padding-block-start: 0; border-top: 0; }
+.staff-history-row:last-child { padding-block-end: 0; }
 .staff-history-details { flex: 1 1 12rem; }
 .staff-history-details .num { color: var(--text); }
+.staff-history-pay { color: var(--text-2); font-size: var(--fs-s); }
+.staff-history-pay .num { color: var(--text); }
 
 .staff-payments {
   display: grid;
@@ -216,3 +218,13 @@
 .staff-payments .field { margin: 0; }
 .staff-close-dialog :is(.day-total-line, .earn-line) { flex-wrap: wrap; gap: var(--space-2); }
 .staff-close-dialog .earn-line { margin-bottom: var(--space-4); }
+.staff-entered-revenue {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--success-weak);
+}
+.staff-entered-revenue > div { display: flex; align-items: center; gap: var(--space-2); }
+.staff-entered-revenue svg { flex: none; color: var(--success); }
+.staff-entered-revenue .num { font-size: var(--fs-xl); }

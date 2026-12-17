@@ -20,6 +20,7 @@ const button = (root, label) => [...root.querySelectorAll('button')].find(item =
 const form = () => read('dialog[open]');
 const dateField = () => form()?.querySelector('input[type="date"]');
 const receipts = () => [...frame.contentDocument.querySelectorAll('.shift-receipt[data-state="closed"]')];
+const savedAmount = () => form()?.querySelector('.staff-entered-revenue .num')?.textContent.replace(/\D/g, '');
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -119,21 +120,24 @@ try {
     'Первая смена отправлена за другую точку или дату');
 
   await openForm();
+  await choosePoint(secondPoint);
+  fill(form().querySelector('.staff-payments input'), '500');
   const duplicateDate = await choosePoint(firstPoint);
   if (duplicateDate.value !== sameDay) fill(duplicateDate, sameDay);
-  const edit = await until(() => button(form(), 'Исправить смену'), 'Для уже сданной смены нет действия «Исправить смену»', 2000);
-  assert(!edit.disabled && calls.length === 1, 'Предлагается новая запись вместо исправления первой');
-  fill(form().querySelector('.staff-payments input'), '500');
-  edit.click();
-  const discard = await until(() => [...frame.contentDocument.querySelectorAll('dialog[open]')]
-    .find(dialog => dialog.querySelector('h2')?.textContent === 'Перейти к исправлению?'), 'Черновик исчез без подтверждения', 2000);
-  button(discard, 'Вернуться').click();
-  await until(() => !discard.isConnected, 'Отмена перехода не закрыла подтверждение');
-  assert(form().querySelector('.staff-payments input').value === '500', 'После отмены перехода потерян черновик');
-  edit.click();
-  const discardAgain = await until(() => [...frame.contentDocument.querySelectorAll('dialog[open]')]
-    .find(dialog => dialog.querySelector('h2')?.textContent === 'Перейти к исправлению?'), 'Не предложен повторный переход');
-  button(discardAgain, 'Перейти к исправлению').click();
+  await until(() => savedAmount() === '20000', 'В закрытой смене показана сумма черновика вместо 200 рублей');
+  assert(form().querySelector('.staff-entered-revenue').textContent.includes('Выручка за этот день внесена')
+    && !form().querySelector('.staff-payments') && !button(form(), 'Исправить смену') && !button(form(), 'Внести выручку')
+    && calls.length === 1, 'После выбора сданной даты осталась возможность редактирования или повторной сдачи');
+  await choosePoint(secondPoint);
+  assert(form().querySelector('.staff-payments input').value === '500', 'После возврата на вторую точку потерян черновик');
+  button(form(), 'Отмена').click();
+  (await until(() => button(form(), 'Отбросить изменения'), 'Закрытие формы потеряло защиту черновика')).click();
+  await until(() => !form(), 'Черновик не закрыт');
+  const history = read('.staff-period > summary');
+  assert(history?.textContent.trim() === 'Мои смены', 'На главной нет прямого входа в свои смены');
+  history.click();
+  (await until(() => read('.staff-history-row') && button(read('.staff-history-row'), 'Исправить выручку'),
+    'Из списка смен нельзя открыть исправление')).click();
   const correction = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
     'Исправление не открыло форму сданной смены');
   const [cashBefore, cardBefore] = correction.querySelectorAll('.staff-payments input');
@@ -164,15 +168,8 @@ try {
   await openForm();
   const earlierDate = await choosePoint(firstPoint);
   assert(earlierDate.value === sameDay, 'Старая сдача подменила выбранную дату');
-  const editEarlier = await until(() => {
-    const action = button(form(), 'Исправить смену');
-    return action && !action.disabled && action;
-  }, 'Смена перестала быть доступна спустя несколько минут');
-  assert(button(form(), 'Внести выручку')?.disabled, 'Сданная смена доступна для повторной сдачи');
-  editEarlier.click();
-  const earlierDialog = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
-    'Ранее сданная смена не открылась');
-  assert(earlierDialog.querySelector('.staff-payments input')?.value === '125', 'В открытой смене показана другая выручка');
+  await until(() => savedAmount() === '20000', 'Сохранённая ранее сумма недоступна');
+  assert(!button(form(), 'Внести выручку') && !button(form(), 'Исправить смену'), 'В карточке сохранённой смены видны действия записи');
   const root = frame.contentDocument.documentElement;
   assert(root.scrollWidth <= root.clientWidth + 1 && form().scrollWidth <= form().clientWidth + 1,
     'Диалог или страница выходят за ширину экрана');

@@ -74,7 +74,7 @@ try {
   if (scenario === 'history') {
     const period = doc.querySelector('details.staff-period');
     assert(period && !period.open, 'При входе видны подробности прошлых смен');
-    await until(() => period.querySelector('.staff-period-preview'), 'Нет краткой суммы начислений');
+    assert(period.querySelector('summary')?.textContent.trim() === 'Мои смены', 'Нет действия просмотра смен на главной');
     period.querySelector('summary').click();
     const monthButton = label => doc.querySelector(`button[aria-label="${label}"]`);
     const previous = await until(() => monthButton('Предыдущий месяц'), 'В «Моих сменах» нельзя выбрать прошлый месяц');

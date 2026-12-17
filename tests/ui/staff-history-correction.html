@@ -48,7 +48,7 @@ try {
   const fixture = new URLSearchParams({ role: 'staff', 'multi-point': 'history-correction', 'access-refresh': '1',
     text: params.get('text') ?? '100' });
   frame.src = `/tests/ui/responsive-app.html?${fixture}#/`;
-  const period = await until(() => find('.staff-period:has(.staff-period-preview)'), 'Не показана история сотрудника');
+  const period = await until(() => find('.staff-period'), 'Не показана история сотрудника');
   const app = frame.contentWindow;
   const original = app.fetch;
   const start = await original('/rest/v1/rpc/staff_home', { method: 'POST', body: JSON.stringify({ p_month: null }) })
@@ -77,11 +77,10 @@ try {
   };
 
   const summary = period.querySelector('summary');
-  assert(summary.textContent.includes('Смены и начисления') && !period.open, 'Личная история не свернута при входе');
+  assert(summary.textContent.trim() === 'Мои смены' && !period.open && period === period.parentElement.firstElementChild,
+    'Вход в историю не показан первым действием на главной');
   summary.click();
-  const shifts = await until(() => find('.staff-history-fold summary'), 'Нет списка «Смены за месяц»');
-  assert(shifts.textContent.trim() === 'Смены за месяц', 'Не найден ожидаемый раздел истории');
-  shifts.click();
+  await until(() => find('.staff-history-list .staff-history-row'), 'Список смен не открылся по первому нажатию');
   const correct = await until(() => {
     const action = button(rowFor(secondPoint, '310'), correctLabel);
     return action && !action.disabled && action;
