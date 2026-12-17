@@ -10,6 +10,8 @@ import appearanceDark from './assets/appearance-dark.webp';
 import staffGoal from './assets/daily-plan-staff.webp';
 import revenueOutlook from './assets/daily-plan-franchisee.webp';
 import staffShiftHome from './assets/staff-shift-home.webp';
+import staffHistory from './assets/staff-shift-history.webp';
+import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
 type Text = readonly [russian: string, turkish: string];
 
@@ -23,6 +25,22 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'staff-shift-history',
+    emoji: '📅',
+    title: ['Мои смены на главной', 'Vardiyalarım ana sayfada'],
+    description: ['Свои смены за любой месяц можно открыть с главной.', 'Kendi vardiyalarınızı ana sayfadan açıp ay seçebilirsiniz.'],
+    changes: [
+      ['Откройте «Мои смены» и выберите месяц или дату. Чтобы поправить свою запись, нажмите «Исправить выручку» в нужной строке.',
+        'Vardiyalarım bölümünü açıp ay veya tarih seçin. Kendi kaydınızı düzeltmek için ilgili satırda Ciroyu düzelt seçeneğine dokunun.'],
+      ['Если смена за выбранную дату уже сдана, в форме «Внести выручку» видна сохранённая сумма.',
+        'Seçilen tarihin vardiyası kaydedildiyse Ciroyu gir formunda kayıtlı tutar görünür.'],
+    ],
+    images: [
+      { url: staffHistory, caption: ['«Мои смены» под датой на главной', 'Ana sayfada tarihin altındaki Vardiyalarım bölümü'] },
+      { url: savedShiftRevenue, caption: ['Выручка уже сданной смены', 'Kaydedilmiş vardiyanın cirosu'] },
+    ],
+  },
   {
     id: 'staff-shift-home',
     emoji: '📋',
@@ -110,8 +128,8 @@ const updates: ReleaseUpdate[] = [
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
     description: ['Выручку своей смены можно исправить за любой день.', 'Kendi vardiyanızın cirosunu tarih sınırı olmadan düzeltebilirsiniz.'],
     changes: [
-      ['Откройте «Смены и начисления». Введите дату своей смены и нажмите «Исправить выручку» у нужной точки.',
-        'Vardiya ve kazanç bölümünü açın. Vardiya tarihini girin ve ilgili mağazada Ciroyu düzelt seçeneğini kullanın.'],
+      ['Откройте «Мои смены». Введите дату своей смены и нажмите «Исправить выручку» у нужной точки.',
+        'Vardiyalarım bölümünü açın. Vardiya tarihini girin ve ilgili mağazada Ciroyu düzelt seçeneğini kullanın.'],
       ['Франчайзи и управляющий этой точки видят изменения в уведомлениях. Нажмите на колокольчик в шапке и откройте событие, чтобы увидеть исходные и исправленные суммы.',
         'Franchise işletmecisi ve ilgili mağazanın yöneticisi değişiklikleri bildirimlerde görür. Önceki ve düzeltilen tutarları görmek için üstteki zile basıp bildirimi açın.'],
     ],
