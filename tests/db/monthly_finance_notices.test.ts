@@ -6,15 +6,12 @@ const otherOwner = 'beta.owner@demo.example.com';
 const manager = 'fm@demo.example.com';
 const employee = '79000000011@staff.bron.local';
 const list = 'select public.notifications_list() as inbox';
-const acknowledge = 'select public.month_review_update($1,$2,$3,$4)';
+const readNotice = 'select public.month_finance_notice_read($1,$2)';
 const saveRevenue = 'select public.revenue_save($1,$2,$3,0,null,null)';
 
-interface Review {
+interface MonthNotice {
   partner_id: string;
   month: string;
-  fingerprint: string;
-  changed: boolean;
-  confirmed: boolean;
   unread: boolean;
   missing_days: number;
   purchase_state: string;
@@ -44,9 +41,9 @@ beforeAll(async () => {
 
 afterAll(async () => db?.db.close());
 
-async function review(email = owner) {
-  const [{ inbox }] = await db.as<{ inbox: { month_reviews?: Review[] } }>(email, list);
-  return inbox.month_reviews?.find(row => row.partner_id === point.partner_id && row.month === dates.previous);
+async function notice(email = owner) {
+  const [{ inbox }] = await db.as<{ inbox: { month_finance_notices?: MonthNotice[] } }>(email, list);
+  return inbox.month_finance_notices?.find(row => row.partner_id === point.partner_id && row.month === dates.previous);
 }
 
 async function locationMonth(month: string) {
@@ -78,40 +75,36 @@ it('4.2 removes old reporting gaps for owner and staff while retaining actuals a
   expect(location.missing_periods.every(period => period.from >= dates.previous)).toBe(true);
 });
 
-it('6.5 reviews last month independently by authorized viewer and detects later edits', async () => {
-  const first = (await review())!;
-  expect(first).toMatchObject({ month: dates.previous, purchase_state: 'unlinked', purchase_minor: null,
-    unread: true, confirmed: false, changed: false });
-  expect(await review(manager)).toMatchObject({ fingerprint: first.fingerprint, unread: true });
-  expect(await review(otherOwner)).toBeUndefined();
-  expect(await review(employee)).toBeUndefined();
+it('6.5 shows last month only to authorized viewers and marks it read per account', async () => {
+  const first = (await notice())!;
+  expect(first).toMatchObject({ month: dates.previous, purchase_state: 'unlinked', purchase_minor: null, unread: true });
+  expect(await notice(manager)).toEqual(first);
+  expect(await notice(otherOwner)).toBeUndefined();
+  expect(await notice(employee)).toBeUndefined();
   await expect(db.as(null, list)).rejects.toThrow('permission denied');
-  await expect(db.as(owner, 'select * from app_private.month_review')).rejects.toThrow('permission denied');
-  const args = [point.partner_id, dates.previous, first.fingerprint];
-  await db.expectError(employee, acknowledge, 'forbidden', [...args, true]);
-  await db.expectError(otherOwner, acknowledge, 'forbidden', [...args, true]);
-  await db.expectError(owner, acknowledge, 'validation', [point.partner_id, dates.current, first.fingerprint, true]);
+  await expect(db.as(owner, 'select * from app_private.month_finance_notice_seen')).rejects.toThrow('permission denied');
+  const args = [point.partner_id, dates.previous];
+  await db.expectError(employee, readNotice, 'forbidden', args);
+  await db.expectError(otherOwner, readNotice, 'forbidden', args);
+  await db.expectError(owner, readNotice, 'forbidden', [point.partner_id, dates.current]);
   const user = await db.userId(owner);
   await expect(db.db.transaction(async tx => {
     await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({
       sub: user, role: 'authenticated', session_id: crypto.randomUUID(),
     })]);
     await tx.exec('set local role authenticated');
-    await tx.query(acknowledge, [...args, true]);
+    await tx.query(readNotice, args);
   })).rejects.toThrow('unauthenticated');
 
-  await db.as(owner, acknowledge, [...args, false]);
-  expect(await review()).toMatchObject({ unread: false, confirmed: false });
-  await db.as(owner, acknowledge, [...args, true]);
-  await db.as(owner, acknowledge, [...args, true]);
-  expect(await review()).toMatchObject({ unread: false, confirmed: true, changed: false });
-  expect(await review(manager)).toMatchObject({ unread: true, confirmed: false });
+  await db.as(owner, readNotice, args);
+  await db.as(owner, readNotice, args);
+  expect(await notice()).toEqual({ ...first, unread: false });
+  expect(await notice(manager)).toEqual(first);
 
   await db.as(owner, saveRevenue, [point.id, dates.previous, 120000]);
-  const changed = (await review())!;
-  expect(changed).toMatchObject({ unread: true, confirmed: false, changed: true });
-  expect(changed.revenue_minor).not.toBe(first.revenue_minor);
-  await db.expectError(owner, acknowledge, 'version-conflict', [...args, true]);
+  const updated = (await notice())!;
+  expect(updated.unread).toBe(false);
+  expect(updated.revenue_minor).not.toBe(first.revenue_minor);
 });
 
 it('6.4 and 6.5 distinguish a pending sync, a successful zero, and actual net purchases', async () => {
@@ -120,29 +113,27 @@ it('6.4 and 6.5 distinguish a pending sync, a successful zero, and actual net pu
   ]), new Date(Date.now() - 3_000).toISOString()]);
   await db.as(manager, 'select public.manager_purchase_link_save($1,$2,$3,null,true)',
     [point.partner_id, `https://online.moysklad.ru/app/#company/edit?id=${counterparty}`, dates.previous]);
-  expect(await review()).toMatchObject({ purchase_state: 'pending', purchase_minor: null });
+  expect(await notice()).toMatchObject({ purchase_state: 'pending', purchase_minor: null });
   const data = { counterparty_id: counterparty, partner_id: point.partner_id, starts_on: dates.previous, currency: 'RUB' };
   const availableAt = (await db.admin<{ observed: string }>("select (app_private.current_month()::timestamp at time zone 'Europe/Moscow')::text as observed"))[0].observed;
   await db.admin('select app_private.purchase_expense_store($1,$2)', [JSON.stringify([{ ...data, documents: [] }]), availableAt]);
-  const empty = (await review())!;
+  const empty = (await notice())!;
   expect(empty).toMatchObject({ purchase_state: 'ready', purchase_minor: '0' });
   const documents = [{ id: crypto.randomUUID(), kind: 'demand', document_number: 'Р-1', document_day: dates.previous, amount_minor: 754000 },
     { id: crypto.randomUUID(), kind: 'salesreturn', document_number: 'В-1', document_day: dates.previous, amount_minor: 54000 }];
   await db.admin("select app_private.purchase_expense_store($1,$2::timestamptz + interval '1 millisecond')",
     [JSON.stringify([{ ...data, documents }]), availableAt]);
-  const actual = (await review())!;
+  const actual = (await notice())!;
   expect(actual).toMatchObject({ purchase_state: 'ready', purchase_minor: '700000' });
   expect(BigInt(actual.net_minor)).toBe(BigInt(empty.net_minor) - 700000n);
 });
 
-it('6.5 opens the next period on month rollover and keeps alerts for changes to a reviewed month', async () => {
-  const previous = (await review())!;
-  await db.as(owner, acknowledge, [point.partner_id, dates.previous, previous.fingerprint, true]);
+it('6.5 shows a new unread notice on the first day of the next month', async () => {
+  await db.as(owner, readNotice, [point.partner_id, dates.previous]);
   await db.admin(`create or replace function app_private.current_month() returns date language sql stable as $$
     select (date_trunc('month', now() at time zone 'Europe/Moscow') + interval '1 month')::date
   $$`);
-  const [{ inbox }] = await db.as<{ inbox: { month_reviews: Review[] } }>(owner, list);
-  expect(inbox.month_reviews.map(item => item.month)).toEqual([dates.current]);
-  await db.as(owner, saveRevenue, [point.id, dates.previous, 125000]);
-  expect(await review()).toMatchObject({ month: dates.previous, changed: true, unread: true });
+  const [{ inbox }] = await db.as<{ inbox: { month_finance_notices: MonthNotice[] } }>(owner, list);
+  expect(inbox.month_finance_notices).toEqual([expect.objectContaining({ month: dates.current, unread: true })]);
+  await db.expectError(owner, readNotice, 'forbidden', [point.partner_id, dates.previous]);
 });

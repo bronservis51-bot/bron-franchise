@@ -93,7 +93,7 @@ export const CONTRACT = {
   manager_supply_map: { args: ['counterparty', 'partner'], returns: 'void' },
   manager_supply_snapshot: { args: ['month'], returns: 'scalar' },
   me: { args: [], returns: 'scalar' },
-  month_review_update: { args: ['partner', 'month', 'fingerprint', 'confirm'], returns: 'void' },
+  month_finance_notice_read: { args: ['partner', 'month'], returns: 'void' },
   motivation_get: { args: ['partner'], returns: 'scalar' },
   notifications_list: { args: [], returns: 'scalar' },
   notifications_read: { args: ['ids'], returns: 'void' },

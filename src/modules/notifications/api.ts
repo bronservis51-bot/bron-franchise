@@ -21,7 +21,7 @@ export interface ShiftCorrectionNotice {
   read_at: string | null;
 }
 
-export interface MonthlyReviewNotice {
+export interface MonthFinanceNotice {
   partner_id: string;
   partner_name: string;
   month: string;
@@ -31,17 +31,14 @@ export interface MonthlyReviewNotice {
   purchase_minor: string | null;
   revenue_minor: string;
   net_minor: string;
-  fingerprint: string;
   unread: boolean;
-  confirmed: boolean;
-  changed: boolean;
 }
 
 interface NotificationFeed {
   unread_count: number;
   items: ShiftCorrectionNotice[];
-  month_reviews?: MonthlyReviewNotice[];
-  month_review_unread_count?: number;
+  month_finance_notices?: MonthFinanceNotice[];
+  month_finance_unread_count?: number;
 }
 
 export function useNotificationFeed() {
@@ -66,9 +63,9 @@ export async function markNotificationsRead(userId: string, ids: string[]) {
   return command<void>('notifications_read', { ids }, { accessToken: session.access_token });
 }
 
-export async function updateMonthlyReview(userId: string, item: MonthlyReviewNotice, confirm: boolean) {
+export async function markMonthFinanceNoticeRead(userId: string, item: MonthFinanceNotice) {
   const session = await captureSession(userId);
-  return command<void>('month_review_update', {
-    partner: item.partner_id, month: item.month, fingerprint: item.fingerprint, confirm,
+  return command<void>('month_finance_notice_read', {
+    partner: item.partner_id, month: item.month,
   }, { accessToken: session.access_token });
 }

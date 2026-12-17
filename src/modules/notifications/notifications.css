@@ -152,23 +152,17 @@ dialog.dialog.notification-sheet[data-dragging] {
 .notification-amounts th:first-child { width: 40%; text-align: start; }
 .notification-amounts thead th { color: var(--text-2); font-weight: 500; }
 
-.notification-review-figures { margin: var(--space-3) 0 0; }
-.notification-review-figures div {
+.notification-month-figures { margin: var(--space-3) 0 0; }
+.notification-month-figures div {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   padding: var(--space-2) 0;
   border-block-end: 1px solid var(--border);
 }
-.notification-review-figures dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
-.notification-review-figures small { display: block; color: var(--text-2); font-size: var(--fs-s); }
-.notification-review-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block-start: var(--space-4);
-}
+.notification-month-figures dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.notification-month-figures small { display: block; color: var(--text-2); font-size: var(--fs-s); }
+.notification-finance-link { width: 100%; margin-block-start: var(--space-4); }
 
 .notification-update-details, .notification-update-images { display: grid; gap: var(--space-4); }
 .notification-update-details ul { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: 22px; }
