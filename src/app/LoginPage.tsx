@@ -66,7 +66,7 @@ export function LoginPage() {
         <section className="card" aria-labelledby="login-heading">
           <div className="card-body">
             <h1 id="login-heading">{t('Вход', 'Giriş')}</h1>
-            <form onSubmit={submit} noValidate>
+            <form onSubmit={submit} noValidate data-login-form aria-busy={busy}>
               <Field label={t('Логин', 'Kullanıcı adı')} required>
                 {(id) => <Input id={id} type="text" autoCapitalize="none" spellCheck={false} autoComplete="username"
                   value={email} onChange={(e) => setEmail(e.target.value)} required />}

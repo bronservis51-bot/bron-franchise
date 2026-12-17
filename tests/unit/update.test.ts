@@ -70,19 +70,26 @@ it('shares one upgrade attempt and reports newly pending work before reloading',
  }
 });
 
-async function rollbackDevice() {
+async function rollbackDevice(loginFilled = false) {
  vi.useFakeTimers();
  vi.resetModules();
  const current = 'test-current-release';
  vi.stubEnv('VITE_BUILD_TIME', current);
  let release = 'test-new-release';
- let pending = true;
+ let pending = !loginFilled;
+ let signingIn = false;
+ let workingInput = false;
+ const loginField = {value: 'test-login', matches: () => true};
+ const dataField = {value: 'test-record', matches: () => false};
  const browser = new EventTarget();
  const reload = vi.fn();
  const update = vi.fn(async () => undefined);
  const attempt = vi.fn();
  vi.stubGlobal('document', Object.assign(new EventTarget(), {
-   activeElement: null, visibilityState: 'visible', querySelector: () => null, querySelectorAll: () => [],
+   activeElement: loginFilled ? loginField : null,
+   visibilityState: 'visible',
+   querySelector: (selector: string) => signingIn && selector.includes('form[data-login-form][aria-busy="true"]') ? {} : null,
+   querySelectorAll: () => [...(loginFilled ? [loginField] : []), ...(workingInput ? [dataField] : [])],
  }));
  vi.stubGlobal('window', browser);
  vi.stubGlobal('navigator', { onLine: true, serviceWorker: { register: async () => ({ update }) } });
@@ -100,9 +107,35 @@ async function rollbackDevice() {
  return {
    get apply() { return apply; }, browser, reload, update, attempt,
    rollback() { release = current; }, unblock() { pending = false; }, block() { pending = true; },
+   setSigningIn(value: boolean) { signingIn = value; }, setWorkingInput(value: boolean) { workingInput = value; },
    stop() { stop(); checkPending.mockReset(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); },
  };
 }
+
+it('allows a user to update with filled login fields after checking for work and active sign-in', async () => {
+ const device = await rollbackDevice(true);
+ try {
+   const apply = device.apply!;
+   expect(apply).toBeTypeOf('function');
+   expect(device.update).not.toHaveBeenCalled();
+   expect(device.reload).not.toHaveBeenCalled();
+
+   device.setSigningIn(true);
+   await expect(apply()).rejects.toThrow('Завершите ввод');
+   device.setSigningIn(false);
+   device.setWorkingInput(true);
+   await expect(apply()).rejects.toThrow('Завершите ввод');
+   device.setWorkingInput(false);
+   device.block();
+   await expect(apply()).rejects.toThrow('Завершите ввод');
+   expect(device.update).not.toHaveBeenCalled();
+
+   device.unblock();
+   await apply();
+   expect(device.update).toHaveBeenCalledOnce();
+   expect(device.reload).toHaveBeenCalledOnce();
+ } finally { device.stop(); }
+});
 
 it('clears a pending update when a foreground check finds the open build again', async () => {
  const device = await rollbackDevice();

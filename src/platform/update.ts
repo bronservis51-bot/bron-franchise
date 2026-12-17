@@ -13,12 +13,19 @@ export function onAvailableUpdate(fn: (update: (() => Promise<void>) | null) => 
 export function mayReload(flags: { visible: boolean; commands: number; dialog: boolean; editing: boolean; pending: boolean }) {
   return flags.visible && flags.commands === 0 && !flags.dialog && !flags.editing && !flags.pending;
 }
-async function safeToReload() {
+type UpdateMode = 'automatic' | 'manual';
+const loginCredentials = 'form[data-login-form] input:is([autocomplete="username"],[autocomplete="current-password"])';
+
+async function safeToReload(mode: UpdateMode) {
   const pending = await hasPendingLocalWork();
-  const editing = !!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]') ||
-    [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('form input:not([type="checkbox"]):not([type="radio"]), form textarea')].some(e => !!e.value);
+  // An explicit click can discard login fields. Automatic reloads still wait for active input.
+  const isProtected = (field: Element) => mode === 'automatic' || !field.matches(loginCredentials);
+  const active = document.activeElement;
+  const editing = (!!active?.matches('input,textarea,select,[contenteditable="true"]') && isProtected(active)) ||
+    [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('form input:not([type="checkbox"]):not([type="radio"]), form textarea')]
+      .some(field => !!field.value && isProtected(field));
   return mayReload({ visible: document.visibilityState === 'visible', commands: commandsInFlight(),
-    dialog: !!document.querySelector('dialog[open],[role="dialog"],[data-unsaved="true"]'), editing, pending });
+    dialog: !!document.querySelector('dialog[open],[role="dialog"],[data-unsaved="true"],form[data-login-form][aria-busy="true"]'), editing, pending });
 }
 
 export const updateBlockedMessage = 'Завершите ввод и отправку записей перед обновлением.';
@@ -69,23 +76,23 @@ export function startAppUpdates() {
       workerNeedsReconciliation = (await checkRelease()) !== null;
     } catch { /* Retry on the next successful online check. */ }
   };
-  const applyUpdate = async () => {
+  const applyUpdate = async (mode: UpdateMode) => {
     if (reloading) return;
     const target = await checkRelease();
     if (!target) return reconcileWorker();
-    if (!(await safeToReload())) throw new Error(updateBlockedMessage);
+    if (!(await safeToReload(mode))) throw new Error(updateBlockedMessage);
     workerNeedsReconciliation = true;
     await updateWorker();
     const latest = await checkRelease();
     if (!latest) return reconcileWorker();
     if (latest !== target) return;
-    if (!(await safeToReload())) throw new Error(updateBlockedMessage);
+    if (!(await safeToReload(mode))) throw new Error(updateBlockedMessage);
     reloading = true;
     try { sessionStorage.setItem('bron.update-attempt', JSON.stringify({ target, at: Date.now() })); } catch { /* no storage needed */ }
     location.reload();
   };
   const runUpdate = (task: () => Promise<void>) => applying ??= task().finally(() => { applying = null; });
-  const apply = () => runUpdate(applyUpdate);
+  const apply = () => runUpdate(() => applyUpdate('manual'));
   const check = async () => {
     if (checking || applying || reloading || !navigator.onLine || document.visibilityState !== 'visible' || Date.now() - lastCheck < 30_000) return;
     checking = true; lastCheck = Date.now();
@@ -99,7 +106,7 @@ export function startAppUpdates() {
       }
       let recent = false;
       try { const previous = JSON.parse(sessionStorage.getItem('bron.update-attempt') ?? '{}'); recent = previous.target === target && Date.now() - previous.at < 60_000; } catch { /* first attempt */ }
-      if (!recent && await safeToReload()) await apply();
+      if (!recent && await safeToReload('automatic')) await runUpdate(() => applyUpdate('automatic'));
     } catch { /* Offline/temporary failure: retain the current screen and retry on next foreground. */ }
     finally { checking = false; }
   };
