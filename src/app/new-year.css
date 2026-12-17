@@ -1,0 +1,63 @@
+.app[data-season="new-year"] {
+  --new-year-tint: #e7f2eb;
+  --new-year-cream: #fffbf2;
+  --new-year-edge: #d3ded5;
+  --new-year-gold: #bf9b62;
+}
+
+:root[data-theme="dark"] .app[data-season="new-year"] {
+  --new-year-tint: #1d322d;
+  --new-year-cream: #1e2329;
+  --new-year-edge: #394d46;
+  --new-year-gold: #9c8052;
+}
+
+[data-season="new-year"] .main {
+  background: linear-gradient(180deg, var(--new-year-tint), var(--bg) 360px);
+}
+
+[data-season="new-year"] :is(.topbar, .bottom-nav) {
+  background: linear-gradient(108deg, var(--surface) 36%, var(--new-year-tint) 100%);
+  border-color: var(--new-year-edge);
+}
+
+[data-season="new-year"] .topbar {
+  border-block-end-color: color-mix(in srgb, var(--new-year-gold) 55%, var(--new-year-edge));
+}
+
+.new-year-home .home-head,
+.new-year-home .network-workspace > .page-header {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--space-4);
+  margin-block-end: var(--space-4);
+  border: 1px solid var(--new-year-edge);
+  border-radius: var(--radius-l);
+  background: linear-gradient(110deg, var(--new-year-cream), var(--new-year-tint));
+}
+
+.new-year-home .home-head {
+  padding-inline-end: min(28%, 9rem);
+}
+
+.new-year-home .staff-home .home-head {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.new-year-home :is(.home-head, .network-workspace > .page-header)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: min(44%, 15rem);
+  height: min(100%, 115px);
+  background: url('./assets/new-year-spruce.webp') right top / contain no-repeat;
+  pointer-events: none;
+}
+
+.new-year-home .network-workspace > .page-header::after {
+  opacity: .7;
+}

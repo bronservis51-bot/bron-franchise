@@ -8,62 +8,65 @@ create table app_private.month_finance_notice_seen (
 alter table app_private.month_finance_notice_seen enable row level security;
 revoke all on app_private.month_finance_notice_seen from public, anon, authenticated, service_role;
 
+-- Give the hourly purchase job the morning of the 1st to finish the first snapshot.
+create function app_private.month_finance_notice_month(p_as_of timestamptz default now()) returns date
+language sql stable set search_path = pg_catalog, public, app_private, pg_temp as $$
+  select case when local_time >= month_start + interval '9 hours'
+    then (month_start - interval '1 month')::date end
+  from (select p_as_of at time zone 'Europe/Moscow' as local_time) office
+  cross join lateral (select date_trunc('month', office.local_time) as month_start) calendar;
+$$;
+
 create function app_private.month_finance_notice_partners()
 returns table (partner_id uuid, partner_name text, month date)
 language sql stable set search_path = pg_catalog, public, app_private, pg_temp as $$
-  select p.id, p.name, (app_private.current_month() - interval '1 month')::date
-  from public.partner p
-  where not p.is_demo and p.status = 'active'
+  with period as (select app_private.month_finance_notice_month() as month), owner_scope as (
+    select array_agg(distinct a.scope_id) as ids
+    from app_private.active_assignments() a where a.role = 'franchisee' and a.scope_id is not null
+  )
+  select p.id, p.name, period.month
+  from public.partner p cross join period cross join owner_scope
+  where period.month is not null and not p.is_demo and p.status = 'active'
     and ((app_private.has_perm('org.manage') and app_private.has_perm('revenue.read'))
-      or (app_private.has_perm('revenue.read', p.id) and exists (
-        select 1 from app_private.active_assignments() a
-        where a.role = 'franchisee' and a.scope_type = 'partner' and a.scope_id = p.id
-      )))
+      or (cardinality(owner_scope.ids) = 1 and p.id = owner_scope.ids[1] and app_private.has_perm('revenue.read', p.id)))
     and exists (select 1 from public.location l where l.partner_id = p.id
-      and coalesce(least(l.opened_on, l.first_opened_on), l.created_at::date) < app_private.current_month());
+      and coalesce(least(l.opened_on, l.first_opened_on), l.created_at::date) < period.month + interval '1 month');
 $$;
 
-create function app_private.month_finance_notice_summary(p_partner uuid, p_month date) returns jsonb
+create function app_private.month_finance_notice_gaps(p_partner uuid, p_month date)
+returns table (missing_days integer, missing_purchase boolean)
 language sql stable set search_path = pg_catalog, public, app_private, pg_temp as $$
   with period as (
     select (p_month + interval '1 month')::date as until
-  ), points as (
-    select coalesce(array_agg(id), '{}'::uuid[]) as ids,
-      coalesce(sum(jsonb_array_length(gaps.days)), 0) as missing_days
-    from public.location l
-    cross join lateral (select app_private.location_month(l, p_month)->'missing_days' as days offset 0) gaps
-    where l.partner_id = p_partner
-  ), snapshot as (
-    select app_private.purchase_expense_status(p_partner, null, p_month) as status
   )
-  select jsonb_build_object(
-    'currency', p.currency,
-    'missing_days', points.missing_days,
-    'purchase_state', case when snapshot.status is null then 'unlinked'
-      when (snapshot.status->>'fetched_at')::timestamptz >= (period.until::timestamp at time zone 'Europe/Moscow') then 'ready'
-      else 'pending' end,
-    'purchase_minor', case when snapshot.status->>'fetched_at' is not null then coalesce((
-      select sum(d.amount_minor) from app_private.purchase_expense_entries(p_partner, p_month, period.until - 1) d
-    ), 0)::text end,
-    'revenue_minor', finance.data->>'revenue_minor',
-    'net_minor', finance.data->>'net_minor'
-  )
-  from public.partner p cross join points cross join snapshot cross join period
-  cross join lateral (select app_private.fin_month(p_partner, points.ids, p_month, true) as data offset 0) finance
-  where p.id = p_partner;
+  select coalesce((select sum(jsonb_array_length(app_private.location_month(l, p_month)->'missing_days'))::integer
+    from public.location l where l.partner_id = p_partner), 0),
+    exists (
+      select 1 from app_private.purchase_expense_scope s
+      join app_private.supply_counterparty c on c.counterparty_id = s.counterparty_id and c.partner_id = s.partner_id
+      join public.partner p on p.id = s.partner_id
+      left join app_private.purchase_expense_snapshot snap on snap.counterparty_id = s.counterparty_id
+        and snap.partner_id = s.partner_id and snap.starts_on = s.starts_on and snap.currency = p.currency
+      where s.partner_id = p_partner and s.enabled and s.sync_enabled and s.starts_on < period.until
+        and coalesce(snap.fetched_at, '-infinity'::timestamptz) < (period.until::timestamp at time zone 'Europe/Moscow')
+    )
+  from period;
 $$;
 
 create function app_private.month_finance_notice_feed(p_actor uuid) returns jsonb
 language sql stable set search_path = pg_catalog, public, app_private, pg_temp as $$
   select case when count(*) = 0 then '{}'::jsonb else jsonb_build_object(
-    'month_finance_notices', jsonb_agg(app_private.month_finance_notice_summary(p.partner_id, p.month) || jsonb_build_object(
-      'partner_id', p.partner_id, 'partner_name', p.partner_name, 'month', p.month, 'unread', seen.user_id is null)
+    'month_finance_notices', jsonb_agg(jsonb_build_object(
+      'partner_id', p.partner_id, 'partner_name', p.partner_name, 'month', p.month, 'unread', seen.user_id is null,
+      'missing_days', gaps.missing_days, 'missing_purchase', gaps.missing_purchase)
       order by p.partner_name, p.partner_id),
     'month_finance_unread_count', count(*) filter (where seen.user_id is null)
   ) end
   from app_private.month_finance_notice_partners() p
   left join app_private.month_finance_notice_seen seen on seen.user_id = p_actor
-    and seen.partner_id = p.partner_id and seen.month = p.month;
+    and seen.partner_id = p.partner_id and seen.month = p.month
+  cross join lateral app_private.month_finance_notice_gaps(p.partner_id, p.month) gaps
+  where gaps.missing_days > 0 or gaps.missing_purchase;
 $$;
 
 create function public.month_finance_notice_read(p_partner uuid, p_month date)
@@ -78,7 +81,8 @@ begin
   values (actor, p_partner, p_month) on conflict do nothing;
 end $$;
 
-revoke all on function app_private.month_finance_notice_partners(), app_private.month_finance_notice_summary(uuid,date),
+revoke all on function app_private.month_finance_notice_month(timestamptz), app_private.month_finance_notice_partners(),
+  app_private.month_finance_notice_gaps(uuid,date),
   app_private.month_finance_notice_feed(uuid), public.month_finance_notice_read(uuid,date)
   from public, anon, authenticated, service_role;
 grant execute on function public.month_finance_notice_read(uuid,date) to authenticated;
