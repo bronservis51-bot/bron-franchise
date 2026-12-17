@@ -158,7 +158,7 @@ returns setof public.expense language sql stable set search_path = pg_catalog, p
   union all
   select (jsonb_populate_record(null::public.expense, jsonb_build_object(
     'id', d.id, 'partner_id', d.partner_id, 'location_id', d.location_id, 'month', d.month,
-    'category', 'Плёнки и материалы', 'amount_minor', d.amount_minor, 'recurring', false,
+    'category', 'Закуп', 'amount_minor', d.amount_minor, 'recurring', false,
     'created_at', d.fetched_at, 'updated_at', d.fetched_at
   ))).*
   from app_private.purchase_expense_entries(p_partner, p_from,

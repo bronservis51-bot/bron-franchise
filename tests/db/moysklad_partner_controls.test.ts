@@ -90,7 +90,7 @@ it('распределяет общий закуп по выручке с точ
   await db.as(owner, 'select public.revenue_save($1,$2,40000,0,null,null)', [points[1], month]);
   const [all, first, second] = await Promise.all([report(), report(points[0]), report(points[1])]);
   expect(all.expenses.filter(row => row.source === 'moysklad')).toEqual([
-    expect.objectContaining({ amount_minor: 10003, document_day: month }),
+    expect.objectContaining({ category: 'Закуп', amount_minor: 10003, document_day: month }),
   ]);
   expect(all.current.expenses_minor).toBe(17003);
   expect(first.expenses.filter(row => row.source === 'moysklad')).toEqual([

@@ -7,6 +7,7 @@ import { formatDate, monthStart, shiftMonth } from '../../platform/dates';
 import { ActionError, Badge, Button, Card, DataState, EmptyState, PageHeader, Skeleton } from '../../ui';
 import { CopyCredential } from '../../ui/CredentialFields';
 import { PartnerCardPanel } from './PartnerCard';
+import { MoySkladPurchaseLinkNotice } from './MoySkladPurchases';
 import { useToast } from '../../ui/toast';
 import { DayList, MonthNav, PlanCard } from '../revenue/components';
 import { PointsSummary } from '../revenue/PointsSummary';
@@ -219,6 +220,7 @@ function PartnerWorkspace({ id }: { id: string }) {
             sub={<span className="row"><PartnerStatus partner={partner} current={current} />
               <span>{partner.currency}</span></span>}
             actions={mayManage && <Button onClick={() => setEditing('details')}><Edit3 size={16} aria-hidden />Изменить данные</Button>} />
+          {mayManage && partner.status === 'active' && <MoySkladPurchaseLinkNotice partnerId={partner.id} locations={locs.data ?? []} />}
           <nav className="partner-section-nav" aria-label="Разделы карточки">
             {available.map(item => <Link key={item.id} to={{ search: `?${changeParams(params, { section: item.id, employee: null })}` }}
               aria-current={section.id === item.id ? 'page' : undefined}>{item.label}</Link>)}

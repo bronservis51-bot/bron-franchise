@@ -9,7 +9,8 @@ export function NotificationBell() {
   const { t } = useLocale();
   const { feed } = useNotificationFeed();
   const error = feed.error && toAppError(feed.error).code;
-  const count = error === 'unauthenticated' || error === 'forbidden' ? 0 : feed.data?.unread_count ?? 0;
+  const count = error === 'unauthenticated' || error === 'forbidden' ? 0
+    : (feed.data?.unread_count ?? 0) + (feed.data?.month_review_unread_count ?? 0);
   const label = count > 0 ? t(`Уведомления, непрочитанных: ${count}`, `Bildirimler, okunmamış: ${count}`)
     : t('Уведомления', 'Bildirimler');
 
