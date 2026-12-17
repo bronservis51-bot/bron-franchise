@@ -1,12 +1,12 @@
 // Роялти у менеджера: отметить оплату, исправить начисление месяца, добавить прошлый долг — и отменить любое из этих действий.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Undo2 } from 'lucide-react';
-import { command } from '../../platform/backend';
+import { Check, Undo2 } from 'lucide-react';
+import { command, toAppError } from '../../platform/backend';
 import { formatDate, formatDateTime, isoDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
 import { formatMoneyShort } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { Badge, Button, Card, ConfirmDialog, DataState, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
+import { Badge, Button, Card, ConfirmDialog, DataState, DateInput, Field, Input, MoneyInput, Select, errorText } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { saveFinancialOperation } from '../finance/financeOperations';
 import { manualAdd, manualDelete, paymentDelete, pct, royaltyPartner } from './api';
@@ -23,11 +23,42 @@ export function monthOptions(back = 24, includeCurrent = true) {
 function useUndoable() {
   const qc = useQueryClient();
   const toast = useToast();
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['royalty'] });
+  const refresh = () => Promise.all([
+    qc.invalidateQueries({ queryKey: ['royalty'] }),
+    qc.invalidateQueries({ queryKey: ['finance'] }),
+  ]);
   return (text: string, undo: () => Promise<unknown>) => {
-    refresh();
-    toast(text, 'success', { label: 'Отменить', onClick: () => void undo().then(() => { toast('Действие отменено'); refresh(); }, () => toast('Не удалось отменить', 'danger')) });
+    const refreshed = refresh();
+    toast(text, 'success', { label: 'Отменить', onClick: () => void undo().then(() => { toast('Действие отменено'); void refresh(); }, () => toast('Не удалось отменить', 'danger')) });
+    return refreshed;
   };
+}
+
+export function MonthPaymentButton({ partner, month, debt, currency }: {
+  partner: { id: string; name: string }; month: string; debt: number; currency: string;
+}) {
+  const done = useUndoable();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const userId = useSession().me?.user.id;
+  const amount = formatMoneyShort(debt, currency);
+  const period = monthLabel(month);
+  const save = useMutation({
+    mutationFn: () => saveFinancialOperation<{ id: string; amount_minor: string }>(userId, 'royalty_mark_month_paid', {
+      p_partner: partner.id, p_month: month, p_expected_debt: String(debt),
+    }),
+    onSuccess: result => done(`Оплата ${formatMoneyShort(result.amount_minor, currency)} за ${period} учтена`, () => paymentDelete(result.id)),
+    onError: error => {
+      toast(errorText(error), 'danger');
+      if (toAppError(error).code === 'version-conflict') return qc.invalidateQueries({ queryKey: ['royalty'] });
+    },
+  });
+  return <div style={{ marginBlockStart: 8 }}>
+    <Button size="sm" disabled={!userId} loading={save.isPending}
+      aria-label={`Учесть оплату ${amount} за ${period} от ${partner.name}`} onClick={() => save.mutate()}>
+      <Check size={14} aria-hidden />Учесть {amount}
+    </Button>
+  </div>;
 }
 
 type PaymentMatch = { id: string; month: string | null; note: string | null };
