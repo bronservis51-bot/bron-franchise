@@ -25,12 +25,8 @@ export interface MonthFinanceNotice {
   partner_id: string;
   partner_name: string;
   month: string;
-  currency: string;
   missing_days: number;
-  purchase_state: 'unlinked' | 'pending' | 'ready';
-  purchase_minor: string | null;
-  revenue_minor: string;
-  net_minor: string;
+  missing_purchase: boolean;
   unread: boolean;
 }
 

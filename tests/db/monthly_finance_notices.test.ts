@@ -14,16 +14,18 @@ interface MonthNotice {
   month: string;
   unread: boolean;
   missing_days: number;
-  purchase_state: string;
-  purchase_minor: string | null;
-  revenue_minor: string;
-  net_minor: string;
+  missing_purchase: boolean;
 }
 
 let db: TestDb;
 let dates: { current: string; previous: string; older: string; opening: string };
 let point: { id: string; partner_id: string };
 let counterparty: string;
+let noticeClock: string;
+
+async function setNoticeClock(defaultTime: string) {
+  await db.admin(noticeClock.replace(/DEFAULT now\(\)/i, `DEFAULT (${defaultTime})`));
+}
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -37,6 +39,10 @@ beforeAll(async () => {
     [point.id, dates.older, dates.previous]);
   await db.admin('update public.partner set is_demo=false where id=$1', [point.partner_id]);
   counterparty = crypto.randomUUID();
+  [{ definition: noticeClock }] = await db.admin<{ definition: string }>(
+    "select pg_get_functiondef('app_private.month_finance_notice_month(timestamptz)'::regprocedure) as definition");
+  expect(noticeClock).toMatch(/DEFAULT now\(\)/i);
+  await setNoticeClock("(app_private.current_month() + time '12:00') at time zone 'Europe/Moscow'");
 }, 180_000);
 
 afterAll(async () => db?.db.close());
@@ -50,6 +56,15 @@ async function locationMonth(month: string) {
   const [row] = await db.admin<{ data: { missing_days: string[]; editable_days: string[]; fact_minor: number } }>(
     'select app_private.location_month(l,$2) as data from public.location l where l.id=$1', [point.id, month]);
   return row.data;
+}
+
+async function fillRevenueGaps() {
+  const locations = await db.admin<{ id: string; days: string[] }>(
+    "select l.id, app_private.location_month(l,$2)->'missing_days' as days from public.location l where l.partner_id=$1",
+    [point.partner_id, dates.previous]);
+  for (const location of locations) {
+    for (const day of location.days) await db.as(owner, saveRevenue, [location.id, day, 0]);
+  }
 }
 
 it('4.2 removes old reporting gaps for owner and staff while retaining actuals and edits', async () => {
@@ -75,9 +90,18 @@ it('4.2 removes old reporting gaps for owner and staff while retaining actuals a
   expect(location.missing_periods.every(period => period.from >= dates.previous)).toBe(true);
 });
 
-it('6.5 shows last month only to authorized viewers and marks it read per account', async () => {
+it('6.5 starts the previous-month check at 09:00 Moscow time on the first', async () => {
+  const [calendar] = await db.admin(`select
+    app_private.month_finance_notice_month('2027-01-01 05:59:59+00')::text as before,
+    app_private.month_finance_notice_month('2027-01-01 06:00:00+00')::text as first,
+    app_private.month_finance_notice_month('2027-01-02 00:00:00+00')::text as later`);
+  expect(calendar).toEqual({ before: null, first: '2026-12-01', later: '2026-12-01' });
+});
+
+it('6.5 shows revenue gaps to authorized viewers and marks them read per account', async () => {
   const first = (await notice())!;
-  expect(first).toMatchObject({ month: dates.previous, purchase_state: 'unlinked', purchase_minor: null, unread: true });
+  expect(first).toMatchObject({ month: dates.previous, missing_days: expect.any(Number), missing_purchase: false, unread: true });
+  expect(first.missing_days).toBeGreaterThan(0);
   expect(await notice(manager)).toEqual(first);
   expect(await notice(otherOwner)).toBeUndefined();
   expect(await notice(employee)).toBeUndefined();
@@ -101,37 +125,40 @@ it('6.5 shows last month only to authorized viewers and marks it read per accoun
   expect(await notice()).toEqual({ ...first, unread: false });
   expect(await notice(manager)).toEqual(first);
 
-  await db.as(owner, saveRevenue, [point.id, dates.previous, 120000]);
-  const updated = (await notice())!;
-  expect(updated.unread).toBe(false);
-  expect(updated.revenue_minor).not.toBe(first.revenue_minor);
+  await fillRevenueGaps();
+  expect(await notice()).toBeUndefined();
+  expect(await notice(manager)).toBeUndefined();
 });
 
-it('6.4 and 6.5 distinguish a pending sync, a successful zero, and actual net purchases', async () => {
+it('6.5 reports only outstanding purchase loads on active links and accepts an empty successful load', async () => {
   await db.admin('select app_private.purchase_counterparty_store($1,$2)', [JSON.stringify([
     { id: counterparty, name: 'Франчайзи из справочника', archived: false },
   ]), new Date(Date.now() - 3_000).toISOString()]);
   await db.as(manager, 'select public.manager_purchase_link_save($1,$2,$3,null,true)',
     [point.partner_id, `https://online.moysklad.ru/app/#company/edit?id=${counterparty}`, dates.previous]);
-  expect(await notice()).toMatchObject({ purchase_state: 'pending', purchase_minor: null });
+  expect(await notice()).toMatchObject({ missing_days: 0, missing_purchase: true });
   const data = { counterparty_id: counterparty, partner_id: point.partner_id, starts_on: dates.previous, currency: 'RUB' };
   const availableAt = (await db.admin<{ observed: string }>("select (app_private.current_month()::timestamp at time zone 'Europe/Moscow')::text as observed"))[0].observed;
-  await db.admin('select app_private.purchase_expense_store($1,$2)', [JSON.stringify([{ ...data, documents: [] }]), availableAt]);
-  const empty = (await notice())!;
-  expect(empty).toMatchObject({ purchase_state: 'ready', purchase_minor: '0' });
-  const documents = [{ id: crypto.randomUUID(), kind: 'demand', document_number: 'Р-1', document_day: dates.previous, amount_minor: 754000 },
-    { id: crypto.randomUUID(), kind: 'salesreturn', document_number: 'В-1', document_day: dates.previous, amount_minor: 54000 }];
-  await db.admin("select app_private.purchase_expense_store($1,$2::timestamptz + interval '1 millisecond')",
-    [JSON.stringify([{ ...data, documents }]), availableAt]);
-  const actual = (await notice())!;
-  expect(actual).toMatchObject({ purchase_state: 'ready', purchase_minor: '700000' });
-  expect(BigInt(actual.net_minor)).toBe(BigInt(empty.net_minor) - 700000n);
+  const emptyBatch = JSON.stringify([{ ...data, documents: [] }]);
+  await db.admin("select app_private.purchase_expense_store($1,$2::timestamptz - interval '1 minute')", [emptyBatch, availableAt]);
+  expect(await notice()).toMatchObject({ missing_days: 0, missing_purchase: true });
+
+  await db.admin('delete from public.daily_revenue where location_id=$1 and day=$2::date + 3', [point.id, dates.previous]);
+  expect(await notice()).toMatchObject({ missing_days: 1, missing_purchase: true });
+  await db.as(manager, 'select public.manager_purchase_link_enable($1,$2,false)', [point.partner_id, counterparty]);
+  expect(await notice()).toMatchObject({ missing_days: 1, missing_purchase: false });
+  await db.as(manager, 'select public.manager_purchase_link_enable($1,$2,true)', [point.partner_id, counterparty]);
+  await db.admin('select app_private.purchase_expense_store($1,$2)', [emptyBatch, availableAt]);
+  expect(await notice()).toMatchObject({ missing_days: 1, missing_purchase: false });
+  await fillRevenueGaps();
+  expect(await notice()).toBeUndefined();
 });
 
-it('6.5 shows a new unread notice on the first day of the next month', async () => {
+it('6.5 counts a new unread notice when the next month starts with reporting gaps', async () => {
   await db.as(owner, readNotice, [point.partner_id, dates.previous]);
-  await db.admin(`create or replace function app_private.current_month() returns date language sql stable as $$
-    select (date_trunc('month', now() at time zone 'Europe/Moscow') + interval '1 month')::date
+  await setNoticeClock("(app_private.current_month() + interval '1 month 12 hours') at time zone 'Europe/Moscow'");
+  await db.admin(`create or replace function app_private.local_today(p_location uuid) returns date language sql stable as $$
+    select (app_private.current_month() + interval '1 month')::date
   $$`);
   const [{ inbox }] = await db.as<{ inbox: { month_finance_notices: MonthNotice[] } }>(owner, list);
   expect(inbox.month_finance_notices).toEqual([expect.objectContaining({ month: dates.current, unread: true })]);

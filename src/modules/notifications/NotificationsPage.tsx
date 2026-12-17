@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { toAppError } from '../../platform/backend';
-import { formatDate, formatDateTime, monthLabel } from '../../platform/dates';
+import { formatDate, formatDateTime, monthLabel, plural } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { toBigInt } from '../../platform/money';
 import { useSession } from '../../platform/session';
@@ -13,14 +13,13 @@ import { ReleaseUpdateDetails, ReleaseUpdates, type ReleaseUpdate } from './Rele
 import './notifications.css';
 
 type OpenNotice = { opener: HTMLButtonElement } & (
-  { kind: 'shift'; item: ShiftCorrectionNotice } | { kind: 'month'; item: MonthFinanceNotice } | { kind: 'update'; update: ReleaseUpdate }
+  { kind: 'shift'; item: ShiftCorrectionNotice } | { kind: 'update'; update: ReleaseUpdate }
 );
 
 type SheetDrag = { pointerId: number; x: number; y: number; height: number; offset: number; moved: boolean };
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const shiftEmoji = '🧾';
-const monthEmoji = '📊';
 const movementTolerance = 6;
 
 function NotificationSheet({ title, emoji, opener, onClose, children }: {
@@ -197,12 +196,11 @@ function NotificationSheet({ title, emoji, opener, onClose, children }: {
   </dialog>;
 }
 
-function EventCard({ emoji, title, description, unread, onOpen }: {
-  emoji: string; title: string; description: ReactNode; unread: boolean; onOpen: (opener: HTMLButtonElement) => void;
-}) {
+type EventCardCopy = { emoji: string; title: string; description: ReactNode; unread: boolean };
+
+function EventCardContents({ emoji, title, description, unread }: EventCardCopy) {
   const { t } = useLocale();
-  return <button type="button" className="notification-card notification-event" aria-haspopup="dialog"
-    onClick={event => onOpen(event.currentTarget)}>
+  return <>
     <span className="notification-emoji" aria-hidden>{emoji}</span>
     <span className="notification-card-copy">
       <strong className="notification-card-title">{title}</strong>
@@ -215,7 +213,12 @@ function EventCard({ emoji, title, description, unread, onOpen }: {
       </>}
       <ChevronRight className="notification-card-arrow" size={14} aria-hidden />
     </span>
-  </button>;
+  </>;
+}
+
+function EventCard({ onOpen, ...copy }: EventCardCopy & { onOpen: (opener: HTMLButtonElement) => void }) {
+  return <button type="button" className="notification-card notification-event" aria-haspopup="dialog"
+    onClick={event => onOpen(event.currentTarget)}><EventCardContents {...copy} /></button>;
 }
 
 function ShiftCorrectionCard({ item, onOpen }: { item: ShiftCorrectionNotice; onOpen: (opener: HTMLButtonElement) => void }) {
@@ -228,31 +231,26 @@ function ShiftCorrectionCard({ item, onOpen }: { item: ShiftCorrectionNotice; on
 
 const monthNoticeKey = (item: MonthFinanceNotice) => `${item.partner_id}:${item.month}`;
 
-function MonthFinanceDetails({ item }: { item: MonthFinanceNotice }) {
+function MonthFinanceCard({ item, onOpen }: { item: MonthFinanceNotice; onOpen: () => void }) {
   const { t, locale } = useLocale();
   const { me } = useSession();
   const companyPermissions = new Set(me?.assignments.filter(assignment => assignment.scope_type === 'company')
     .flatMap(assignment => assignment.permissions));
   const financeLink = companyPermissions.has('org.manage') && companyPermissions.has('revenue.read')
     ? `/partners/${item.partner_id}?section=finance&finance_month=${item.month}` : `/finance?month=${item.month}`;
-  const purchaseStatus = item.purchase_state === 'unlinked'
-    ? t('МойСклад не подключён на этот месяц', 'Bu ay için MoySklad bağlı değil')
-    : item.purchase_state === 'pending' ? t('Ожидает обновления', 'Güncelleme bekleniyor') : null;
-  return <>
-    <p className="notification-detail-subject"><strong>{item.partner_name}</strong> · {monthLabel(item.month, true, locale)}</p>
-    <dl className="notification-month-figures">
-      <div><dt>{t('Выручка', 'Ciro')}</dt><dd><Money minor={item.revenue_minor} currency={item.currency} short /></dd></div>
-      <div><dt>{t('Дней без выручки', 'Cirosu eksik gün')}</dt><dd>{item.missing_days}</dd></div>
-      <div><dt>{t('Закуп', 'Satın alma')}</dt><dd>
-        {item.purchase_minor !== null && <Money minor={item.purchase_minor} currency={item.currency} short />}
-        {purchaseStatus && <small>{purchaseStatus}</small>}
-      </dd></div>
-    </dl>
-    <dl className="notification-delta">
-      <dt>{t('Чистая прибыль', 'Net kâr')}</dt><dd><Money minor={item.net_minor} currency={item.currency} short /></dd>
-    </dl>
-    <Link to={financeLink} className="btn btn-primary notification-finance-link">{t('Открыть ОПиУ', 'Gelir tablosunu aç')}</Link>
-  </>;
+  const days = item.missing_days;
+  return <Link to={financeLink} className="notification-card notification-event notification-finance-reminder" onClick={onOpen}>
+    <EventCardContents emoji="📊" title={t('В ОПиУ не хватает данных', 'Gelir tablosunda eksik veri var')} unread={item.unread}
+      description={<>
+        {item.partner_name} · {monthLabel(item.month, true, locale)}
+        {days > 0 && <span className="notification-finance-gap">
+          {t(`Выручка не внесена за ${days} ${plural(days, 'день', 'дня', 'дней')}`, `${days} günün cirosu eksik`)}
+        </span>}
+        {item.missing_purchase && <span className="notification-finance-gap">
+          {t('Закуп из МойСклад не загружен', 'MoySklad satın alma verileri yüklenmedi')}
+        </span>}
+      </>} />
+  </Link>;
 }
 
 function ShiftCorrectionDetails({ item }: { item: ShiftCorrectionNotice }) {
@@ -289,7 +287,7 @@ function ShiftCorrectionDetails({ item }: { item: ShiftCorrectionNotice }) {
 }
 
 export function NotificationsPage() {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   const [selected, setSelected] = useState<OpenNotice | null>(null);
   const close = useCallback(() => setSelected(null), []);
   const { feed, queryKey, userId } = useNotificationFeed();
@@ -320,14 +318,10 @@ export function NotificationsPage() {
     setSelected({ kind: 'shift', item, opener });
     if (item.read_at === null) mark([item.id]);
   };
-  const monthTitle = t('Итоги месяца', 'Ayın sonuçları');
   const monthNotices = feed.isSuccess ? feed.data.month_finance_notices ?? [] : [];
   const unread = feed.isSuccess ? feed.data.items.filter(item => item.read_at === null).map(item => item.id) : [];
   const sheet = selected?.kind !== 'update' && feedBlocked ? null : selected;
   const sheetError = sheet?.kind === 'shift' && markRead.variables?.ids.includes(sheet.item.id) ? markRead.error : null;
-  const monthItem = sheet?.kind === 'month' ? monthNotices.find(item => monthNoticeKey(item) === monthNoticeKey(sheet.item)) ?? sheet.item : null;
-  const monthReadError = monthItem && markMonthRead.variables && monthNoticeKey(markMonthRead.variables.item) === monthNoticeKey(monthItem)
-    ? markMonthRead.error : null;
 
   return <div className="notifications-page">
     <PageHeader title={t('Уведомления', 'Bildirimler')} />
@@ -336,10 +330,8 @@ export function NotificationsPage() {
         <h2 id="notification-finance-title" tabIndex={-1}>{t('Финансы', 'Finans')}</h2>
       </div>
       <div className="notification-list">
-        {monthNotices.map(item => <EventCard key={monthNoticeKey(item)} emoji={monthEmoji} title={monthTitle} unread={item.unread}
-          description={<>{item.partner_name} · {monthLabel(item.month, true, locale)}</>}
-          onOpen={opener => {
-            setSelected({ kind: 'month', item, opener });
+        {monthNotices.map(item => <MonthFinanceCard key={monthNoticeKey(item)} item={item}
+          onOpen={() => {
             if (userId && item.unread) markMonthRead.mutate({ account: userId, item });
           }} />)}
       </div>
@@ -361,16 +353,12 @@ export function NotificationsPage() {
     </section>
     <ReleaseUpdates onOpen={(update, opener) => setSelected({ kind: 'update', update, opener })} />
     {sheet && <NotificationSheet opener={sheet.opener} onClose={close}
-      emoji={sheet.kind === 'shift' ? shiftEmoji : sheet.kind === 'month' ? monthEmoji : sheet.update.emoji}
-      title={sheet.kind === 'shift' ? t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi')
-        : sheet.kind === 'month' ? monthTitle : t(...sheet.update.title)}>
+      emoji={sheet.kind === 'shift' ? shiftEmoji : sheet.update.emoji}
+      title={sheet.kind === 'shift' ? t('Исправлена выручка смены', 'Vardiya cirosu düzeltildi') : t(...sheet.update.title)}>
       {sheet.kind === 'shift' ? <>
         <ActionError error={sheetError} />
         <ShiftCorrectionDetails item={sheet.item} />
-      </> : sheet.kind === 'update' ? <ReleaseUpdateDetails update={sheet.update} /> : monthItem && <>
-        <ActionError error={monthReadError} />
-        <MonthFinanceDetails item={monthItem} />
-      </>}
+      </> : <ReleaseUpdateDetails update={sheet.update} />}
     </NotificationSheet>}
   </div>;
 }

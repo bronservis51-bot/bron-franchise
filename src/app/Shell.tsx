@@ -24,6 +24,8 @@ import { FirstRunGuide, hasSeenFirstRunGuide, markFirstRunGuideSeen, type FirstR
 import { ManagerRecoverySettings } from './ManagerRecoverySettings';
 import { exportLocalRecovery, importLocalRecovery, MAX_RECOVERY_BYTES, parseLocalRecovery, type LocalRecovery } from '../platform/localRecovery';
 import { sameJson, type QueuedOperation } from '../platform/offline';
+import { useNewYearSeason } from './useNewYearSeason';
+import './new-year.css';
 
 function useOnline() {
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -247,6 +249,7 @@ export function Shell() {
   const { me, can, scopeRevision } = session;
   const online = useOnline();
   const loc = useLocation();
+  const newYear = useNewYearSeason();
   const role = workspaceRole(session);
   const nav = navFor(role, can, language);
   const activeNav = activeNavFor(loc.pathname, nav);
@@ -302,7 +305,7 @@ export function Shell() {
   );
 
   return (
-    <div className={nav.length ? 'app' : 'app access-pending'}>
+    <div className={nav.length ? 'app' : 'app access-pending'} data-season={newYear ? 'new-year' : undefined}>
       <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>{t('К содержимому', 'İçeriğe geç')}</a>
       <aside className="sidebar" aria-label={t('Основная навигация', 'Ana menü')}>
         <div className="brand">
@@ -326,7 +329,8 @@ export function Shell() {
             showTeamAccess={role === 'franchisee' && Boolean(ownedTeamPartner(me))} />
         </header>
         {queueOpen && me && <QueueDialog key={me.user.id} userId={me.user.id} outbox={outbox} online={online} onClose={() => setQueueOpen(false)} />}
-        <main id="main" className="content" ref={mainRef} tabIndex={-1} style={{ outline: 'none' }}>
+        <main id="main" className={newYear && loc.pathname === '/' ? 'content new-year-home' : 'content'}
+          ref={mainRef} tabIndex={-1} style={{ outline: 'none' }}>
           <AppUpdateBanner hasQueuedWork={outbox.ops.length > 0 || outbox.readError != null} />
           {loc.state?.missingAccess && role !== 'pending' && (
             <p className="alert tone-info access-notice" role="status">{t('Этот раздел недоступен с вашими текущими правами.', 'Yetkileriniz bu bölümü açmaya izin vermiyor.')}</p>
