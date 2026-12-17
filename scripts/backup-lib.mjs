@@ -39,7 +39,7 @@ async function privateTablesInOrder(db) {
     where n.nspname='app_private' and c.relkind='r'
       and (c.relname in ('supply_snapshot','supply_counterparty','operation_receipt','motivation_scheme',
         'purchase_expense_scope','purchase_expense_snapshot','purchase_expense_adjustment','purchase_counterparty_catalog',
-        'automatic_pay_basis','shift_pay_correction','shift_correction_notification','month_review','expense_repeat_schedule','expense_repeat_omission',
+        'automatic_pay_basis','shift_pay_correction','shift_correction_notification','month_finance_notice_seen','expense_repeat_schedule','expense_repeat_omission',
         'learning_config','learning_task','revenue_day_off','partner_launch_task',
         'royalty_invoice','royalty_invoice_pilot',
         'location_pay_policy_version','staff_location_pay_version',
