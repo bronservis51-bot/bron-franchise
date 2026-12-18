@@ -225,6 +225,8 @@
   border-radius: var(--radius);
   background: var(--success-weak);
 }
-.staff-entered-revenue > div { display: flex; align-items: center; gap: var(--space-2); }
-.staff-entered-revenue svg { flex: none; color: var(--success); }
+.staff-entered-revenue-note,
+.staff-entered-revenue-total { display: flex; align-items: center; gap: var(--space-2); }
+.staff-entered-revenue-note svg { flex: none; color: var(--success); }
+.staff-entered-revenue-total { flex-wrap: wrap; justify-content: space-between; }
 .staff-entered-revenue .num { font-size: var(--fs-xl); }
