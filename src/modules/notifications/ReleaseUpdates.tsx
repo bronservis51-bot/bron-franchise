@@ -1,6 +1,5 @@
 import { ChevronRight } from 'lucide-react';
 import { useLocale } from '../../platform/locale';
-import staffCorrection from './assets/staff-revenue-correction.webp';
 import shiftNotification from './assets/shift-notification.webp';
 import allLocations from './assets/all-locations.webp';
 import profit from './assets/net-profit.webp';
@@ -31,14 +30,14 @@ const updates: ReleaseUpdate[] = [
     title: ['Мои смены на главной', 'Vardiyalarım ana sayfada'],
     description: ['Свои смены за любой месяц можно открыть с главной.', 'Kendi vardiyalarınızı ana sayfadan açıp ay seçebilirsiniz.'],
     changes: [
-      ['Откройте «Мои смены» и выберите месяц или дату. Чтобы поправить свою запись, нажмите «Исправить выручку» в нужной строке.',
-        'Vardiyalarım bölümünü açıp ay veya tarih seçin. Kendi kaydınızı düzeltmek için ilgili satırda Ciroyu düzelt seçeneğine dokunun.'],
-      ['Если смена уже сдана, в форме «Внести выручку» рядом с сохранённой суммой есть действие «Изменить».',
-        'Vardiya kaydedilmişse Ciroyu gir formunda kayıtlı tutarın yanında Düzenle seçeneği görünür.'],
+      ['Откройте «Мои смены», выберите месяц или дату и нажмите на нужную строку.',
+        'Vardiyalarım bölümünü açıp ay veya tarih seçin ve ilgili satıra dokunun.'],
+      ['Если выручка уже внесена, в полях видны сохранённые суммы. Поправьте нужное поле и нажмите «Сохранить».',
+        'Ciro önceden girildiyse kayıtlı tutarlar alanlarda görünür. İlgili alanı düzeltip Kaydet’e dokunun.'],
     ],
     images: [
       { url: staffHistory, caption: ['«Мои смены» под датой на главной', 'Ana sayfada tarihin altındaki Vardiyalarım bölümü'] },
-      { url: savedShiftRevenue, caption: ['Действие «Изменить» рядом с выручкой', 'Cironun yanındaki Düzenle seçeneği'] },
+      { url: savedShiftRevenue, caption: ['Сохранённые наличные и оплата картой', 'Kayıtlı nakit ve kart tutarları'] },
     ],
   },
   {
@@ -128,13 +127,13 @@ const updates: ReleaseUpdate[] = [
     title: ['Исправление выручки и уведомления', 'Ciro düzeltmeleri ve bildirimler'],
     description: ['Выручку своей смены можно исправить за любой день.', 'Kendi vardiyanızın cirosunu tarih sınırı olmadan düzeltebilirsiniz.'],
     changes: [
-      ['Откройте «Мои смены». Введите дату своей смены и нажмите «Исправить выручку» у нужной точки.',
-        'Vardiyalarım bölümünü açın. Vardiya tarihini girin ve ilgili mağazada Ciroyu düzelt seçeneğini kullanın.'],
+      ['Откройте «Мои смены». Выберите дату и нажмите на строку нужной точки.',
+        'Vardiyalarım bölümünü açın. Tarihi seçip ilgili mağazanın satırına dokunun.'],
       ['Франчайзи и управляющий этой точки видят изменения в уведомлениях. Нажмите на колокольчик в шапке и откройте событие, чтобы увидеть исходные и исправленные суммы.',
         'Franchise işletmecisi ve ilgili mağazanın yöneticisi değişiklikleri bildirimlerde görür. Önceki ve düzeltilen tutarları görmek için üstteki zile basıp bildirimi açın.'],
     ],
     images: [
-      { url: staffCorrection, caption: ['Действие в истории смен сотрудника', 'Çalışanın vardiya geçmişindeki işlem'] },
+      { url: staffHistory, caption: ['Записи в «Моих сменах»', 'Vardiyalarım bölümündeki kayıtlar'] },
       { url: shiftNotification, caption: ['Уведомление с суммами до и после', 'Önceki ve düzeltilen tutarları gösteren bildirim'] },
     ],
   },
