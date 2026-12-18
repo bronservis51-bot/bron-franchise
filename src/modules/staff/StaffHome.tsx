@@ -1,5 +1,5 @@
 // Экран сотрудника: закрытие смены с выручкой и личные начисления.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { calculatePay } from './Motivation';
@@ -8,13 +8,14 @@ import { addDays, dayLabel, formatDate, monthLabel, monthStart, shiftMonth } fro
 import { localized, useLocale, type Language } from '../../platform/locale';
 import { formatMoneyShort, sumMinor, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
-import { Alert, Badge, Button, ConfirmDialog, DataState, DateInput, EmptyState, Field, Input, Money, MoneyInput, Checkbox, Select } from '../../ui';
+import { Alert, Badge, Button, ConfirmDialog, DataState, DateInput, EmptyState, Field, Money, MoneyInput, Checkbox, Select } from '../../ui';
 import { MissingRevenue } from '../../ui/MissingRevenue';
 import { onOutboxChange, queuedOperationState, queuedOps } from '../../platform/outbox';
 import { shiftClose, shiftSubmit, staffHome, type CloseResult, type Shift, type StaffHomeData } from './api';
 import { MonthNav } from '../revenue/components';
 import { useOwnPartnerLifecycle } from '../revenue/partnerLifecycle';
-import { ShiftReturnField, validShiftReturn } from './ShiftReturnField';
+import { validShiftReturn } from './ShiftReturnField';
+import { ShiftOptionalFields } from './ShiftOptionalFields';
 import { recordShiftReturn } from './shiftReturns';
 import { PayrollSchedule } from './PayrollSchedule';
 import { splitPayroll } from './payrollPeriods';
@@ -85,7 +86,6 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const [drafts, setDrafts] = useState<Record<string, ShiftDraft>>({});
   const [confirmSave, setConfirmSave] = useState(false);
   const cardInput = useRef<HTMLInputElement>(null);
-  const commentInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const point = points.find(item => item.location_id === locationId);
   const day = shift?.day ?? selectedDay;
@@ -221,11 +221,12 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
           )}</Field>
           <Field label={t('Картой', 'Kart')} error={!cardValid ? t('Укажите сумму по карте.', 'Kart tutarını girin.') : undefined}>{(id, describedBy) => (
             <MoneyInput id={id} inputRef={el => { cardInput.current = el; }} describedBy={describedBy} value={card} onChange={card => updateFields({ card, zero: false })} preserveBlank
-              onValidityChange={cardValid => updateFields({ cardValid })} onEnter={() => commentInput.current?.focus()} enterKeyHint="next" currency={currency} placeholder="0" disabled={fieldsDisabled} />
+              onValidityChange={cardValid => updateFields({ cardValid })} onEnter={() => cardInput.current?.blur()} currency={currency} placeholder="0" disabled={fieldsDisabled} />
           )}</Field>
         </div>
-        <ShiftReturnField currency={currency} value={returned} onChange={returned => updateFields({ returned })} valid={returnValid}
-          onValidityChange={returnValid => updateFields({ returnValid })} busy={fieldsDisabled} />
+        <ShiftOptionalFields currency={currency} returned={returned} comment={comment} returnValid={returnValid} disabled={fieldsDisabled}
+          onReturnChange={returned => updateFields({ returned: returned || null })}
+          onReturnValidityChange={returnValid => updateFields({ returnValid })} onCommentChange={comment => updateFields({ comment })} />
         {hasSalesInput && cashValid && cardValid && total === 0n && !fieldsDisabled && <Checkbox
           label={t('Продаж за смену не было', 'Bu vardiyada satış yapılmadı')} checked={zero} onChange={zero => updateFields({ zero })} />}
         {exceedsLimit ? <p className="danger-text" role="alert">{t(`Сумма смены не может превышать ${formatMoneyShort(maxShiftTotal, currency, locale)}.`, `Vardiya tutarı en fazla ${formatMoneyShort(maxShiftTotal, currency, locale)} olabilir.`)}</p> :
@@ -235,8 +236,6 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
           'Mağazanın ücret planı henüz atanmamış. Ciroyu gönderebilirsiniz.')}</p>
           : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
         {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
-        <Field label={t('Комментарий', 'Not')}>{(id) => <Input id={id} ref={commentInput} value={comment} disabled={fieldsDisabled}
-          onChange={event => updateFields({ comment: event.target.value })} placeholder={t('Необязательно', 'İsteğe bağlı')} />}</Field>
       </div>
     </ConfirmDialog>
     {confirmSave && <ConfirmDialog open
@@ -368,41 +367,41 @@ function ShiftMonth({ data: d, current, day, onOpenShift }: {
   data: StaffHomeData; current?: boolean; day: string; onOpenShift: OpenShift;
 }) {
   const { t, locale } = useLocale();
+  const dateId = useId();
+  const selectedDate = useRef<HTMLTimeElement>(null);
   const shiftCount = `${d.month_shifts} ${d.month_shifts % 10 === 1 && d.month_shifts % 100 !== 11 ? 'смена' : [2, 3, 4].includes(d.month_shifts % 10) && ![12, 13, 14].includes(d.month_shifts % 100) ? 'смены' : 'смен'}`;
   const revenue = formatMoneyShort(d.month_revenue_minor, d.currency, locale);
   const activity = t(`${shiftCount}, выручка смен ${revenue}`, `${d.month_shifts} vardiya, ciro ${revenue}`);
   const terms = current && d.locations.length > 0 && t('По точке смены', 'Vardiyanın mağazasına göre');
-  const visibleShifts = day ? d.shifts.filter(shift => shift.day === day) : d.shifts;
-  const shifts = visibleShifts.length ? (
-    <ul className="staff-history-list" aria-label={day ? t('Смены за выбранный день', 'Seçilen günün vardiyaları') : t('Смены за месяц', 'Aylık vardiyalar')}>
-      {visibleShifts.map((s) => (
-        <li key={s.id} className="staff-history-row">
-          <button type="button" className="staff-history-entry" aria-haspopup="dialog" onClick={() => onOpenShift(s)}>
-            <span className="staff-history-summary">
-              <span className="staff-history-details">
-                <strong>{dayLabel(s.day, locale)}</strong>
-                {s.location_name && <span>{s.location_name}</span>}
-                <span>{t('Выручка', 'Ciro')} <Money minor={s.total_minor} currency={d.currency} short /></span>
-                {s.counts_as_exit === false && <span>{t('Дополнительная точка', 'Ek mağaza')}</span>}
-                {s.return_minor ? <span>{t('Возврат', 'İade')} <Money minor={s.return_minor} currency={d.currency} short /></span> : null}
-              </span>
-              <span className="staff-history-pay">{s.earned_minor === null ? (s.pay_policy?.point_pay_error === 'missing_scheme'
-                ? t('Схема оплаты точки не назначена', 'Mağazanın ücret planı henüz atanmamış')
-                : t('Ожидает расчёта', 'Hesaplama bekleniyor'))
-                : <>{t('Начислено', 'Kazanç')} <Money minor={s.earned_minor} currency={d.currency} short strong /></>}</span>
-            </span>
-            <ChevronRight size={18} aria-hidden />
-          </button>
-        </li>
-      ))}
-    </ul>
-  ) : <p className="faint" role="status">{day
-    ? t('За эту дату закрытых смен нет.', 'Bu tarihte kapanmış vardiya yok.')
-    : t('Закрытых смен в этом месяце пока нет.', 'Bu ay henüz kapanmış vardiya yok.')}</p>;
-  if (day) return shifts;
+  const shiftsByDate = new Map<string, Shift[]>();
+  for (const shift of d.shifts) {
+    const shifts = shiftsByDate.get(shift.day);
+    if (shifts) shifts.push(shift);
+    else shiftsByDate.set(shift.day, [shift]);
+  }
+  const hasSelectedDate = shiftsByDate.has(day);
+  useEffect(() => {
+    selectedDate.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [day, d.month, hasSelectedDate]);
   return (
     <>
-      {shifts}
+      {day && !hasSelectedDate && <p className="faint" role="status">{t('За эту дату закрытых смен нет.', 'Bu tarihte kapanmış vardiya yok.')}</p>}
+      {shiftsByDate.size > 0 ? (
+        <ul className="staff-history-list" aria-label={t('Смены за месяц', 'Aylık vardiyalar')}>
+          {[...shiftsByDate].sort(([first], [second]) => second.localeCompare(first)).map(([date, shifts]) => (
+            <li className="staff-history-day" key={date} data-selected={date === day}>
+              <time className="staff-history-date" id={`${dateId}-${date}`} dateTime={date}
+                aria-current={date === day ? 'date' : undefined} ref={date === day ? selectedDate : undefined}>
+                {dayLabel(date, locale)}
+              </time>
+              <ul className="staff-history-entries" aria-labelledby={`${dateId}-${date}`}>
+                {shifts.map(shift => <ShiftHistoryEntry key={shift.id} shift={shift} currency={d.currency}
+                  dateId={`${dateId}-${date}`} onOpenShift={onOpenShift} />)}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : !day && <p className="faint" role="status">{t('Закрытых смен в этом месяце пока нет.', 'Bu ay henüz kapanmış vardiya yok.')}</p>}
       <div className="earn-card staff-month-summary" aria-label={t('Начислено за месяц', 'Aylık kazanç')}>
         <div className="staff-month-total">
           <span>{t(`Начислено за ${monthLabel(d.month, false)}`, `${monthLabel(d.month, false, locale)} ayı kazancı`)}</span>
@@ -414,6 +413,29 @@ function ShiftMonth({ data: d, current, day, onOpenShift }: {
       <PayrollSchedule month={d.month} amounts={splitPayroll(d.month, d.shifts)} currency={d.currency} />
     </>
   );
+}
+
+function ShiftHistoryEntry({ shift, dateId, currency, onOpenShift }: {
+  shift: Shift; dateId: string; currency: string; onOpenShift: OpenShift;
+}) {
+  const { t } = useLocale();
+  return <li className="staff-history-row">
+    <button type="button" className="staff-history-entry" aria-haspopup="dialog" aria-describedby={dateId} onClick={() => onOpenShift(shift)}>
+      <span className="staff-history-summary">
+        <span className="staff-history-details">
+          {shift.location_name && <strong>{shift.location_name}</strong>}
+          <span>{t('Выручка', 'Ciro')} <Money minor={shift.total_minor} currency={currency} short /></span>
+          {shift.counts_as_exit === false && <span>{t('Дополнительная точка', 'Ek mağaza')}</span>}
+          {shift.return_minor ? <span>{t('Возврат', 'İade')} <Money minor={shift.return_minor} currency={currency} short /></span> : null}
+        </span>
+        <span className="staff-history-pay">{shift.earned_minor === null ? (shift.pay_policy?.point_pay_error === 'missing_scheme'
+          ? t('Схема оплаты точки не назначена', 'Mağazanın ücret planı henüz atanmamış')
+          : t('Ожидает расчёта', 'Hesaplama bekleniyor'))
+          : <><span>{t('Начислено', 'Kazanç')}</span><Money minor={shift.earned_minor} currency={currency} short strong /></>}</span>
+      </span>
+      <ChevronRight size={18} aria-hidden />
+    </button>
+  </li>;
 }
 
 function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: PointRevenue }) {

@@ -89,7 +89,7 @@ try {
     app.location.hash = '#/';
     const history = await until(() => doc.querySelector('.staff-period'), 'Нет личной истории смен');
     history.open = true;
-    check(history.textContent.includes('По точке смены') && !history.textContent.includes('По ступеням кассы'),
+    await until(() => history.textContent.includes('По точке смены') && !history.textContent.includes('По ступеням кассы'),
       'Личный итог показывает старую схему вместо расчёта по точке');
     (await until(() => {
       const action = button('Внести выручку');
@@ -102,8 +102,23 @@ try {
     fill(field('Наличные', dialog), '150');
     check(!dialog.textContent.includes('Заработок рассчитывается по общей кассе дня и составу смены')
       && !dialog.querySelector('.earn-line'), 'Для точки без схемы показан прогноз по старым условиям');
-    button('Был возврат', dialog).click();
+    const refundToggle = button('Возврат', dialog), commentToggle = button('Комментарий', dialog);
+    check(refundToggle?.getAttribute('aria-expanded') === 'false' && commentToggle?.getAttribute('aria-expanded') === 'false'
+      && !field('Сумма возврата', dialog) && !field('Комментарий', dialog), 'Необязательные поля раскрыты в новой смене');
+    refundToggle.click();
     fill(await until(() => field('Сумма возврата', dialog), 'Не доступна запись возврата'), '25');
+    commentToggle.click();
+    fill(await until(() => field('Комментарий', dialog), 'Не доступна запись комментария'), 'Возврат по просьбе клиента');
+    refundToggle.click();
+    await until(() => !field('Сумма возврата', dialog) && field('Комментарий', dialog), 'Кнопки не сворачивают поля независимо');
+    refundToggle.click();
+    await until(() => field('Сумма возврата', dialog)?.value === '25', 'Сумма возврата пропала при сворачивании');
+    commentToggle.click();
+    await until(() => !field('Комментарий', dialog), 'Комментарий не свернулся');
+    commentToggle.click();
+    await until(() => field('Комментарий', dialog)?.value === 'Возврат по просьбе клиента', 'Комментарий пропал при сворачивании');
+    refundToggle.click();
+    commentToggle.click();
     (await until(() => {
       const action = button('Внести выручку', dialog);
       return action && !action.disabled && action;
@@ -112,7 +127,8 @@ try {
     check(receipt.textContent.includes('Смена принята') && receipt.textContent.includes('Начисление появится после назначения схемы точки')
       && !receipt.querySelector('.shift-receipt-pay'), 'Для принятой смены без схемы показано неверное начисление');
     check(writes.length === 1 && writes[0].rpc === 'shift_record_with_return' && writes[0].body.p_location === otherPoint &&
-      Number(writes[0].body.p_cash) === 15000 && Number(writes[0].body.p_return) === 2500, 'Изменились точка, выручка или возврат при сдаче смены');
+      Number(writes[0].body.p_cash) === 15000 && Number(writes[0].body.p_return) === 2500
+      && writes[0].body.p_comment === 'Возврат по просьбе клиента', 'Изменились точка, выручка, возврат или комментарий при сдаче смены');
     await until(() => history.querySelector('.staff-history-list')?.textContent.includes('Схема оплаты точки не назначена'),
       'В истории не показана причина ожидаемого начисления');
 

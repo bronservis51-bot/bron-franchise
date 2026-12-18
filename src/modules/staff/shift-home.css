@@ -200,7 +200,19 @@
 .shift-receipt-pay > .num, .staff-month-total > .num { font-size: var(--fs-xl); }
 .staff-month-summary .faint { font-size: var(--fs-s); }
 
-.staff-history-list { list-style: none; padding: 0; margin: 0; }
+.staff-history-list, .staff-history-entries { list-style: none; padding: 0; margin: 0; }
+.staff-history-day + .staff-history-day { margin-block-start: var(--space-3); }
+.staff-history-date {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 650;
+  scroll-margin-block: var(--space-3) 5rem;
+}
+.staff-history-day[data-selected='true'] .staff-history-date { background: var(--primary-weak); color: var(--link); }
 .staff-history-row + .staff-history-row { border-top: 1px solid var(--border); }
 .staff-history-entry {
   display: grid;
@@ -219,7 +231,7 @@
 .staff-history-entry > svg { color: var(--text-2); }
 .staff-history-summary { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); gap: var(--space-2); }
 .staff-history-details .num { color: var(--text); }
-.staff-history-pay { min-width: 0; color: var(--text-2); font-size: var(--fs-s); text-align: end; }
+.staff-history-pay { display: grid; align-content: start; min-width: 0; color: var(--text-2); font-size: var(--fs-s); text-align: end; }
 .staff-history-pay .num { color: var(--text); }
 
 .staff-payments {
@@ -228,6 +240,24 @@
   gap: var(--space-2) var(--space-3);
 }
 .staff-payments .field { margin: 0; }
+.staff-shift-extras { display: grid; gap: var(--space-2); margin-block: var(--space-3); }
+.staff-shift-extra-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--fs) * 9.5)), 1fr));
+  gap: var(--space-2);
+}
+.staff-shift-extra-buttons .btn {
+  min-width: 0;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  font-size: var(--fs-s);
+  text-align: start;
+}
+.staff-shift-extra-buttons .btn svg { flex: none; color: var(--text-2); }
+.staff-shift-extra-buttons .btn[aria-expanded='true'] { background: var(--primary-weak); color: var(--link); }
+.staff-shift-extra-buttons .btn[aria-expanded='true'] svg { transform: rotate(180deg); color: inherit; }
+.staff-shift-extras :is(.field, p) { margin: 0; }
 .staff-close-dialog :is(.day-total-line, .earn-line) { flex-wrap: wrap; gap: var(--space-2); }
 .staff-close-dialog .earn-line { margin-bottom: var(--space-4); }
 .staff-entered-revenue .badge { max-width: 100%; white-space: normal; }

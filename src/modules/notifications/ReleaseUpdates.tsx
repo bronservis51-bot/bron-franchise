@@ -28,16 +28,18 @@ const updates: ReleaseUpdate[] = [
     id: 'staff-shift-history',
     emoji: '📅',
     title: ['Мои смены на главной', 'Vardiyalarım ana sayfada'],
-    description: ['Свои смены за любой месяц можно открыть с главной.', 'Kendi vardiyalarınızı ana sayfadan açıp ay seçebilirsiniz.'],
+    description: ['Смены за месяц собраны по датам. Нажмите на строку, чтобы открыть смену.', 'Aylık vardiyalar tarihe göre gruplandı. Açmak için ilgili satıra dokunun.'],
     changes: [
-      ['Откройте «Мои смены», выберите месяц или дату и нажмите на нужную строку.',
-        'Vardiyalarım bölümünü açıp ay veya tarih seçin ve ilgili satıra dokunun.'],
+      ['В «Моих сменах» можно выбрать месяц или сразу перейти к нужному дню в списке.',
+        'Vardiyalarım bölümünde ay seçebilir veya listede doğrudan istediğiniz güne gidebilirsiniz.'],
       ['Если выручка уже внесена, в полях видны сохранённые суммы. Поправьте нужное поле и нажмите «Сохранить».',
         'Ciro önceden girildiyse kayıtlı tutarlar alanlarda görünür. İlgili alanı düzeltip Kaydet’e dokunun.'],
+      ['«Возврат» и «Комментарий» раскрывают поля. Введённые значения сохраняются при сворачивании.',
+        'İade ve Not düğmeleri alanları açar. Alanları kapattığınızda girilen değerler kalır.'],
     ],
     images: [
-      { url: staffHistory, caption: ['«Мои смены» под датой на главной', 'Ana sayfada tarihin altındaki Vardiyalarım bölümü'] },
-      { url: savedShiftRevenue, caption: ['Сохранённые наличные и оплата картой', 'Kayıtlı nakit ve kart tutarları'] },
+      { url: staffHistory, caption: ['Смены за месяц по датам', 'Tarihe göre gruplandırılmış aylık vardiyalar'] },
+      { url: savedShiftRevenue, caption: ['Сохранённая выручка и дополнительные поля', 'Kayıtlı ciro ve ek alanlar'] },
     ],
   },
   {
