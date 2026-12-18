@@ -81,6 +81,8 @@ try {
     'Вход в историю не показан первым действием на главной');
   summary.click();
   await until(() => find('.staff-history-list .staff-history-row'), 'Список смен не открылся по первому нажатию');
+  assert(findAll('.staff-history-date').map(item => item.dateTime).join() === '2026-11-09,2026-11-08',
+    'История не сгруппировала смены месяца по датам от новых к старым');
   const correct = await until(() => entry(secondPoint, '310'), 'Строка нужной смены не открывается');
   assert(entry(firstPoint, '200') && entry(firstPoint, '640'), 'Строки первой точки недоступны');
   entry(formerPoint, '980').click();
@@ -126,9 +128,13 @@ try {
   assert(date, 'В истории нет перехода к дате');
   fill(date, '13.07.2026');
   await until(() => period.textContent.includes('За эту дату закрытых смен нет.'), 'История не показала пустую дату');
+  assert(rowFor(firstPoint, '410') && rowFor(firstPoint, '720'), 'Пустая дата скрыла смены выбранного месяца');
   fill(date, '14.07.2026');
-  const historical = await until(() => entry(firstPoint, '410'), 'Строка смены за июль не открывается');
-  assert(!historical.disabled && rowFor(secondPoint, '300') && !rowFor(firstPoint, '720'), 'Фильтр не выделил обе смены за нужную дату');
+  const selected = await until(() => find('.staff-history-date[aria-current="date"][datetime="2026-07-14"]'), 'Список не перешёл к выбранной дате');
+  const historical = entry(firstPoint, '410');
+  assert(historical && !historical.disabled && selected.parentElement.contains(historical)
+    && selected.parentElement.contains(rowFor(secondPoint, '300')) && rowFor(firstPoint, '720'),
+  'Переход не выделил обе смены за нужную дату или скрыл другие смены месяца');
   const old = reads.find(home => home.month === oldMonth)?.shifts.find(shift => shift.location_name === firstPoint && shift.day === '2026-07-14');
   assert(old, 'Не загружен месяц со старой сменой');
   historical.click();
