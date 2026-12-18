@@ -18,11 +18,11 @@ const entryLabel = 'Внести выручку';
 const read = selector => frame.contentDocument.querySelector(selector);
 const button = (root, label) => [...root.querySelectorAll('button')].find(item => item.textContent.trim() === label);
 const form = () => read('dialog[open]');
-const confirmCorrection = () => [...frame.contentDocument.querySelectorAll('dialog[open]')]
-  .find(dialog => dialog.querySelector('h2')?.textContent === 'Перейти к исправлению?');
+const confirmSave = () => [...frame.contentDocument.querySelectorAll('dialog[open]')]
+  .find(dialog => dialog.querySelector('h2')?.textContent === 'Сохранить эту смену?');
 const dateField = () => form()?.querySelector('input[type="date"]');
 const receipts = () => [...frame.contentDocument.querySelectorAll('.shift-receipt[data-state="closed"]')];
-const savedAmount = () => form()?.querySelector('.staff-entered-revenue .num')?.textContent.replace(/\D/g, '');
+const cashField = () => form()?.querySelector('.staff-payments input');
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -126,27 +126,28 @@ try {
   fill(form().querySelector('.staff-payments input'), '500');
   const duplicateDate = await choosePoint(firstPoint);
   if (duplicateDate.value !== sameDay) fill(duplicateDate, sameDay);
-  await until(() => savedAmount() === '20000', 'В закрытой смене показана сумма черновика вместо 200 рублей');
+  await until(() => cashField()?.value === '125', 'В закрытой смене показана сумма черновика вместо сохранённых наличных');
   assert(form().querySelector('.staff-entered-revenue').textContent.includes('Выручка за этот день внесена')
-    && !form().querySelector('.staff-payments') && !button(form(), entryLabel)
-    && calls.length === 1, 'После выбора сданной даты доступна повторная сдача');
-  const edit = button(form(), 'Изменить');
-  assert(edit && !edit.disabled && edit.closest('.staff-entered-revenue-total'), 'Рядом с суммой нет доступного исправления');
-  edit.click();
-  const confirmation = await until(confirmCorrection, 'Переход к исправлению потерял защиту черновика');
+    && form().querySelectorAll('.staff-payments input')[1]?.value === '75'
+    && !button(form(), 'Изменить') && !button(form(), entryLabel)
+    && button(form(), 'Сохранить')?.disabled && calls.length === 1, 'Форма не разделяет просмотр и запись сданной смены');
+  fill(cashField(), '150');
+  const save = await until(() => {
+    const action = button(form(), 'Сохранить');
+    return action && !action.disabled && action;
+  }, 'Поправка в общей форме не доступна');
+  save.click();
+  const confirmation = await until(confirmSave, 'Для второго черновика нет защиты при сохранении');
   button(confirmation, 'Вернуться').click();
-  await until(() => !confirmCorrection(), 'Не удалось вернуться к форме');
+  await until(() => !confirmSave(), 'Не удалось вернуться к форме');
   await choosePoint(secondPoint);
-  assert(form().querySelector('.staff-payments input').value === '500', 'После возврата на вторую точку потерян черновик');
+  assert(cashField().value === '500', 'После возврата на вторую точку потерян черновик');
   await choosePoint(firstPoint);
-  (await until(() => button(form(), 'Изменить'), 'Не удалось открыть повторное исправление')).click();
-  const confirmationAgain = await until(confirmCorrection, 'Нет повторной проверки черновика');
-  button(confirmationAgain, 'Перейти к исправлению').click();
-  const correction = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
-    'Исправление не открыло форму сданной смены');
-  const [cashBefore, cardBefore] = correction.querySelectorAll('.staff-payments input');
-  assert(cashBefore.value === '125' && cardBefore.value === '75', 'В исправление не подставились суммы первой смены');
-  await submit('Сохранить', '150', '75');
+  assert(cashField().value === '150', 'При смене точки пропало исправление');
+  button(form(), 'Сохранить').click();
+  const confirmationAgain = await until(confirmSave, 'Нет повторной проверки черновика');
+  button(confirmationAgain, 'Сохранить').click();
+  await until(() => !form() && calls.length === 2, 'Исправление не сохранилось');
   const corrected = calls[1];
   assert(corrected?.name === 'shift_close_versioned' && corrected.args.p_shift === first.response.shift.id &&
     corrected.args.p_expected_revision === 1 && corrected.args.p_cash === '15000' && corrected.args.p_card === '7500',
@@ -172,17 +173,20 @@ try {
   await openForm();
   const earlierDate = await choosePoint(firstPoint);
   assert(earlierDate.value === sameDay, 'Старая сдача подменила выбранную дату');
-  await until(() => savedAmount() === '20000', 'Сохранённая ранее сумма недоступна');
+  await until(() => cashField()?.value === '125', 'Сохранённая ранее сумма недоступна');
   assert(!button(form(), entryLabel), 'В карточке сохранённой смены доступна повторная сдача');
-  button(form(), 'Изменить').click();
-  const earlierCorrection = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
-    'Исправление ранее сданной смены не открылось сразу');
-  assert(!confirmCorrection() && earlierCorrection.querySelector('.staff-payments input')?.value === '125',
-    'Пустой черновик требует подтверждения или в форме другая сумма');
+  const earlierCalls = traceWrites();
+  await submit('Сохранить', '175', '75');
+  assert(earlierCalls.length === 1 && earlierCalls[0].name === 'shift_close_versioned'
+    && earlierCalls[0].args.p_expected_revision === 1 && earlierCalls[0].args.p_cash === '17500',
+    'Ранее сданная смена не исправилась из общей формы одной операцией');
+  await openForm();
+  await choosePoint(firstPoint);
+  await until(() => cashField()?.value === '175', 'После записи показаны прежние поля');
   const root = frame.contentDocument.documentElement;
   assert(root.scrollWidth <= root.clientWidth + 1 && form().scrollWidth <= form().clientWidth + 1,
     'Диалог или страница выходят за ширину экрана');
-  result.textContent = 'PASS. Исправление рядом с суммой, защита черновика и две точки с одной кнопкой.';
+  result.textContent = 'PASS. Сохранённые поля, поправка в общей форме, защита черновиков и две точки за день.';
 } catch (error) {
   result.textContent = `FAIL. ${error.message}`;
 }
