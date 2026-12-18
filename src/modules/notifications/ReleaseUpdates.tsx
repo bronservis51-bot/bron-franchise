@@ -33,12 +33,12 @@ const updates: ReleaseUpdate[] = [
     changes: [
       ['Откройте «Мои смены» и выберите месяц или дату. Чтобы поправить свою запись, нажмите «Исправить выручку» в нужной строке.',
         'Vardiyalarım bölümünü açıp ay veya tarih seçin. Kendi kaydınızı düzeltmek için ilgili satırda Ciroyu düzelt seçeneğine dokunun.'],
-      ['Если смена за выбранную дату уже сдана, в форме «Внести выручку» видна сохранённая сумма.',
-        'Seçilen tarihin vardiyası kaydedildiyse Ciroyu gir formunda kayıtlı tutar görünür.'],
+      ['Если смена уже сдана, в форме «Внести выручку» рядом с сохранённой суммой есть действие «Изменить».',
+        'Vardiya kaydedilmişse Ciroyu gir formunda kayıtlı tutarın yanında Düzenle seçeneği görünür.'],
     ],
     images: [
       { url: staffHistory, caption: ['«Мои смены» под датой на главной', 'Ana sayfada tarihin altındaki Vardiyalarım bölümü'] },
-      { url: savedShiftRevenue, caption: ['Выручка уже сданной смены', 'Kaydedilmiş vardiyanın cirosu'] },
+      { url: savedShiftRevenue, caption: ['Действие «Изменить» рядом с выручкой', 'Cironun yanındaki Düzenle seçeneği'] },
     ],
   },
   {

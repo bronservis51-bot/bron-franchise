@@ -116,7 +116,7 @@ try {
     await until(() => history.querySelector('.staff-history-list')?.textContent.includes('Схема оплаты точки не назначена'),
       'В истории не показана причина ожидаемого начисления');
 
-    (await until(() => button('Внести выручку на другой точке'), 'Вторая точка недоступна после смены без схемы')).click();
+    (await until(() => button('Внести выручку'), 'Вторая точка недоступна после смены без схемы')).click();
     const another = await until(openDialog, 'Нет формы второй сдачи');
     fill(field('Торговая точка', another), point);
     fill(field('Наличные', another), '150');

@@ -14,10 +14,12 @@ const firstPoint = 'qa-location';
 const secondPoint = 'qa-location-b';
 const pointA = 'Вымышленная точка А';
 const pointB = 'Вымышленная точка Б';
-const originalActionLabels = ['Внести выручку', 'Внести выручку на другой точке'];
+const entryLabel = 'Внести выручку';
 const read = selector => frame.contentDocument.querySelector(selector);
 const button = (root, label) => [...root.querySelectorAll('button')].find(item => item.textContent.trim() === label);
 const form = () => read('dialog[open]');
+const confirmCorrection = () => [...frame.contentDocument.querySelectorAll('dialog[open]')]
+  .find(dialog => dialog.querySelector('h2')?.textContent === 'Перейти к исправлению?');
 const dateField = () => form()?.querySelector('input[type="date"]');
 const receipts = () => [...frame.contentDocument.querySelectorAll('.shift-receipt[data-state="closed"]')];
 const savedAmount = () => form()?.querySelector('.staff-entered-revenue .num')?.textContent.replace(/\D/g, '');
@@ -46,7 +48,7 @@ async function load(scenario) {
 async function openForm() {
   const open = await until(() => {
     const action = read('button[data-tour-target="shift-close"]');
-    return action && !action.disabled && originalActionLabels.includes(action.textContent.trim()) && action;
+    return action && !action.disabled && action.textContent.trim() === entryLabel && action;
   }, 'Форма сдачи смены стала недоступна');
   open.click();
   return until(form, 'Форма сдачи смены не открылась');
@@ -126,18 +128,20 @@ try {
   if (duplicateDate.value !== sameDay) fill(duplicateDate, sameDay);
   await until(() => savedAmount() === '20000', 'В закрытой смене показана сумма черновика вместо 200 рублей');
   assert(form().querySelector('.staff-entered-revenue').textContent.includes('Выручка за этот день внесена')
-    && !form().querySelector('.staff-payments') && !button(form(), 'Исправить смену') && !button(form(), 'Внести выручку')
-    && calls.length === 1, 'После выбора сданной даты осталась возможность редактирования или повторной сдачи');
+    && !form().querySelector('.staff-payments') && !button(form(), entryLabel)
+    && calls.length === 1, 'После выбора сданной даты доступна повторная сдача');
+  const edit = button(form(), 'Изменить');
+  assert(edit && !edit.disabled && edit.closest('.staff-entered-revenue-total'), 'Рядом с суммой нет доступного исправления');
+  edit.click();
+  const confirmation = await until(confirmCorrection, 'Переход к исправлению потерял защиту черновика');
+  button(confirmation, 'Вернуться').click();
+  await until(() => !confirmCorrection(), 'Не удалось вернуться к форме');
   await choosePoint(secondPoint);
   assert(form().querySelector('.staff-payments input').value === '500', 'После возврата на вторую точку потерян черновик');
-  button(form(), 'Отмена').click();
-  (await until(() => button(form(), 'Отбросить изменения'), 'Закрытие формы потеряло защиту черновика')).click();
-  await until(() => !form(), 'Черновик не закрыт');
-  const history = read('.staff-period > summary');
-  assert(history?.textContent.trim() === 'Мои смены', 'На главной нет прямого входа в свои смены');
-  history.click();
-  (await until(() => read('.staff-history-row') && button(read('.staff-history-row'), 'Исправить выручку'),
-    'Из списка смен нельзя открыть исправление')).click();
+  await choosePoint(firstPoint);
+  (await until(() => button(form(), 'Изменить'), 'Не удалось открыть повторное исправление')).click();
+  const confirmationAgain = await until(confirmCorrection, 'Нет повторной проверки черновика');
+  button(confirmationAgain, 'Перейти к исправлению').click();
   const correction = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
     'Исправление не открыло форму сданной смены');
   const [cashBefore, cardBefore] = correction.querySelectorAll('.staff-payments input');
@@ -150,8 +154,8 @@ try {
   assert(corrected.response.shift.revision === 2 && corrected.response.shift.closed_at === first.response.shift.closed_at,
     'После исправления изменилась дата сдачи или не обновилась версия');
 
-  assert(read('button[data-tour-target="shift-close"]')?.textContent.trim() === 'Внести выручку на другой точке',
-    'После сдачи не предложено закрыть смену на другой точке');
+  assert(read('button[data-tour-target="shift-close"]')?.textContent.trim() === entryLabel,
+    'Подпись основной кнопки изменилась после сдачи одной точки');
   await openForm();
   assert((await choosePoint(firstPoint)).value === sameDay, 'Сданная дата подменяется при выборе первой точки');
   assert((await choosePoint(secondPoint)).value === sameDay, 'Дата сбрасывается при переходе на вторую точку');
@@ -169,11 +173,16 @@ try {
   const earlierDate = await choosePoint(firstPoint);
   assert(earlierDate.value === sameDay, 'Старая сдача подменила выбранную дату');
   await until(() => savedAmount() === '20000', 'Сохранённая ранее сумма недоступна');
-  assert(!button(form(), 'Внести выручку') && !button(form(), 'Исправить смену'), 'В карточке сохранённой смены видны действия записи');
+  assert(!button(form(), entryLabel), 'В карточке сохранённой смены доступна повторная сдача');
+  button(form(), 'Изменить').click();
+  const earlierCorrection = await until(() => form()?.querySelector('h2')?.textContent === 'Исправить смену' && form(),
+    'Исправление ранее сданной смены не открылось сразу');
+  assert(!confirmCorrection() && earlierCorrection.querySelector('.staff-payments input')?.value === '125',
+    'Пустой черновик требует подтверждения или в форме другая сумма');
   const root = frame.contentDocument.documentElement;
   assert(root.scrollWidth <= root.clientWidth + 1 && form().scrollWidth <= form().clientWidth + 1,
     'Диалог или страница выходят за ширину экрана');
-  result.textContent = 'PASS. Две точки за одну дату, версия исправления и правка ранее сданной смены.';
+  result.textContent = 'PASS. Исправление рядом с суммой, защита черновика и две точки с одной кнопкой.';
 } catch (error) {
   result.textContent = `FAIL. ${error.message}`;
 }
