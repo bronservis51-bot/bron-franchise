@@ -145,8 +145,8 @@ export function FranchiseeHome() {
   return (
     <div className="home">
       <header className="home-head">
-        {headerDay && <div className="home-date">{new Date(`${headerDay}T12:00:00Z`).toLocaleDateString(locale,
-          { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</div>}
+        {headerDay && <time className="home-date" dateTime={headerDay}>{new Date(`${headerDay}T12:00:00Z`).toLocaleDateString(locale,
+          { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</time>}
         <h1>{t('Выручка', 'Satış geliri')}</h1>
         {points.length === 1 && <p className="faint">{points[0].location_name}</p>}
       </header>
