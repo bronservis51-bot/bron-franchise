@@ -41,7 +41,7 @@ function fits() {
 }
 
 try {
-  if (role === 'staff') {
+  if (role === 'staff' || role === 'team') {
     const close = await until(() => read('.staff-shift-dock button:not(:disabled)'));
     assert(close.textContent.trim() === 'Внести выручку' && !button('Открыть смену') && !button('Отменить открытие'),
       'Не показано единое действие закрытия смены');
@@ -136,6 +136,13 @@ try {
         saved.planned_days_off[0].slice(0, 7) === body.p_month.slice(0, 7), 'Данные плана или календаря потеряны');
     }
     await until(() => !read('dialog[open]'));
+  }
+  if (read('.new-year-home .home-head')) {
+    const date = read('.home-head time.home-date');
+    assert(date?.dateTime && date.textContent.trim(), 'В новогодней шапке нет даты');
+    const siblings = [...date.parentElement.children].filter(element => element !== date);
+    assert(siblings.every(element => element.offsetWidth <= 1), 'Рядом с датой остались дополнительные данные');
+    assert(date.scrollWidth <= date.clientWidth + 1, 'Дата шире шапки');
   }
   fits();
   result.dataset.status = 'passed';

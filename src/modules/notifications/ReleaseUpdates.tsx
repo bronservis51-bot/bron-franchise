@@ -35,6 +35,8 @@ const updates: ReleaseUpdate[] = [
     description: ['После утверждения плана сотрудники точки сразу видят цель дня и выручку за сегодня.',
       'Hedef onaylandığında şube çalışanları günlük hedefi ve bugünkü ciroyu görebilir.'],
     changes: [
+      ['В новогодней шапке осталась только дата. На телефоне видно больше данных о выручке.',
+        'Yılbaşı başlığında yalnızca tarih kaldı. Telefonda daha fazla ciro bilgisi görebilirsiniz.'],
       ['На экране «Смена» появится прогноз месяца, когда будет достаточно сданных дней.',
         'Yeterli sayıda gün bildirildiğinde Vardiya ekranında ay tahmini görünür.'],
       ['Франчайзи видит, на сколько прогноз выше или ниже плана. Менеджеру больше не нужно включать показ вручную.',

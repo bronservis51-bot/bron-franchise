@@ -25,39 +25,34 @@
   border-block-end-color: color-mix(in srgb, var(--new-year-gold) 55%, var(--new-year-edge));
 }
 
-.new-year-home .home-head,
-.new-year-home .network-workspace > .page-header {
-  position: relative;
-  isolation: isolate;
+.new-year-home .home-head:has(.home-date) {
+  display: block;
+  padding: 0;
+  margin-block-end: var(--space-3);
+}
+
+/* Keep the page title and single point name available to screen readers. */
+.new-year-home .home-head:has(.home-date) > :is(h1, p) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
   overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.new-year-home .home-date {
+  display: block;
   padding: var(--space-4);
-  margin-block-end: var(--space-4);
+  padding-inline-end: min(36%, 9rem);
   border: 1px solid var(--new-year-edge);
   border-radius: var(--radius-l);
-  background: linear-gradient(110deg, var(--new-year-cream), var(--new-year-tint));
-}
-
-.new-year-home .home-head {
-  padding-inline-end: min(28%, 9rem);
-}
-
-.new-year-home .staff-home .home-head {
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.new-year-home :is(.home-head, .network-workspace > .page-header)::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  width: min(44%, 15rem);
-  height: min(100%, 115px);
-  background: url('./assets/new-year-spruce.webp') right top / contain no-repeat;
-  pointer-events: none;
-}
-
-.new-year-home .network-workspace > .page-header::after {
-  opacity: .7;
+  color: var(--text);
+  font-size: var(--fs-l);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  background:
+    url('./assets/new-year-spruce.webp') right top / min(34%, 8.5rem) auto no-repeat,
+    linear-gradient(110deg, var(--new-year-cream), var(--new-year-tint));
 }
