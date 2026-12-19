@@ -90,8 +90,14 @@ it('uses closed days only, counts reported zero and refreshes the projection aft
   const [{ id: staffId }] = await db.as<{ id: string }>(OWNER, 'select public.staff_account_create($1,$2,$3,$4,$5,false) id',
     [partner, 'Сотрудник пилота', 'plan-worker', 'test-only-password', [pilot]]);
   await save([{ location_id: pilot, amount_minor: '31000' }, { location_id: weighted, amount_minor: '30001', staff_visible: true }]);
+  // A bulk save and a stale client sending the old pilot flag must have the same scope.
+  const expected = [{ location_id: pilot, location_name: 'PILOT', currency: 'RUB', day: '2026-12-10',
+    working: true, target_minor: '1000', fact_minor: null, forecast_minor: null }];
+  expect(await staffPlans()).toEqual(expected);
+  await save([{ location_id: pilot, amount_minor: '0' }]);
   expect(await staffPlans()).toEqual([]);
-  await save([{ location_id: pilot, amount_minor: '31000', staff_visible: true }]);
+  await save([{ location_id: pilot, amount_minor: '31000', staff_visible: false }]);
+  expect(await staffPlans()).toEqual(expected);
   await db.admin(`insert into public.daily_revenue(location_id, partner_id, currency, day, cash_minor)
     values ($1,$2,'RUB','2026-12-01',1000), ($1,$2,'RUB','2026-12-02',0), ($1,$2,'RUB','2026-12-10',8000)`, [pilot, partner]);
   const before = await getPlan(pilot);
@@ -127,6 +133,13 @@ it('uses closed days only, counts reported zero and refreshes the projection aft
   await expect(db.as(null, STAFF_REPORT)).rejects.toThrow('permission denied');
   await expect(db.as(STAFF, 'select app_private.plan_month_report(null::public.location, $1)', [MONTH]))
     .rejects.toThrow('permission denied');
+  const user = await db.userId(STAFF);
+  await expect(db.db.transaction(async tx => {
+    const claims = { sub: user, role: 'authenticated', session_id: crypto.randomUUID() };
+    await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    await tx.exec('set local role authenticated');
+    await tx.query(STAFF_REPORT);
+  })).rejects.toThrow('unauthenticated');
   await db.as(OWNER, 'select public.staff_set_active($1,false)', [staffId]);
   await db.expectError(STAFF, STAFF_REPORT, 'forbidden');
 });
