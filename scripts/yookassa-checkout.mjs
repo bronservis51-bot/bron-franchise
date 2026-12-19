@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url';
+
 const api = 'https://api.yookassa.ru/v3';
 export const operationId = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 export const providerId = /^[\da-z_-]{1,128}$/i;
@@ -53,12 +55,30 @@ export async function connectYooKassaMerchant({ shopId, secret, test, request = 
     throw new Error('ЮKassa не подтвердила доступ к указанному магазину и его режим');
   }
 
+  // Only expose the settings needed for the pilot. Never print the shop response.
+  let receipts = 'unknown';
+  if (shop.fiscalization?.enabled === true || shop.fiscalization_enabled === true) receipts = 'enabled';
+  else if (shop.fiscalization_enabled === false || shop.fiscalization_enabled === undefined) {
+    if (shop.fiscalization === undefined) receipts = 'not_configured';
+    else if (shop.fiscalization?.enabled === false) receipts = 'disabled';
+  }
+  const checks = {
+    bank_card: Array.isArray(shop.payment_methods) && shop.payment_methods.includes('bank_card'),
+    currency_mismatch: shop.currency !== undefined && shop.currency !== 'RUB',
+    receipts,
+  };
+  // The current checkout does not send a receipt. Keep polling previous payments
+  // if the merchant changes settings after a link has been issued.
+  const canCreate = checks.bank_card && !checks.currency_mismatch &&
+    ['disabled', 'not_configured'].includes(checks.receipts);
+
   async function checkout({ amountMinor, requestId, paymentId }) {
     if (!operationId.test(requestId ?? '')) throw new Error('Укажите UUID операции');
     if (paymentId !== undefined && (typeof paymentId !== 'string' || !providerId.test(paymentId))) {
       throw new Error('Укажите идентификатор оплаты');
     }
     const amount = rubles(amountMinor);
+    if (!test && !paymentId && !canCreate) throw new Error('Проверьте приём карт, валюту и настройки чеков ЮKassa');
     const payment = paymentId ? await call(`/payments/${paymentId}`) : await call('/payments', {
       key: requestId,
       body: {
@@ -83,5 +103,23 @@ export async function connectYooKassaMerchant({ shopId, secret, test, request = 
     return result;
   }
 
-  return { call, checkout };
+  return { call, checkout, checks, canCreate };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.length !== 3 || process.argv[2] !== '--check-shop') {
+    console.error('Используйте --check-shop без других параметров');
+    process.exitCode = 1;
+  } else {
+    try {
+      const { checks, canCreate } = await connectYooKassaMerchant({
+        shopId: process.env.YOOKASSA_LIVE_SHOP_ID, secret: process.env.YOOKASSA_LIVE_SECRET, test: false,
+      });
+      console.log(JSON.stringify({ live_shop_verified: true, ...checks }));
+      if (!canCreate) process.exitCode = 2;
+    } catch {
+      console.error('Не удалось проверить рабочий магазин. Проверьте подключение и реквизиты в хранилище.');
+      process.exitCode = 1;
+    }
+  }
 }

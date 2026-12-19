@@ -79,6 +79,9 @@ it('после последнего дня ждёт счёт и показыва
     amount_minor: '246400', missing_days: 0, ready_to_issue: true,
   });
   const period = month.slice(0, 7);
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { canCreate: false }))
+    .resolves.toEqual({ status: 'shop_settings_review' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period)).resolves.toMatchObject({ invoice_status: null });
   const requests: string[] = [];
   const provider = {
     checkout: async ({ requestId, paymentId, amountMinor }: { requestId: string; paymentId?: string; amountMinor: string }) => {
@@ -104,7 +107,7 @@ it('после последнего дня ждёт счёт и показыва
   await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor) values($1,$2,$3,'RUB',0)`,
     [firstPoint, partner, lastDay]);
   expect(await task()).toMatchObject(payable);
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'canceled' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { ...provider, canCreate: false })).resolves.toEqual({ status: 'canceled' });
   expect(await task()).toMatchObject({ state: 'review' });
   await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'waiting' });
   expect(requests).toHaveLength(2);
