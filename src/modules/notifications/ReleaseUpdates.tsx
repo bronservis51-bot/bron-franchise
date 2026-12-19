@@ -12,6 +12,10 @@ import staffShiftHome from './assets/staff-shift-home.webp';
 import staffHistory from './assets/staff-shift-history.webp';
 import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
+import approvedManager from './assets/approved-manager.webp';
+import approvedStaff from './assets/approved-staff.webp';
+import approvedOwner from './assets/approved-franchisee.webp';
+
 type Text = readonly [russian: string, turkish: string];
 
 export interface ReleaseUpdate {
@@ -24,6 +28,24 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'approved-daily-goals',
+    emoji: '🎯',
+    title: ['Цель дня для всей команды', 'Tüm ekip için günlük hedef'],
+    description: ['После утверждения плана сотрудники точки сразу видят цель дня и выручку за сегодня.',
+      'Hedef onaylandığında şube çalışanları günlük hedefi ve bugünkü ciroyu görebilir.'],
+    changes: [
+      ['На экране «Смена» появится прогноз месяца, когда будет достаточно сданных дней.',
+        'Yeterli sayıda gün bildirildiğinde Vardiya ekranında ay tahmini görünür.'],
+      ['Франчайзи видит, на сколько прогноз выше или ниже плана. Менеджеру больше не нужно включать показ вручную.',
+        'Franchise işletmecisi tahmin ile hedef arasındaki farkı görür. Yöneticinin artık erişimi elle açmasına gerek yok.'],
+    ],
+    images: [
+      { url: approvedStaff, caption: ['Цель дня и выручка', 'Günlük hedef ve ciro'] },
+      { url: approvedOwner, caption: ['Прогноз и план месяца', 'Ay tahmini ve hedefi'] },
+      { url: approvedManager, caption: ['Настройка плана точки', 'Şube hedefi ayarları'] },
+    ],
+  },
   {
     id: 'staff-shift-history',
     emoji: '📅',
@@ -63,8 +85,8 @@ const updates: ReleaseUpdate[] = [
     changes: [
       ['На главной франчайзи откройте «План по дням», чтобы сверить цели и выручку. Прогноз месяца виден над таблицей.',
         'Franchise işletmecisinin ana sayfasında hedefleri ve ciroyu karşılaştırmak için Günlük hedefler bölümünü açın. Ay tahmini tablonun üstünde yer alır.'],
-      ['Менеджер сети задаёт рабочие дни и включает показ сотрудникам в плане точки. После этого цель, сегодняшняя выручка и прогноз видны на экране «Смена».',
-        'Ağ yöneticisi şube hedefinde çalışma günlerini belirler ve çalışanların erişimini açar. Ardından hedef, bugünkü ciro ve ay tahmini Vardiya ekranında görünür.'],
+      ['Менеджер сети задаёт рабочие дни и сохраняет план точки. После этого цель, сегодняшняя выручка и прогноз видны на экране «Смена».',
+        'Ağ yöneticisi şube hedefinde çalışma günlerini belirler ve hedefi kaydeder. Ardından hedef, bugünkü ciro ve ay tahmini Vardiya ekranında görünür.'],
     ],
     images: [
       { url: staffGoal, caption: ['Дневная цель и прогноз на экране «Смена»', 'Vardiya ekranında günlük hedef ve ay tahmini'] },

@@ -47,7 +47,7 @@ try {
       'Не показано единое действие закрытия смены');
     if (scenario === 'empty') {
       await new Promise(resolve => setTimeout(resolve, 150));
-      assert(!read('.staff-daily-plan'), 'Показан план без доступа к пилоту');
+      assert(!read('.staff-daily-plan'), 'Показан план без утверждённой цели');
     } else {
       const card = await until(() => read('.staff-daily-plan'));
       assert(card.querySelector('.staff-goal-revenue dt')?.textContent === 'Выручка сегодня' &&
@@ -122,9 +122,7 @@ try {
       exceptions.querySelector('summary').click();
       const exception = exceptions.querySelector('.plan-dates button');
       exception.click();
-      const pilot = read('dialog[open] input[type=checkbox]');
-      assert(!pilot.checked, 'Доступ к пилоту открыт до включения менеджером');
-      pilot.click();
+      assert(!read('dialog[open] input[type=checkbox]'), 'Остался переключатель пилота');
       const amount = read('dialog[open] input[inputmode=decimal]');
       Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype, 'value').set.call(amount, '800000');
       amount.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }));
@@ -133,7 +131,7 @@ try {
       button('Сохранить план').click();
       const body = await until(() => saves[0]);
       const [saved] = body.p_plans;
-      assert(saved.location_id === 'qa-location' && saved.amount_minor === '80000000' && saved.staff_visible === true &&
+      assert(saved.location_id === 'qa-location' && saved.amount_minor === '80000000' && !('staff_visible' in saved) &&
         saved.work_weekdays.join() === '1,2,3,4,5,6' && saved.planned_days_off.length === 1 &&
         saved.planned_days_off[0].slice(0, 7) === body.p_month.slice(0, 7), 'Данные плана или календаря потеряны');
     }
