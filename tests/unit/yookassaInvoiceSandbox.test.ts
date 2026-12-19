@@ -98,7 +98,7 @@ it('пилот использует рабочий магазин и возвр�
   const liveConfig = { shopId: config.shopId, secret: 'live_fixture', test: false, request };
   request.mockResolvedValueOnce(Response.json(shop));
   await expect(connectYooKassaMerchant(liveConfig)).rejects.toThrow('не подтвердила');
-  request.mockResolvedValueOnce(Response.json({ ...shop, test: false }));
+  request.mockResolvedValueOnce(Response.json({ ...shop, test: false, payment_methods: ['bank_card'] }));
   const live = await connectYooKassaMerchant(liveConfig);
   request.mockResolvedValueOnce(Response.json({
     id: 'pilot-payment', status: 'pending', test: false, amount, recipient: { account_id: shop.account_id },
@@ -110,4 +110,53 @@ it('пилот использует рабочий магазин и возвр�
   expect(JSON.parse(String(init.body))).toMatchObject({
     amount, capture: true, confirmation: { type: 'redirect', return_url: 'https://app.bronservis.ru/#/' },
   });
+});
+
+const liveShop = { ...shop, test: false, payment_methods: ['bank_card'], itn: 'private' };
+const merchant = { shopId: shop.account_id, secret: 'live_fixture', test: false };
+
+it('проверяет только свой рабочий магазин одним GET и не выдаёт реквизиты в сводке', async () => {
+  const request = vi.fn(async () => Response.json(liveShop));
+  const live = await connectYooKassaMerchant({ ...merchant, request });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith('https://api.yookassa.ru/v3/me', expect.objectContaining({ method: 'GET', redirect: 'error' }));
+  expect(live.checks).toEqual({ bank_card: true, currency_mismatch: false, receipts: 'not_configured' });
+  expect(live.canCreate).toBe(true);
+});
+
+it.each([{ account_id: '456' }, { test: true }, { status: 'disabled' }])('отклоняет чужой или недоступный магазин %j', async patch => {
+  const request = vi.fn(async () => Response.json({ ...liveShop, ...patch }));
+  await expect(connectYooKassaMerchant({ ...merchant, request })).rejects.toThrow('не подтвердила');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { payment_methods: ['sbp'] }, { payment_methods: undefined }, { currency: 'KZT' },
+  { fiscalization: { enabled: true, provider: 'atol' } }, { fiscalization_enabled: true },
+  { fiscalization: {} }, { fiscalization: { enabled: false }, fiscalization_enabled: true },
+])('запрещает новую ссылку, сохраняя проверку ранее выданной при %j', async patch => {
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  request.mockResolvedValueOnce(Response.json({ ...liveShop, ...patch }));
+  const live = await connectYooKassaMerchant({ ...merchant, request });
+  expect(live.canCreate).toBe(false);
+  const operation = { requestId, amountMinor: '14731' };
+  await expect(live.checkout(operation)).rejects.toThrow('настройки чеков');
+  expect(request).toHaveBeenCalledTimes(1);
+  request.mockResolvedValueOnce(Response.json({
+    id: 'existing', status: 'succeeded', paid: true, test: false, amount, recipient: { account_id: shop.account_id },
+    captured_at: '2026-12-15T17:00:00Z', metadata: { request_id: requestId, purpose: 'bron_royalty_checkout' },
+  }));
+  await expect(live.checkout({ ...operation, paymentId: 'existing' })).resolves.toMatchObject({ status: 'succeeded' });
+  expect(request.mock.calls[1][1].method).toBe('GET');
+});
+
+it('не зачитывает оплату сайта финдиректора с той же суммой в общем магазине', async () => {
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  request.mockResolvedValueOnce(Response.json(liveShop));
+  const live = await connectYooKassaMerchant({ ...merchant, request });
+  request.mockResolvedValueOnce(Response.json({
+    id: 'website', status: 'succeeded', paid: true, test: false, amount, recipient: { account_id: shop.account_id },
+    metadata: { request_id: requestId, purpose: 'website' },
+  }));
+  await expect(live.checkout({ requestId, amountMinor: '14731', paymentId: 'website' })).rejects.toThrow('указанной операции');
 });

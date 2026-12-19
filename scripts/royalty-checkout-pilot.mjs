@@ -24,6 +24,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider) {
   if (!scope.enrolled) return { status: 'outside_pilot' };
   if (!preview.ready_to_issue) return { status: 'not_ready' };
   if (scope.status === 'paid' || (scope.status === 'preparing' && !scope.within_window)) return { status: 'review' };
+  if (provider.canCreate === false) return { status: 'shop_settings_review' };
   if (scope.status === 'canceled') {
     // The old payment is confirmed canceled. Renew with a distinct idempotency key.
     await db.query(`
