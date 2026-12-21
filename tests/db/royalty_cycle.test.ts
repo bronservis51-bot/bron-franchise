@@ -3,6 +3,11 @@ import { createTestDb, type TestDb } from './harness';
 // @ts-expect-error — общий модуль на JS без деклараций типов
 import { royaltyQueue, runRoyaltyCycle } from '../../scripts/royalty-checkout-cycle.mjs';
 
+// @ts-expect-error — общий модуль на JS без деклараций типов
+import { connectRoyaltyInvoices } from '../../scripts/yookassa-royalty-invoice.mjs';
+// @ts-expect-error — общий модуль на JS без деклараций типов
+import { syncRoyaltyCheckout } from '../../scripts/royalty-checkout-sync.mjs';
+
 let db: TestDb;
 let month: string;
 const ids: string[] = [];
@@ -85,4 +90,92 @@ it('5.5 — приём первой оплаты и проверка чека п
   await runRoyaltyCycle(db.db, network, connect);
   expect(created).toEqual([ids[0],ids[1]]);
   expect(await db.admin('select id from public.royalty_payment where partner_id in ($1,$2)',ids.slice(0,2))).toHaveLength(2);
+});
+
+it('5.5 — одноразовый счёт учитывается один раз только после сверки связанного платежа', async () => {
+  const partnerId = ids[2];
+  await db.admin(`insert into public.daily_revenue(partner_id,location_id,day,currency,cash_minor)
+    select partner_id,id,app_private.current_month()-1,'RUB',100000 from public.location where partner_id=$1`, [partnerId]);
+  const config = { ...pilot(), profiles: [{ partnerId, mode: 'full_payment', email: 'billing@example.org' }] };
+  const shop = { account_id: '42', test: false, status: 'enabled', payment_methods: ['bank_card'],
+    fiscalization: { enabled: true, provider: 'business_ru' } };
+  const captured = new Date().toISOString();
+  const link = 'https://yookassa.ru/my/i/fixture/a';
+  const amount = { value: '70.00', currency: 'RUB' };
+  const posts: string[] = [];
+  let state = 'pending';
+  let requestId = '';
+  let expiry = '';
+  let invoiceOverride: Record<string, unknown> = {};
+  let override: Record<string, unknown> = {};
+  const request = async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === '/v3/me') return Response.json(shop);
+    if (path === '/v3/invoices') {
+      posts.push(String(init.body));
+      requestId = new Headers(init.headers).get('Idempotence-Key')!;
+      expiry = JSON.parse(posts[0]).expires_at;
+      if (posts.length === 1) throw new Error('timeout');
+    }
+    const metadata = { purpose: 'bron_royalty_checkout', request_id: requestId };
+    if (path === '/v3/invoices' || path === '/v3/invoices/in-fixture') {
+      return Response.json({ id: 'in-fixture', status: state, metadata, cart: [{ quantity: 1, price: amount }],
+        expires_at: expiry, delivery_method: { type: 'self', url: link },
+        payment_details: state === 'succeeded' ? { id: 'p-fixture', status: state } : undefined, ...invoiceOverride });
+    }
+    if (path !== '/v3/payments/p-fixture' || init.method !== 'GET') throw new Error('Неожиданный запрос');
+    return Response.json({ id: 'p-fixture', invoice_details: { id: 'in-fixture' }, amount, metadata,
+      test: false, recipient: shop, status: 'succeeded', paid: true, captured_at: captured,
+      receipt_registration: 'succeeded', ...override });
+  };
+  const invoices = (receiptProfile: object) => connectRoyaltyInvoices({ shopId: '42', secret: 'live_fixture', request, receiptProfile });
+  const run = () => runRoyaltyCycle(db.db, config, invoices);
+  await expect(run()).resolves.toMatchObject({ counts: { issue_error: 1 } });
+  await expect(run()).resolves.toMatchObject({ counts: { pending: 1 } });
+  expect(posts).toEqual([posts[0],posts[0]]);
+  expect(JSON.parse(posts[0])).toMatchObject({ delivery_method_data: { type:'self' },
+    metadata: { request_id:requestId }, payment_data: { amount, capture:true, metadata: { request_id:requestId },
+      receipt: { customer: { email:'billing@example.org' }, items:[{ amount, vat_code:7, payment_mode:'full_payment' }] } } });
+  const [row] = await db.admin<{id:string}>(`select id,payment_url,provider_reference from app_private.royalty_invoice where partner_id=$1`,[partnerId]);
+  expect(row).toMatchObject({ id:requestId, payment_url:link, provider_reference:'invoice:in-fixture' });
+  await db.admin('delete from app_private.royalty_invoice_pilot where partner_id=$1',[partnerId]);
+  await expect(run()).resolves.toMatchObject({ counts: { pending: 1 } });
+  state = 'succeeded';
+  const payments = () => db.admin('select amount_minor::text from public.royalty_payment where partner_id=$1',[partnerId]);
+  for (invoiceOverride of [{ id:'another' }, { metadata:{} }, { cart:[{ quantity:2, price:amount }] },
+    { cart:[{ quantity:1, price:{...amount, currency:'USD'} }] }, { payment_details:{id:'p-fixture',status:'pending'} }]) {
+    await expect(run()).resolves.toMatchObject({ counts:{ sync_error:1 } });
+    expect(await payments()).toEqual([]);
+  }
+  invoiceOverride = {};
+  for (override of [{ invoice_details:{id:'other'} }, { metadata:{} }, { recipient:{account_id:'other'} },
+    { amount:{...amount,value:'71.00'} }, { paid:false }, { test:true }, { status:'canceled' }]) {
+    await expect(run()).resolves.toMatchObject({ counts:{ sync_error:1 } });
+    expect(await payments()).toEqual([]);
+  }
+  override = {};
+  await expect(run()).resolves.toMatchObject({counts:{paid:1,receipt_succeeded:1}});
+  await expect(syncRoyaltyCheckout(db.db,await invoices({}),row.id)).resolves.toMatchObject({status:'paid'});
+  expect(await payments()).toEqual([{amount_minor:'7000'}]);
+  expect(await db.admin('select status,provider_reference,provider_payment_id,payment_url from app_private.royalty_invoice where id=$1',[row.id]))
+    .toEqual([{status:'paid',provider_reference:'invoice:in-fixture',provider_payment_id:'p-fixture',payment_url:null}]);
+  expect(posts).toHaveLength(2);
+});
+
+it('5.5 — отказ API счетов не создаёт прямой платёж, контакт обязателен', async () => {
+  const calls: string[] = [];
+  const request = async (url: string) => {
+    calls.push(new URL(url).pathname);
+    if (url.endsWith('/me')) return Response.json({ account_id:'42', test:false, status:'enabled',
+      payment_methods:['bank_card'], fiscalization:{enabled:true,provider:'business_ru'} });
+    return new Response(null,{status:403});
+  };
+  const create = (email?: string) => connectRoyaltyInvoices({shopId:'42',secret:'live_fixture',request,
+    receiptProfile:{partnerId:ids[1],month,mode:'full_payment',email}});
+  const operation = { partnerId:ids[1],month,requestId:ids[0],amountMinor:'100',expiresAt:new Date(Date.now()+3600000).toISOString() };
+  await expect((await create()).checkout(operation)).rejects.toThrow('чека');
+  const provider = await create('billing@example.org');
+  await expect(provider.checkout({...operation,partnerId:ids[2]})).rejects.toThrow('чека');
+  await expect(provider.checkout(operation)).rejects.toThrow('403');
+  expect(calls).toEqual(['/v3/me','/v3/me','/v3/invoices']);
 });

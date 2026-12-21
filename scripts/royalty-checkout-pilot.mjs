@@ -5,7 +5,8 @@ import { databaseConfig } from './database-config.mjs';
 import { loadEnv, need } from './env.mjs';
 import { syncRoyaltyCheckout } from './royalty-checkout-sync.mjs';
 import { previewRoyaltyInvoice } from './royalty-invoice-preview.mjs';
-import { connectYooKassaMerchant, pilotReceiptProfile } from './yookassa-checkout.mjs';
+import { connectRoyaltyInvoices } from './yookassa-royalty-invoice.mjs';
+import { pilotReceiptProfile } from './yookassa-checkout.mjs';
 
 export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, expectedAmount) {
   const preview = await previewRoyaltyInvoice(db, partnerId, month);
@@ -57,7 +58,8 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, ex
     }
 
     const { rows } = await db.query(`
-      select id, amount_minor::text, coalesce(checkout_request_id,id) as request_id
+      select id, amount_minor::text, expires_at + interval '23 hours 40 minutes' as invoice_expiry,
+             coalesce(checkout_request_id,id) as request_id
       from app_private.royalty_invoice i
       where i.partner_id=$1 and i.month=$2 and i.status='preparing' and i.expires_at>now()
         and exists (select 1 from app_private.royalty_invoice_pilot where partner_id=i.partner_id and starts_month<=i.month)
@@ -71,14 +73,18 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, ex
   if (!invoice) return { status: 'waiting' };
   if (invoice.amount_minor !== preview.amount_minor) return { status: 'review' };
 
-  const payment = await provider.checkout({ partnerId, month, amountMinor: invoice.amount_minor, requestId: invoice.request_id });
+  // A retry must reuse both the request key and the original 24-hour expiry.
+  const payment = await provider.checkout({
+    partnerId, month, amountMinor: invoice.amount_minor, requestId: invoice.request_id,
+    expiresAt: new Date(invoice.invoice_expiry).toISOString(),
+  });
   if (payment.status !== 'pending') return syncRoyaltyCheckout(db, provider, invoice.id, payment.id);
 
   await db.query(`
     update app_private.royalty_invoice set status='pending', provider_reference=$3, payment_url=$4,
-                                          expires_at=now()+interval '5 minutes'
+                                          expires_at=least(now()+interval '5 minutes',$5::timestamptz)
     where id=$1 and coalesce(checkout_request_id,id)=$2 and status='preparing'
-  `, [invoice.id, invoice.request_id, payment.id, payment.payment_url]);
+  `, [invoice.id, invoice.request_id, payment.id, payment.payment_url, payment.expires_at ?? null]);
   return { status: 'pending' };
 }
 
@@ -96,8 +102,8 @@ async function main() {
   try {
     await db.connect();
     if (!values.run) await db.query('begin read only');
-    const provider = values.run ? await connectYooKassaMerchant({
-      shopId: need('YOOKASSA_LIVE_SHOP_ID'), secret: need('YOOKASSA_LIVE_SECRET'), test: false,
+    const provider = values.run ? await connectRoyaltyInvoices({
+      shopId: need('YOOKASSA_LIVE_SHOP_ID'), secret: need('YOOKASSA_LIVE_SECRET'),
       // Always require an explicit receipt setup for this pilot. A missing
       // profile must not switch it to the legacy no-receipt checkout.
       receiptProfile: pilotReceiptProfile(process.env),
