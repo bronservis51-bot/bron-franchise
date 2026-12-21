@@ -34,15 +34,18 @@ const startedAt = new Date();
 const moscowNow = moscowMoment(startedAt);
 const currentMonth = moscowNow.slice(0, 7);
 const [arg, ...extraArgs] = process.argv.slice(2);
+const timeweb = arg === '--recent' && extraArgs.length === 1 && extraArgs[0] === '--timeweb';
 const month = arg?.startsWith('--month=') ? arg.slice(8) : currentMonth;
-if (extraArgs.length || (arg && arg !== '--recent' && !arg.startsWith('--month=')) ||
+if ((extraArgs.length && !timeweb) || (arg && arg !== '--recent' && !arg.startsWith('--month=')) ||
     !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > currentMonth) {
-  throw new Error('Use --month=YYYY-MM or --recent, no future months');
+  throw new Error('Use --month=YYYY-MM or --recent [--timeweb], no future months');
 }
 const previousMonthEnd = new Date(`${currentMonth}-01T00:00:00Z`);
 previousMonthEnd.setUTCDate(0);
 const months = arg === '--recent' ? [currentMonth, previousMonthEnd.toISOString().slice(0, 7)] : [month];
-const config = databaseConfig(need(arg === '--recent' ? 'TARGET_DATABASE_URL' : 'DATABASE_URL'));
+const config = timeweb
+  ? (await import('./sync-moysklad-purchase-expenses.mjs')).timewebDatabaseConfig()
+  : databaseConfig(need(arg === '--recent' ? 'TARGET_DATABASE_URL' : 'DATABASE_URL'));
 
 const failed = [];
 for (const selectedMonth of months) {

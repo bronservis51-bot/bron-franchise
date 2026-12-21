@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ReceiptText } from 'lucide-react';
+import { ChevronDown, ReceiptText } from 'lucide-react';
 import { captureSession, command } from '../../platform/backend';
 import { formatDateTime, monthLabel, plural } from '../../platform/dates';
 import { formatMoneyShort } from '../../platform/money';
@@ -29,8 +29,8 @@ function terms(s: Settings) {
     s.visible ? 'Кнопка включена' : 'Кнопка скрыта'].join(' · ');
 }
 
-function Status({ bill, settings, preview = false, issue = false }: {
-  bill: Bill; settings: Settings; preview?: boolean; issue?: boolean;
+function Status({ bill, settings, preview = false, issue = false, compact = false }: {
+  bill: Bill; settings: Settings; preview?: boolean; issue?: boolean; compact?: boolean;
 }) {
   let label = states[bill.state];
   if (bill.state === 'ready') {
@@ -40,11 +40,11 @@ function Status({ bill, settings, preview = false, issue = false }: {
     else if (settings.mode === 'manual') label = 'Ждёт команды';
   }
   return <div className="billing-state">
-    <strong>{label}</strong>
+    <strong className={bill.state === 'review' || bill.state === 'email' ? 'danger-text' : undefined}>{label}</strong>
     {bill.month && <> · {monthLabel(bill.month)}</>}
     {bill.amount && bill.state !== 'missing' && <> · {formatMoneyShort(bill.amount, 'RUB')}</>}
     {bill.until && <> · до {formatDateTime(bill.until)}</>}
-    <div className={bill.email_ready ? 'faint' : 'danger-text'}>{bill.email_ready ? 'Email для чека указан' : 'Нужен корректный email в контактах'}</div>
+    {(!compact || !bill.email_ready) && bill.state !== 'email' && <div className={bill.email_ready ? 'faint' : 'danger-text'}>{bill.email_ready ? 'Email для чека указан' : 'Нужен корректный email в контактах'}</div>}
   </div>;
 }
 
@@ -85,6 +85,8 @@ function Editor({ edit, setEdit }: { edit: Edit; setEdit: (value: Edit) => void 
 function BillingDialog({ partner, close }: { partner?: string; close: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const [selecting, setSelecting] = useState(false);
+  const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [edit, setEdit] = useState<Edit | null>(null);
   const query = useQuery({ queryKey: ['royalty', 'billing'], queryFn: () => command<Partner[]>('royalty_billing'),
@@ -147,29 +149,49 @@ function BillingDialog({ partner, close }: { partner?: string; close: () => void
         const chosen = rows.filter(r => selected.includes(r.id));
         const active = rows.filter(r => r.enrolled);
         if (!rows.length) return <p>Настройки доступны для действующих рублёвых франчайзи.</p>;
+        const term = search.trim().toLocaleLowerCase('ru');
+        const visible = rows.filter(r => selecting || !term || r.name.toLocaleLowerCase('ru').includes(term));
         return <>
-          {!partner && <div className="row">
+          {!partner && (selecting ? <div className="row">
+            <Button size="sm" onClick={() => { setSelecting(false); setSelected([]); }}>Отмена</Button>
             <Button size="sm" onClick={() => setSelected(selected.length ? [] : active.map(r => r.id))}>
               {selected.length ? 'Снять выбор' : 'Выбрать подключённых'}</Button>
             <Button size="sm" variant="primary" disabled={!chosen.length} onClick={() => start(chosen)}>
               Изменить {chosen.length || ''}</Button>
-          </div>}
-          {rows.map(r => {
+          </div> : <>
+            <div className="row between">
+              <strong>Подключено {active.length} из {rows.length}</strong>
+              <Button size="sm" onClick={() => setSelecting(true)}>Выбрать</Button>
+            </div>
+            {rows.length > 4 && <Input type="search" aria-label="Поиск франчайзи" placeholder="Поиск франчайзи"
+              value={search} onChange={event => setSearch(event.target.value)} />}
+            {!visible.length && <p role="status">Франчайзи не найдены.</p>}
+          </>)}
+          {visible.map(r => {
             const available = r.enrolled || r.bill.state !== 'no_sites';
+            const mode = !r.enrolled ? 'Не подключён' : !r.settings.visible ? 'Кнопка скрыта' : modes[r.settings.mode];
+            const heading = <span className="billing-heading">
+              <strong>{r.name}</strong><span className="billing-mode">{mode}</span>
+            </span>;
             return <div className="billing-row" key={r.id}>
-              <label className="billing-name">
-                {!partner && <input type="checkbox" disabled={!available} checked={selected.includes(r.id)}
-                  onChange={e => setSelected(e.target.checked ? [...selected,r.id] : selected.filter(id => id !== r.id))}/>}
-                <strong>{r.name}</strong>
-              </label>
-              <div>{r.enrolled ? terms(r.settings) : 'Не подключён'}</div>
-              <Status {...r} />
-              <div className="row">
+              {selecting ? <label className="billing-name">
+                <input type="checkbox" disabled={!available} checked={selected.includes(r.id)}
+                  onChange={e => setSelected(e.target.checked ? [...selected,r.id] : selected.filter(id => id !== r.id))}/>
+                {heading}
+              </label> : <details className="billing-details" open={partner ? true : undefined}>
+                <summary>
+                  {heading}
+                  <ChevronDown size={18} aria-hidden />
+                  {(r.enrolled || ['pending', 'preparing', 'review', 'no_sites'].includes(r.bill.state)) &&
+                    <Status {...r} compact />}
+                </summary>
+                {r.enrolled && <div className="billing-terms">
+                  <span>Первый месяц · {monthLabel(r.settings.start)} · Срок счёта {r.settings.days} {plural(r.settings.days, 'день', 'дня', 'дней')}</span>
+                  <span>{r.settings.visible ? 'Кнопка оплаты включена' : modes[r.settings.mode]}
+                    {r.bill.email_ready && ' · Email для чека указан'}</span>
+                </div>}
                 {available && <Button size="sm" onClick={() => start([r])}>{r.enrolled ? 'Настроить' : 'Подключить'}</Button>}
-                {r.settings.mode === 'manual' && r.settings.visible && r.bill.state === 'ready' && !r.bill.queued &&
-                  <Button size="sm" variant="primary" onClick={() => start([r],r.settings,true)}>Выставить счёт</Button>}
-              </div>
-              {!!r.history.length && <details><summary>История изменений</summary>
+                {!!r.history.length && <details className="billing-history"><summary>История изменений</summary>
                 {r.history.map((h,i) => <div key={i} className="billing-row">
                   <div>{formatDateTime(h.at)} · {h.actor ?? 'Менеджер сети'}</div>
                   {h.issue ? 'Команда на выдачу счёта' : <>
@@ -177,6 +199,10 @@ function BillingDialog({ partner, close }: { partner?: string; close: () => void
                     <Button size="sm" onClick={() => start([r],h.before)}>Вернуть прежние условия</Button>
                   </>}
                 </div>)}</details>}
+              </details>}
+              {!selecting && r.enrolled && r.settings.mode === 'manual' && r.settings.visible &&
+                r.bill.state === 'ready' && !r.bill.queued &&
+                <Button size="sm" variant="primary" onClick={() => start([r],r.settings,true)}>Выставить счёт</Button>}
             </div>;
           })}
         </>;

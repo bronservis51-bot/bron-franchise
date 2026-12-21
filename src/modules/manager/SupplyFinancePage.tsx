@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { command, toAppError } from '../../platform/backend';
 import { formatDate, monthStart } from '../../platform/dates';
-import { formatMoneyShort, groupByCurrency, sumMinor, toBigInt, type MinorInput } from '../../platform/money';
+import { rublesFirst, formatMoneyShort, groupByCurrency, sumMinor, toBigInt, type MinorInput } from '../../platform/money';
 import { useSession } from '../../platform/session';
 import { ActionError, Button, Card, DataState, PageHeader, Select, Skeleton } from '../../ui';
 import { payrollAccrualLabels } from '../finance/financeReport';
@@ -142,7 +142,7 @@ function NetworkOverview({ showRevenue, showRoyalty, revenue, supply, royalty, l
       {loading.royalties ? <Skeleton /> : royalty?.totals.length ? <div className="table-wrap economy-royalty-totals" role="region" aria-label="Роялти по валютам" tabIndex={0}>
         <table className="table">
           <thead><tr><th scope="col">Валюта</th><th scope="col" className="r">Начислено</th><th scope="col" className="r">Оплачено</th></tr></thead>
-          <tbody>{royalty.totals.map(row => <tr key={row.currency}>
+          <tbody>{rublesFirst(royalty.totals, row => row.currency).map(row => <tr key={row.currency}>
             <th scope="row">{row.currency}</th>
             <td className="r num">{money(row.accrued_minor, row.currency)}</td>
             <td className="r num">{money(row.paid_minor, row.currency)}</td>
@@ -189,7 +189,7 @@ function FranchiseComparison({ month, showRevenue, showRoyalty, revenue, royalty
         return <tr key={row.id}>
           <th scope="row"><Link to={'/partners/' + row.id}>{row.name}</Link></th>
           {showRevenue && <td>
-            {row.retail.size ? [...row.retail].map(([currency, amount]) =>
+            {row.retail.size ? rublesFirst(row.retail, ([code]) => code).map(([currency, amount]) =>
               <strong className="economy-value" key={currency}>{money(amount, currency)}</strong>) : '—'}
             {row.missingDays !== null && <small>{row.missingDays ? 'Пропущено дней по точкам: ' + row.missingDays : 'Все прошедшие дни заполнены'}</small>}
           </td>}

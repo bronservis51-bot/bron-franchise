@@ -45,20 +45,28 @@ export function PlanSuggestDialog({ onClose }: { onClose: () => void }) {
         <Input id={id} aria-describedby={describedBy} inputMode="decimal" value={growth} onChange={e => setGrowth(e.target.value)} />
       )}</Field>
     </div>
-    {validGrowth && <DataState query={q}>{list => <div className="plan-suggest">
-      {list.map(s => <div key={s.location_id} className="plan-row">
-        <span><strong>{s.location_name}</strong><span className="faint" style={{ display: 'block' }}>{s.partner_name}</span></span>
-        {s.workdays > 0 ? <Field label={`План, ${s.currency}`}>{id => (
-          <MoneyInput id={id} value={drafts[s.location_id] ?? s.current_plan_minor ?? s.proposed_minor ?? ''} currency={s.currency} preserveBlank
-            onChange={value => setDrafts(current => ({ ...current, [s.location_id]: value }))}
-            onValidityChange={value => setInvalid(current => ({ ...current, [s.location_id]: !value }))} />
-        )}</Field> : <span className="faint">Нет рабочих дней</span>}
-        {s.current_plan_minor && s.proposed_minor && s.proposed_minor !== s.current_plan_minor && (
-          <button type="button" className="link-btn" onClick={() => setDrafts(current => ({ ...current, [s.location_id]: s.proposed_minor! }))}>
-            Подставить {formatMoneyShort(s.proposed_minor, s.currency)}
-          </button>
-        )}
-      </div>)}
-    </div>}</DataState>}
+    <p className="muted">Из трёх последних закрытых месяцев берём те, где сдана выручка за все рабочие дни.
+      По средним за каждый день недели считаем план на выбранный месяц с учётом роста.</p>
+    {validGrowth && <DataState query={q}>{list => <>
+      <p role="status">К сохранению на {monthLabel(month)} · {changes.length} из {list.length}</p>
+      <div className="plan-suggest">
+        {list.map(s => <div key={s.location_id} className="plan-row">
+          <span><strong>{s.location_name}</strong><span className="faint" style={{ display: 'block' }}>{s.partner_name}</span></span>
+          {s.workdays > 0 ? <Field label={`План, ${s.currency}`} hint={
+            s.current_plan_minor ? 'Уже установлен. Измените сумму, если нужно.' :
+            !s.proposed_minor ? 'Недостаточно данных. Введите сумму вручную или оставьте поле пустым.' :
+            'Предложение можно изменить. Пустое поле пропустит точку.'}>{id => (
+            <MoneyInput id={id} value={drafts[s.location_id] ?? s.current_plan_minor ?? s.proposed_minor ?? ''} currency={s.currency} preserveBlank
+              onChange={value => setDrafts(current => ({ ...current, [s.location_id]: value }))}
+              onValidityChange={value => setInvalid(current => ({ ...current, [s.location_id]: !value }))} />
+          )}</Field> : <span className="faint">Нет рабочих дней</span>}
+          {s.current_plan_minor && s.proposed_minor && s.proposed_minor !== s.current_plan_minor && (
+            <button type="button" className="link-btn" onClick={() => setDrafts(current => ({ ...current, [s.location_id]: s.proposed_minor! }))}>
+              Подставить {formatMoneyShort(s.proposed_minor, s.currency)}
+            </button>
+          )}
+        </div>)}
+      </div>
+    </>}</DataState>}
   </ConfirmDialog>;
 }

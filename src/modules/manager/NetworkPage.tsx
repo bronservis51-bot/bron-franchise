@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX, ChevronRight } from 'lucide-react';
-import { monthStart } from '../../platform/dates';
+import { monthStart, plural } from '../../platform/dates';
 import { formatMoneyShort } from '../../platform/money';
 import { useSession } from '../../platform/session';
 import { Button, DataState, EmptyState, Field, Input, PageHeader } from '../../ui';
@@ -55,6 +55,7 @@ export function NetworkPage() {
       {canReadRevenue && <DataState query={q} skeleton={6} empty={(o) => (o.rows.length ? null : <EmptyState title="Пока нет ни одной точки" text="Добавьте франчайзи и его точки." />)}>
         {(o) => {
           const missing = o.rows.filter((r) => r.missing_days.length > 0).length;
+          const planned = o.rows.filter(r => r.plan_minor != null).length;
           const pct = o.plan_rub_minor ? Math.round((Number(o.fact_rub_minor ?? 0) / Number(o.plan_rub_minor)) * 1000) / 10 : null;
           // Группировка по франчайзи: строка франчайзи, под ней его точки
           const groups = new Map<string, LocationMonth[]>();
@@ -65,7 +66,7 @@ export function NetworkPage() {
             <>
               <div className="kpis">
                 <div className="kpi"><span className="v">{formatMoneyShort(Math.round(Number(o.fact_rub_minor ?? 0) / 100) * 100, 'RUB')}</span><span className="l">выручка сети</span></div>
-                <div className="kpi"><span className="v">{o.plan_rub_minor ? formatMoneyShort(Math.round(Number(o.plan_rub_minor) / 100) * 100, 'RUB') : '—'}</span><span className="l">план сети</span></div>
+                <div className="kpi"><span className="v">{o.plan_rub_minor ? formatMoneyShort(Math.round(Number(o.plan_rub_minor) / 100) * 100, 'RUB') : '—'}</span><span className="l">план сети · {planned} из {o.rows.length} {plural(o.rows.length, 'точки', 'точек', 'точек')}</span></div>
                 <div className="kpi"><span className="v">{pct === null ? '—' : `${pct.toLocaleString('ru-RU')} %`}</span><span className="l">выполнение плана</span></div>
                 <div className={`kpi${missing ? ' warn' : ''}`}><span className="v">{missing}</span><span className="l">точек с невнесёнными днями</span></div>
               </div>

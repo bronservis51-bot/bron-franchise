@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, PencilLine, Plus, Wallet } from 'lucide-react';
 import { formatDate, monthLabel } from '../../platform/dates';
-import { formatMoneyShort } from '../../platform/money';
+import { rublesFirst, formatMoneyShort } from '../../platform/money';
 import { Button, DataState, Money, PageHeader, Select } from '../../ui';
 import { ActionError } from '../../ui';
 import { pct, royaltySummary, type RoyaltyRow } from './api';
@@ -40,7 +40,7 @@ export function RoyaltyPage() {
         {(s) => (
           <>
             <div className="kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12em), 1fr))' }}>
-              {s.totals.map((t) => (
+              {rublesFirst(s.totals, row => row.currency).map((t) => (
                 <div key={t.currency} className={`kpi${!open && t.debt_minor > 0 ? ' warn' : ''}`}>
                   <span className="v">{formatMoneyShort(t.debt_minor, t.currency)}</span>
                   <span className="l">{balanceLabel} в {t.currency}</span>

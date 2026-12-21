@@ -13,6 +13,9 @@ vi.mock('../../scripts/env.mjs', () => ({ loadEnv: vi.fn(), need: (name: string)
   TARGET_DATABASE_URL: 'postgresql://test:test@target.example.invalid/app',
 } as Record<string, string>)[name] }));
 
+const localConfig = vi.hoisted(() => vi.fn());
+vi.mock('../../scripts/sync-moysklad-purchase-expenses.mjs', () => ({ timewebDatabaseConfig: localConfig }));
+
 const originalArgs = process.argv;
 const startedAt = '2026-11-30T21:15:00.000Z';
 const fetchReport = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>();
@@ -99,6 +102,23 @@ describe('MoySklad purchase sync command', () => {
     for (const [config] of database.config.mock.calls) {
       expect(config).toMatchObject({ connectionString: 'postgresql://test:test@target.example.invalid/app', ssl: { rejectUnauthorized: true } });
     }
+  });
+
+  it('uses the verified local database for both Timeweb periods', async () => {
+    localConfig.mockReturnValue({ host: '/test/socket' });
+    fetchReport.mockImplementation(async () => reportPage(2, 2));
+    await runImport('--recent', '--timeweb');
+    expect(localConfig).toHaveBeenCalledOnce();
+    expect(database.config.mock.calls.map(([config]) => config.host)).toEqual(['/test/socket', '/test/socket']);
+    expect(database.query.mock.calls.filter(([sql]) => sql === storeSql).map(([, args]) => args[0]))
+      .toEqual(['2026-12-01', '2026-11-01']);
+  });
+
+  it('stops before reading or writing when Timeweb validation fails', async () => {
+    localConfig.mockImplementation(() => { throw new Error('wrong target'); });
+    await expect(runImport('--recent', '--timeweb')).rejects.toThrow('wrong target');
+    expect(database.connect).not.toHaveBeenCalled();
+    expect(fetchReport).not.toHaveBeenCalled();
   });
 
   it('refreshes the previous month after a current-month failure and returns failure', async () => {

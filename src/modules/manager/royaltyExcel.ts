@@ -1,5 +1,5 @@
 // Выгрузка сводной таблицы роялти в Excel (.xlsx) прямо в браузере: лист «Сводка» и лист «Долги по месяцам».
-import { minorToDecimal, toBigInt, type MinorInput } from '../../platform/money';
+import { rublesFirst, minorToDecimal, toBigInt, type MinorInput } from '../../platform/money';
 import { formatDate, monthLabel } from '../../platform/dates';
 import type { RoyaltySummary } from './api';
 
@@ -30,7 +30,7 @@ export async function downloadRoyaltyExcel(s: RoyaltySummary) {
     r.last_payment_on ? formatDate(r.last_payment_on) : '—',
   ]);
   const blank = (n: number) => Array.from({ length: n }, () => null);
-  const totals = s.totals.map((t) => {
+  const totals = rublesFirst(s.totals, row => row.currency).map((t) => {
     const byCurrency = s.rows.filter(row => row.currency === t.currency);
     const sum = (amount: (row: RoyaltySummary['rows'][number]) => MinorInput) =>
       money(byCurrency.reduce((total, row) => total + toBigInt(amount(row)), 0n), t.currency);

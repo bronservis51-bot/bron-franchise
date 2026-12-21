@@ -150,12 +150,20 @@ window.fetch = async (input, init) => {
         settings: { mode: 'automatic', visible: true, days: 30, start: month },
         bill: { state: 'missing', email_ready: false, month }, history: [] },
     ];
+    if (name === 'royalty_billing' && qaParams.has('billingList')) return Response.json([
+      ...billing, ...Array.from({ length: 10 }, (_, i) => ({
+        ...billing[1], id: 'list-' + i, name: 'Партнёр ' + (i + 1), enrolled: i < 8,
+        bill: { state: i === 0 ? 'pending' : 'not_started', email_ready: true,
+          ...(i === 0 ? { month, amount: '987654321', until: '2027-01-30T14:00:00Z' } : {}) },
+      })),
+    ]);
     if (name === 'royalty_billing') return Response.json(qaParams.has('emptyBilling') ? [] : billing);
     if (name === 'royalty_billing_change') {
       const { p_changes } = JSON.parse(String(init?.body));
       return Response.json(p_changes.map((change: {id:string}) => ({...billing.find(r => r.id === change.id),...change})));
     }
     const answers: Record<string, unknown> = {
+      manager_purchase_links: [],
       manager_partner_status: [{ partner_id: partner.id, working: !launchStage, owner_access: 'granted' }],
       support_accounts:[],learning_config_get:{for_managers:false,for_sales:false,questions:[],version:0},
       pay_scheme_list:[],location_pay_policy_list:[],staff_location_pay_covered:false,automatic_pay_days:[],motivation_get:{version:0,policy:qaPolicy,currency:'RUB'},learning_report:[],learning_today:{day:'2026-11-09',items:qaParams.get('learning')==='empty'?[]:[qaTask]},
@@ -171,7 +179,8 @@ window.fetch = async (input, init) => {
       partner_card: { partner, profile, locations: [location], documents: [{ id: 'qa-document', title: 'ОченьДлинноеНазваниеДокументаБезПробелов'.repeat(3), kind: 'contract', path: 'qa', mime: 'application/pdf', size_bytes: 1000 }], stats: { opened_on: null, revenue_12m_minor: 25000000, rate_bp: 700, users: 1, staff: 0 } },
       partner_access: { users: [{ assignment_id: 'qa-access', user_id: 'qa-owner-account', full_name: 'Вымышленный пользователь с длинным именем', email: '79001234567@staff.bron.local', phone:'79001234567',can_manage:true }], invites: [] },
       staff_list: [{user_id:'qa-worker-edit',employee_kind:'trainee',internship_from:'2026-11-09',internship_until:'2026-12-08',internship_floor_minor:50000,learning_enabled:true,full_name:'Вымышленный сотрудник с длинным именем и фамилией',phone:'70000000000',active:true,use_partner_motivation:true,location_ids:[location.id],location_names:[location.name],rate_bp:2000,shift_fee_minor:50000,open_shift:null,month_shifts:20,month_revenue_minor:100000000,month_earned_minor:20000000,shifts:[]}], revenue_month: detail,
-      revenue_overview: { month, rows: launchStage ? [] : [detail], fact_rub_minor: 0, plan_rub_minor: null, missing_fx: [] },
+      revenue_overview: { month, rows: launchStage ? [] : qaParams.has('currencies') ?
+        royaltyRows.map((r, i) => ({ ...detail, location_id: 'currency-' + i, currency: r.currency, fact_minor: (i+1)*10000 })) : [detail], fact_rub_minor: 0, plan_rub_minor: null, missing_fx: [] },
       kb_home: { sections: [section, { ...section, id: 'qa-empty', title: 'Раздел для будущего наполнения', count: 0 }], recent: articles, popular: [], continue: [], drafts: 0, total: articles.length },
       kb_section_page: { section, parent: null, children: [], articles }, kb_article_open: { section, parent: null, related: articles.slice(1), my_rating: null, stats: { views_30: 0, helpful: 0, not_helpful: 0, comments: [] } },
       kb_manage: articles.map(a => ({ ...a, section_title: section.title, parent_title: null, helpful: 0, not_helpful: 0, ack_done: null, ack_total: null })),
