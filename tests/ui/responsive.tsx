@@ -139,6 +139,22 @@ window.fetch = async (input, init) => {
     const shiftResponse=shiftFixture(name,init?.body?JSON.parse(String(init.body)):{});if(shiftResponse)return shiftResponse;
     const learningResponse=learningFixture(name,init?.body?JSON.parse(String(init.body)):{},qaParams);
     if(learningResponse)return learningResponse;
+    const billing = [
+      { id: partner.id, name: partner.name, enrolled: true, revision: 1,
+        settings: { mode: 'manual', visible: true, days: 30, start: month },
+        bill: { state: 'ready', email_ready: true, month, amount: '3000050' },
+        history: [{ actor: 'Менеджер сети', at: '2026-12-21T11:00:00Z',
+          before: { mode: 'automatic', visible: true, days: 7, start: month },
+          after: { mode: 'manual', visible: true, days: 30, start: month } }] },
+      { id: 'qa-next', name: 'Франчайзи с очень длинным названием в карточке оплаты', enrolled: true, revision: 0,
+        settings: { mode: 'automatic', visible: true, days: 30, start: month },
+        bill: { state: 'missing', email_ready: false, month }, history: [] },
+    ];
+    if (name === 'royalty_billing') return Response.json(qaParams.has('emptyBilling') ? [] : billing);
+    if (name === 'royalty_billing_change') {
+      const { p_changes } = JSON.parse(String(init?.body));
+      return Response.json(p_changes.map((change: {id:string}) => ({...billing.find(r => r.id === change.id),...change})));
+    }
     const answers: Record<string, unknown> = {
       manager_partner_status: [{ partner_id: partner.id, working: !launchStage, owner_access: 'granted' }],
       support_accounts:[],learning_config_get:{for_managers:false,for_sales:false,questions:[],version:0},

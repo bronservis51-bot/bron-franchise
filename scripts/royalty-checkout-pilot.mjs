@@ -30,6 +30,20 @@ async function currentEmail(db, params) {
   return receiptEmail(card?.contact_email);
 }
 
+async function permission(db, params, amount) {
+  const { rows: [s] } = await db.query(`
+    select s.revision, s.issue_mode, s.show_payment, i.status,
+      s.approval is not null and s.approved_month=$2 and s.approved_minor=$3 and
+        (i.status='preparing' or s.approval is distinct from i.approval) as requested
+    from app_private.royalty_invoice_pilot s
+    left join app_private.royalty_invoice i on i.partner_id=s.partner_id and i.month=$2
+    where s.partner_id=$1 and s.starts_month<=$2
+  `, [...params, amount]);
+  if (!s || !s.show_payment || s.issue_mode === 'paused') return { status: 'paused' };
+  if (s.issue_mode === 'manual' && !s.requested) return { status: 'manual' };
+  return { revision: s.revision };
+}
+
 export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, expectedAmount) {
   const preview = await previewRoyaltyInvoice(db, partnerId, month);
   const period = `${month}-01`;
@@ -47,6 +61,8 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, exp
   if (!scope.enrolled) return { status: 'outside_pilot' };
   if (!preview.ready_to_issue) return { status: 'not_ready' };
   if (scope.status === 'paid' || (scope.status === 'preparing' && !scope.within_window)) return { status: 'review' };
+  const before = await permission(db, params, preview.amount_minor);
+  if (before.status) return before;
   const email = await currentEmail(db, params);
   if (!email) return { status: 'receipt_review' };
   const provider = await connect(email);
@@ -57,6 +73,13 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, exp
   await db.query('begin');
   let invoice;
   try {
+    await db.query("select pg_advisory_xact_lock(hashtextextended('billing:'||$1::text,0))", [partnerId]);
+    const allowed = await permission(db, params, preview.amount_minor);
+    if (allowed.status || before.revision !== allowed.revision) {
+      await db.query('rollback');
+      return { status: allowed.status ?? 'review' };
+    }
+    await db.query("select set_config('bron.billing_revision',$1,true)", [String(allowed.revision)]);
     await db.query('select app_private.royalty_month_lock($1,$2)', params);
     const latest = await previewRoyaltyInvoice(db, partnerId, month);
     if (!latest.ready_to_issue || latest.amount_minor !== preview.amount_minor ||
@@ -88,7 +111,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, exp
     }
 
     const { rows } = await db.query(`
-      select id, amount_minor::text, expires_at - interval '20 minutes' + interval '720 hours' as invoice_expiry,
+      select id, amount_minor::text, coalesce(valid_until, expires_at - interval '20 minutes' + interval '720 hours') as invoice_expiry,
              coalesce(checkout_request_id,id) as request_id
       from app_private.royalty_invoice i
       where i.partner_id=$1 and i.month=$2 and i.status='preparing' and i.expires_at>now()
@@ -103,7 +126,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, exp
   if (!invoice) return { status: 'waiting' };
   if (invoice.amount_minor !== preview.amount_minor) return { status: 'review' };
 
-  // A retry must reuse both the request key and the original 30-day expiry.
+  // A retry must reuse both the request key and the original expiry.
   const payment = await provider.checkout({
     partnerId, month, amountMinor: invoice.amount_minor, requestId: invoice.request_id,
     expiresAt: new Date(invoice.invoice_expiry).toISOString(),

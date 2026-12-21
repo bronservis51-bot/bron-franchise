@@ -14,16 +14,16 @@ import { operationId } from './yookassa-checkout.mjs';
 export async function royaltyQueue(db) {
   const { rows } = await db.query(`
     with scope as (
-      select p.id, s.starts_month, count(l.id) as sites,
+      select p.id, s.starts_month, s.revision, count(l.id) as sites,
         (least(app_private.current_month(), min(date_trunc('month', app_private.local_today(l.id))::date))
           - interval '1 month')::date as last_month
       from public.partner p
       left join app_private.royalty_invoice_pilot s on s.partner_id=p.id
       left join public.location l on l.partner_id=p.id
       where p.status='active' and p.currency='RUB' and not p.is_demo
-      group by p.id,s.starts_month
+      group by p.id,s.starts_month,s.revision
     )
-    select p.id, p.starts_month is not null as enrolled,
+    select p.id, p.starts_month is not null as enrolled, p.revision,
       to_char(w.month,'YYYY-MM') as month, w.debt_minor::text as amount,
       case when p.sites=0 then 'no_sites'
            when p.starts_month>p.last_month then 'not_started'
@@ -116,7 +116,10 @@ export async function runRoyaltyCycle(db, config, connect) {
     if (busy.has(row.id)) continue;
     if (row.state !== 'ready') { count(row.state); continue; }
     if (!row.enrolled) { count('outside_pilot'); continue; }
-    const profile = byPartner.get(row.id);
+    // The initial cohort still needs both lists. A manager can explicitly enroll
+    // a partner via the audited command, but only in a valid automatic service.
+    const profile = byPartner.get(row.id) ??
+      (automatic && row.revision > 0 ? { mode: 'full_payment' } : undefined);
     if (!profile || (pilot && (row.month !== config.month || row.amount !== config.amountMinor))) {
       count('review');
       continue;
