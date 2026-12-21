@@ -1,3 +1,4 @@
+import { RoyaltyBilling } from './RoyaltyBilling';
 // Роялти: сводная таблица по всем франчайзи. По умолчанию — весь неоплаченный долг; фильтр — конкретный месяц. Выгрузка в Excel.
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -26,7 +27,7 @@ export function RoyaltyPage() {
   return (
     <>
       <PageHeader title="Роялти" sub={all ? 'Долги за закрытые месяцы и без указанного периода.' : `Роялти за ${monthLabel(month)}.`}
-        actions={<Button variant="primary" disabled={!q.data} loading={exp.isPending} onClick={() => exp.mutate()}><Download size={16} aria-hidden />Скачать Excel</Button>} />
+        actions={<><RoyaltyBilling /><Button variant="primary" disabled={!q.data} loading={exp.isPending} onClick={() => exp.mutate()}><Download size={16} aria-hidden />Скачать Excel</Button></>} />
       <div className="row" style={{ marginBottom: 16 }}>
         <label htmlFor="roy-period" className="faint">Период</label>
         <Select id="roy-period" value={month} onChange={(e) => setMonth(e.target.value)} style={{ maxWidth: 260 }}>

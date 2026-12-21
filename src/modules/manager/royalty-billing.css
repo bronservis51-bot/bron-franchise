@@ -1,0 +1,11 @@
+.billing-dialog { --dialog-width: 38rem; }
+.billing-body, .billing-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.billing-row { border-top: 1px solid var(--border); padding-block: .9rem .25rem; gap: .5rem; }
+.billing-body p { margin: 0; }
+.billing-body summary { cursor: pointer; font-weight: 600; }
+.billing-name { display: flex; align-items: center; gap: .7rem; }
+.billing-name input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; }
+.billing-dialog .btn { max-width: 100%; white-space: normal; overflow-wrap: normal; }
+.billing-body .billing-name strong { min-width: 0; }
+.billing-body input[type="month"] { display: block; min-width: 0; width: 100%; }
+.billing-state { line-height: 1.55; }

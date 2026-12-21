@@ -1,3 +1,4 @@
+import { RoyaltyBilling } from './RoyaltyBilling';
 // Роялти одного франчайзи: помесячно (выручка, ставка, начислено, оплачено, долг), оплаты, прошлые долги, ставка.
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -57,6 +58,7 @@ export function RoyaltyPartnerPage() {
             <PageHeader back={{ to: '/royalty', label: 'Роялти' }} title={r.partner_name}
               sub={<span className="row"><span>ставка {pct(r.rate_bp)}</span><Link to={`/partners/${r.partner_id}`}>карточка франчайзи</Link></span>}
               actions={<>
+                {r.currency === 'RUB' && <RoyaltyBilling partner={id} />}
                 <Button variant="primary" onClick={() => setPay({})}><Wallet size={16} aria-hidden />Отметить оплату</Button>
                 <Button onClick={() => setFix(monthStart())}><PencilLine size={16} aria-hidden />Исправить начисление</Button>
                 <Button onClick={() => setManual(true)}><Plus size={16} aria-hidden />Прошлый долг</Button>
