@@ -47,6 +47,21 @@ it('передаёт точную сумму рублями и сохраняе�
   });
 });
 
+it('5.5 — принимает совпадающую итоговую цену ЮKassa и отклоняет расхождение даже на копейку', async () => {
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  request.mockResolvedValueOnce(Response.json(shop));
+  const sandbox = await connectYooKassaSandbox({ ...config, request });
+  const read = () => sandbox.read({ invoiceId: invoice.id, amountMinor: '14731' });
+  const reply = (price: typeof amount, discount_price: typeof amount) =>
+    Response.json({ ...invoice, cart: [{ quantity: '1.000', price, discount_price }] });
+  request.mockResolvedValueOnce(reply(amount, amount));
+  await expect(read()).resolves.toMatchObject({ status: 'pending', payment_url: paymentUrl });
+  request.mockResolvedValueOnce(reply(amount, { ...amount, value: '147.30' }));
+  await expect(read()).rejects.toThrow('Сумма или валюта');
+  request.mockResolvedValueOnce(reply({ ...amount, value: '147.32' }, amount));
+  await expect(read()).rejects.toThrow('Сумма или валюта');
+});
+
 it('сверяет сумму, магазин и принадлежность оплаты к тому же тестовому счёту', async () => {
   const paidInvoice = { ...invoice, status: 'succeeded', payment_details: { id: 'payment-fixture' }, delivery_method: undefined };
   const payment = {

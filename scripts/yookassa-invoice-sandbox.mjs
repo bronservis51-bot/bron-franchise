@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { checkAmount, connectYooKassaMerchant, operationId, payLink, providerId, rubles } from './yookassa-checkout.mjs';
+import { checkAmount, checkInvoiceCart, connectYooKassaMerchant, operationId, payLink, providerId, rubles } from './yookassa-checkout.mjs';
 
 const sandboxPurpose = 'bron_royalty_sandbox';
 
@@ -14,11 +14,7 @@ export async function connectYooKassaSandbox({ shopId, secret, request = fetch, 
         !['pending', 'succeeded', 'canceled'].includes(invoice.status)) {
       throw new Error('ЮKassa не подтвердила тестовый счёт по роялти');
     }
-    const [item] = Array.isArray(invoice.cart) ? invoice.cart : [];
-    if (invoice.cart?.length !== 1 || Number(item?.quantity) !== 1 || item.discount_price) {
-      throw new Error('Ответ ЮKassa не соответствует одной позиции тестового счёта');
-    }
-    checkAmount(item.price, expectedAmount);
+    checkInvoiceCart(invoice.cart, expectedAmount);
     const result = { id: invoice.id, status: invoice.status, amount: expectedAmount };
     if (invoice.status === 'pending') {
       result.payment_url = payLink(invoice.delivery_method?.type === 'self' ? invoice.delivery_method.url : null);

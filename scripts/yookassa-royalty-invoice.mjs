@@ -1,5 +1,5 @@
 import {
-  checkAmount, connectYooKassaMerchant, operationId, payLink, providerId, receiptCustomer, royaltyReceipt, rubles,
+  checkInvoiceCart, connectYooKassaMerchant, operationId, payLink, providerId, receiptCustomer, royaltyReceipt, rubles,
 } from './yookassa-checkout.mjs';
 
 const prefix = 'invoice:';
@@ -40,15 +40,13 @@ export async function connectRoyaltyInvoices({ shopId, secret, request, receiptP
         },
       });
     }
-    const item = Array.isArray(invoice?.cart) && invoice.cart.length === 1 && invoice.cart[0];
     if (typeof invoice?.id !== 'string' || !providerId.test(invoice.id) ||
         (paymentId && prefix + invoice.id !== paymentId) ||
         invoice.metadata?.request_id !== requestId || invoice.metadata?.purpose !== purpose ||
-        !['pending', 'canceled', 'succeeded'].includes(invoice.status) ||
-        Number(item?.quantity) !== 1 || item.discount_price != null) {
+        !['pending', 'canceled', 'succeeded'].includes(invoice.status)) {
       throw new Error('ЮKassa не подтвердила счёт роялти');
     }
-    checkAmount(item.price, amount);
+    checkInvoiceCart(invoice.cart, amount);
     const result = { id: prefix + invoice.id, status: invoice.status };
     if (invoice.status === 'pending') {
       if (!Number.isFinite(Date.parse(invoice.expires_at))) throw new Error('Нет срока действия счёта');
