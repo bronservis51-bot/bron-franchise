@@ -25,7 +25,36 @@ export function payLink(value) {
   throw new Error('ЮKassa не вернула ссылку на оплату');
 }
 
-export async function connectYooKassaMerchant({ shopId, secret, test, request = fetch }) {
+// A single approved recipient and period per pilot. Never take the contact
+// from a cashier, the browser session or another participant's payment.
+function receiptCustomer(profile) {
+  if (profile?.mode !== 'full_payment' || typeof profile.month !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(profile.month ?? '')) return;
+  const { email, phone } = profile;
+  if (!phone && typeof email === 'string' && email.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return { email };
+  if (!email && typeof phone === 'string' && /^[1-9]\d{9,14}$/.test(phone)) return { phone };
+}
+
+function royaltyReceipt(customer, month, amount) {
+  const date = new Date(month + '-01T00:00:00Z');
+  const label = date.toLocaleString('ru-RU', { month: 'long', timeZone: 'UTC' });
+  return {
+    customer,
+    items: [{
+      description: 'Оплата роялти за ' + label + ' ' + month.slice(0, 4),
+      quantity: '1.00', amount, vat_code: 7,
+      payment_subject: 'intellectual_activity', payment_mode: 'full_payment',
+    }],
+  };
+}
+
+export function pilotReceiptProfile(env) {
+  return {
+    partnerId: env.ROYALTY_RECEIPT_PARTNER_ID, month: env.ROYALTY_RECEIPT_MONTH,
+    mode: env.ROYALTY_RECEIPT_MODE, email: env.ROYALTY_RECEIPT_EMAIL, phone: env.ROYALTY_RECEIPT_PHONE,
+  };
+}
+
+export async function connectYooKassaMerchant({ shopId, secret, test, request = fetch, receiptProfile }) {
   if (!/^\d+$/.test(shopId ?? '') || typeof test !== 'boolean' ||
       typeof secret !== 'string' || !secret.startsWith(test ? 'test_' : 'live_')) {
     throw new Error(test ? 'Нужны реквизиты тестового магазина ЮKassa' : 'Нужны реквизиты рабочего магазина ЮKassa');
@@ -67,23 +96,36 @@ export async function connectYooKassaMerchant({ shopId, secret, test, request = 
     currency_mismatch: shop.currency !== undefined && shop.currency !== 'RUB',
     receipts,
   };
-  // The current checkout does not send a receipt. Keep polling previous payments
-  // if the merchant changes settings after a link has been issued.
-  const canCreate = checks.bank_card && !checks.currency_mismatch &&
-    ['disabled', 'not_configured'].includes(checks.receipts);
+  const customer = receiptCustomer(receiptProfile);
+  const receiptMonth = receiptProfile?.month;
+  const receiptPartner = receiptProfile?.partnerId;
+  const supportsReceipts = shop.fiscalization?.provider === 'business_ru' &&
+    shop.fiscalization.enabled === true && shop.fiscalization_enabled !== false;
+  const canCreate = checks.bank_card && !checks.currency_mismatch && (receiptProfile === undefined
+    ? ['disabled', 'not_configured'].includes(checks.receipts)
+    : Boolean(customer && supportsReceipts && operationId.test(receiptPartner ?? '')));
 
-  async function checkout({ amountMinor, requestId, paymentId }) {
+  function matchesReceipt(partnerId, month) {
+    return Boolean(customer && month === receiptMonth && (test || partnerId === receiptPartner));
+  }
+
+  async function checkout({ amountMinor, requestId, paymentId, partnerId, month }) {
     if (!operationId.test(requestId ?? '')) throw new Error('Укажите UUID операции');
     if (paymentId !== undefined && (typeof paymentId !== 'string' || !providerId.test(paymentId))) {
       throw new Error('Укажите идентификатор оплаты');
     }
     const amount = rubles(amountMinor);
     if (!test && !paymentId && !canCreate) throw new Error('Проверьте приём карт, валюту и настройки чеков ЮKassa');
+    if (!paymentId && receiptProfile !== undefined && !matchesReceipt(partnerId, month)) {
+      throw new Error('Проверьте получателя, месяц и параметры чека роялти');
+    }
+    const receipt = !paymentId && customer ? royaltyReceipt(customer, receiptMonth, amount) : undefined;
     const payment = paymentId ? await call(`/payments/${paymentId}`) : await call('/payments', {
       key: requestId,
       body: {
         amount, capture: true, payment_method_data: { type: 'bank_card' },
-        description: test ? 'Тестовая оплата роялти' : 'Оплата роялти',
+        description: test ? 'Тестовая оплата роялти' : (receipt?.items[0].description ?? 'Оплата роялти'),
+        receipt,
         confirmation: { type: 'redirect', return_url: 'https://app.bronservis.ru/#/' },
         metadata: { purpose, request_id: requestId },
       },
@@ -99,11 +141,17 @@ export async function connectYooKassaMerchant({ shopId, secret, test, request = 
     if (payment.status === 'pending') {
       result.payment_url = payLink(payment.confirmation?.type === 'redirect' ? payment.confirmation.confirmation_url : null);
     }
-    if (payment.status === 'succeeded') result.paid_at = payment.captured_at;
+    if (payment.status === 'succeeded') {
+      result.paid_at = payment.captured_at;
+      if (payment.receipt_registration !== undefined || receiptProfile !== undefined) {
+        result.receipt_registration = ['pending', 'succeeded', 'canceled'].includes(payment.receipt_registration)
+          ? payment.receipt_registration : 'unknown';
+      }
+    }
     return result;
   }
 
-  return { call, checkout, checks, canCreate };
+  return { call, checkout, checks, canCreate, matchesReceipt };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -113,9 +161,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else {
     try {
       const { checks, canCreate } = await connectYooKassaMerchant({
+        receiptProfile: pilotReceiptProfile(process.env),
         shopId: process.env.YOOKASSA_LIVE_SHOP_ID, secret: process.env.YOOKASSA_LIVE_SECRET, test: false,
       });
-      console.log(JSON.stringify({ live_shop_verified: true, ...checks }));
+      console.log(JSON.stringify({ live_shop_verified: true, pilot_receipt_ready: canCreate, ...checks }));
       if (!canCreate) process.exitCode = 2;
     } catch {
       console.error('Не удалось проверить рабочий магазин. Проверьте подключение и реквизиты в хранилище.');

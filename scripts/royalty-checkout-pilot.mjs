@@ -5,7 +5,7 @@ import { databaseConfig } from './database-config.mjs';
 import { loadEnv, need } from './env.mjs';
 import { syncRoyaltyCheckout } from './royalty-checkout-sync.mjs';
 import { previewRoyaltyInvoice } from './royalty-invoice-preview.mjs';
-import { connectYooKassaMerchant } from './yookassa-checkout.mjs';
+import { connectYooKassaMerchant, pilotReceiptProfile } from './yookassa-checkout.mjs';
 
 export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider) {
   const preview = await previewRoyaltyInvoice(db, partnerId, month);
@@ -25,6 +25,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider) {
   if (!preview.ready_to_issue) return { status: 'not_ready' };
   if (scope.status === 'paid' || (scope.status === 'preparing' && !scope.within_window)) return { status: 'review' };
   if (provider.canCreate === false) return { status: 'shop_settings_review' };
+  if (provider.matchesReceipt && !provider.matchesReceipt(partnerId, month)) return { status: 'receipt_review' };
   if (scope.status === 'canceled') {
     // The old payment is confirmed canceled. Renew with a distinct idempotency key.
     await db.query(`
@@ -52,7 +53,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider) {
   if (!invoice) return { status: 'waiting' };
   if (invoice.amount_minor !== preview.amount_minor) return { status: 'review' };
 
-  const payment = await provider.checkout({ amountMinor: invoice.amount_minor, requestId: invoice.request_id });
+  const payment = await provider.checkout({ partnerId, month, amountMinor: invoice.amount_minor, requestId: invoice.request_id });
   if (payment.status !== 'pending') return syncRoyaltyCheckout(db, provider, invoice.id, payment.id);
 
   await db.query(`
@@ -79,6 +80,9 @@ async function main() {
     if (!values.run) await db.query('begin read only');
     const provider = values.run ? await connectYooKassaMerchant({
       shopId: need('YOOKASSA_LIVE_SHOP_ID'), secret: need('YOOKASSA_LIVE_SECRET'), test: false,
+      // Always require an explicit receipt setup for this pilot. A missing
+      // profile must not switch it to the legacy no-receipt checkout.
+      receiptProfile: pilotReceiptProfile(process.env),
     }) : undefined;
     const result = await runRoyaltyCheckoutPilot(db, values.partner, values.month, provider);
     if (!values.run) await db.query('commit');

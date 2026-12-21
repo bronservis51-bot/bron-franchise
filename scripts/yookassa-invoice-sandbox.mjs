@@ -4,8 +4,10 @@ import { checkAmount, connectYooKassaMerchant, operationId, payLink, providerId,
 
 const sandboxPurpose = 'bron_royalty_sandbox';
 
-export async function connectYooKassaSandbox({ shopId, secret, request = fetch }) {
-  const { call, checkout } = await connectYooKassaMerchant({ shopId, secret, test: true, request });
+export async function connectYooKassaSandbox({ shopId, secret, request = fetch, receiptMonth }) {
+  const receiptProfile = receiptMonth === undefined ? undefined
+    : { month: receiptMonth, mode: 'full_payment', email: 'royalty-test@example.com' };
+  const { call, checkout } = await connectYooKassaMerchant({ shopId, secret, test: true, request, receiptProfile });
 
   async function inspect(invoice, expectedAmount) {
     if (typeof invoice?.id !== 'string' || !providerId.test(invoice.id) || invoice.metadata?.purpose !== sandboxPurpose ||
@@ -73,7 +75,7 @@ export async function connectYooKassaSandbox({ shopId, secret, request = fetch }
 async function main() {
   const { values } = parseArgs({ options: {
     invoice: { type: 'string' }, request: { type: 'string' }, expires: { type: 'string' }, amount: { type: 'string' },
-    checkout: { type: 'boolean' }, payment: { type: 'string' },
+    'receipt-month': { type: 'string' }, checkout: { type: 'boolean' }, payment: { type: 'string' },
   } });
   if (values.checkout && (values.invoice || values.expires || !values.request)) {
     throw new Error('Для --checkout укажите --request, --amount и, при сверке, --payment');
@@ -81,9 +83,11 @@ async function main() {
   if (!values.checkout && (values.payment || (values.invoice ? values.request || values.expires : !values.request || !values.expires))) {
     throw new Error('Укажите --invoice для сверки или --request и --expires для выставления тестового счёта');
   }
-  const sandbox = await connectYooKassaSandbox({ shopId: process.env.YOOKASSA_TEST_SHOP_ID, secret: process.env.YOOKASSA_TEST_SECRET });
+  const receiptMonth = values['receipt-month'];
+  if (receiptMonth !== undefined && !values.checkout) throw new Error('Для чека нужен режим --checkout');
+  const sandbox = await connectYooKassaSandbox({ receiptMonth, shopId: process.env.YOOKASSA_TEST_SHOP_ID, secret: process.env.YOOKASSA_TEST_SECRET });
   if (values.checkout) {
-    const data = await sandbox.checkout({ amountMinor: values.amount, requestId: values.request, paymentId: values.payment });
+    const data = await sandbox.checkout({ month: receiptMonth, amountMinor: values.amount, requestId: values.request, paymentId: values.payment });
     console.log(JSON.stringify(data));
     return;
   }
