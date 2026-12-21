@@ -119,9 +119,11 @@ export async function runRoyaltyCycle(db, config, connect) {
       continue;
     }
     try {
-      const provider = await connect({ ...profile, month: row.month });
+      const forCard = email => connect(email
+        ? { partnerId: row.id, month: row.month, mode: profile.mode, email }
+        : {});
       // Re-read the live ledger immediately before reserving this amount.
-      record(await runRoyaltyCheckoutPilot(db, row.id, row.month, provider, row.amount));
+      record(await runRoyaltyCheckoutPilot(db, row.id, row.month, forCard, row.amount));
     } catch { count('issue_error'); }
   }
   return { mode: config.mode, counts };
