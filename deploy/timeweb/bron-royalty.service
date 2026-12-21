@@ -1,0 +1,20 @@
+[Unit]
+Description=Reconcile Bron royalty payments and prepare eligible payment links
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/bron/royalty
+LoadCredentialEncrypted=bron-yookassa:/etc/bron-franchise/bron-yookassa.cred
+LoadCredentialEncrypted=bron-royalty-db:/etc/bron-franchise/bron-royalty-db.cred
+LoadCredentialEncrypted=bron-royalty-profiles:/etc/bron-franchise/bron-royalty-profiles.cred
+ExecStart=/opt/bron/node-v22.23.5-linux-x64/bin/node scripts/royalty-checkout-cycle.mjs --run
+TimeoutStartSec=4min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+LimitCORE=0
+UMask=0077

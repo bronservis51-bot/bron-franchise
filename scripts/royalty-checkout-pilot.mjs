@@ -7,7 +7,7 @@ import { syncRoyaltyCheckout } from './royalty-checkout-sync.mjs';
 import { previewRoyaltyInvoice } from './royalty-invoice-preview.mjs';
 import { connectYooKassaMerchant, pilotReceiptProfile } from './yookassa-checkout.mjs';
 
-export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider) {
+export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, expectedAmount) {
   const preview = await previewRoyaltyInvoice(db, partnerId, month);
   const period = `${month}-01`;
   const params = [partnerId, period];
@@ -26,30 +26,48 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider) {
   if (scope.status === 'paid' || (scope.status === 'preparing' && !scope.within_window)) return { status: 'review' };
   if (provider.canCreate === false) return { status: 'shop_settings_review' };
   if (provider.matchesReceipt && !provider.matchesReceipt(partnerId, month)) return { status: 'receipt_review' };
-  if (scope.status === 'canceled') {
-    // The old payment is confirmed canceled. Renew with a distinct idempotency key.
-    await db.query(`
-      update app_private.royalty_invoice i
-        set status='preparing', amount_minor=$3, checkout_request_id=gen_random_uuid(),
-            provider_reference=null, expires_at=now()+interval '20 minutes'
-      where i.partner_id=$1 and i.month=$2 and i.status='canceled' and i.provider_reference=$4
-        and i.expires_at<=now()
-        and exists (select 1 from app_private.royalty_invoice_pilot where partner_id=i.partner_id and starts_month<=i.month)
-    `, [...params, preview.amount_minor, scope.provider_reference]);
-  } else if (!scope.id) {
-    await db.query(`
-      insert into app_private.royalty_invoice(partner_id,month,amount_minor,expires_at)
-      select $1, $2, $3, now()+interval '20 minutes' from app_private.royalty_invoice_pilot
-      where partner_id=$1 and starts_month<=$2 on conflict (partner_id,month) do nothing
-    `, [...params, preview.amount_minor]);
-  }
+  // Serialize the last balance check with manual payments, but never hold
+  // a database transaction open while contacting the payment provider.
+  await db.query('begin');
+  let invoice;
+  try {
+    await db.query('select app_private.royalty_month_lock($1,$2)', params);
+    const latest = await previewRoyaltyInvoice(db, partnerId, month);
+    if (!latest.ready_to_issue || latest.amount_minor !== preview.amount_minor ||
+        (expectedAmount !== undefined && expectedAmount !== latest.amount_minor)) {
+      await db.query('rollback');
+      return { status: 'review' };
+    }
+    if (scope.status === 'canceled') {
+      // The old payment is confirmed canceled. Renew with a distinct idempotency key.
+      await db.query(`
+        update app_private.royalty_invoice i
+          set status='preparing', amount_minor=$3, checkout_request_id=gen_random_uuid(),
+              provider_reference=null, expires_at=now()+interval '20 minutes'
+        where i.partner_id=$1 and i.month=$2 and i.status='canceled' and i.provider_reference=$4
+          and i.expires_at<=now()
+          and exists (select 1 from app_private.royalty_invoice_pilot where partner_id=i.partner_id and starts_month<=i.month)
+      `, [...params, preview.amount_minor, scope.provider_reference]);
+    } else if (!scope.id) {
+      await db.query(`
+        insert into app_private.royalty_invoice(partner_id,month,amount_minor,expires_at)
+        select $1, $2, $3, now()+interval '20 minutes' from app_private.royalty_invoice_pilot
+        where partner_id=$1 and starts_month<=$2 on conflict (partner_id,month) do nothing
+      `, [...params, preview.amount_minor]);
+    }
 
-  const { rows: [invoice] } = await db.query(`
-    select id, amount_minor::text, coalesce(checkout_request_id,id) as request_id
-    from app_private.royalty_invoice i
-    where i.partner_id=$1 and i.month=$2 and i.status='preparing' and i.expires_at>now()
-      and exists (select 1 from app_private.royalty_invoice_pilot where partner_id=i.partner_id and starts_month<=i.month)
-  `, params);
+    const { rows } = await db.query(`
+      select id, amount_minor::text, coalesce(checkout_request_id,id) as request_id
+      from app_private.royalty_invoice i
+      where i.partner_id=$1 and i.month=$2 and i.status='preparing' and i.expires_at>now()
+        and exists (select 1 from app_private.royalty_invoice_pilot where partner_id=i.partner_id and starts_month<=i.month)
+    `, params);
+    invoice = rows[0];
+    await db.query('commit');
+  } catch (error) {
+    await db.query('rollback');
+    throw error;
+  }
   if (!invoice) return { status: 'waiting' };
   if (invoice.amount_minor !== preview.amount_minor) return { status: 'review' };
 
