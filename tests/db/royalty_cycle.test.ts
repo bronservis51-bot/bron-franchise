@@ -219,3 +219,50 @@ it('5.5 — отказ API счетов не создаёт прямой пла�
   await expect(provider.checkout(operation)).rejects.toThrow('403');
   expect(calls).toEqual(['/v3/me','/v3/me','/v3/invoices']);
 });
+
+it('5.5 — одновременный запуск для десяти участников без пилотной оплаты, два исключения', async () => {
+  const local = await createTestDb({ users: false });
+  try {
+    const partners: string[] = [];
+    for (let n = 0; n < 12; n++) {
+      const [{id}] = await local.admin<{id:string}>(`insert into public.partner(code,name,country,currency,contact_email)
+        values ($1,$1,'RU','RUB',$2) returning id`, ['AUTO'+n, 'billing'+n+'@example.org']);
+      partners.push(id);
+      const [point] = await local.admin<{id:string}>(`insert into public.location(code,name,partner_id,city,timezone,currency,opened_on)
+        values ($1,$1,$2,'Мурманск','Europe/Moscow','RUB',app_private.current_month()-1) returning id`, ['AUTO'+n,id]);
+      await local.admin(`insert into public.daily_revenue(partner_id,location_id,day,currency,cash_minor)
+        values ($1,$2,app_private.current_month()-1,'RUB',100000)`, [id,point.id]);
+      if (n !== 11) await local.admin('insert into app_private.royalty_invoice_pilot(partner_id,starts_month) values ($1,$2)',
+        [id,month+'-01']);
+    }
+    const group = partners.slice(0,10);
+    const profiles = group.map(partnerId => ({partnerId,mode:'full_payment'}));
+    const cfg = {mode:'automatic',profiles};
+    const issued = new Set<string>();
+    const open = async (profile:{partnerId?:string,email?:string}) => ({
+      checkout: async ({paymentId,requestId,partnerId}:{paymentId?:string,requestId:string,partnerId:string}) => {
+        if (paymentId) return {id:paymentId,status:'pending'};
+        expect(group).toContain(partnerId);
+        expect(profile.partnerId).toBe(partnerId);
+        expect(profile.email).toBe('billing'+partners.indexOf(partnerId)+'@example.org');
+        issued.add(partnerId);
+        return {id:requestId,status:'pending',payment_url:'https://yookassa.ru/my/i/fixture/a'};
+      },
+    });
+    for (const invalid of [[],[...profiles,profiles[0]],[{partnerId:group[0]}]]) {
+      await expect(runRoyaltyCycle(local.db,{...cfg,profiles:invalid},open)).resolves.toMatchObject({mode:'sync_only'});
+    }
+    await local.admin('update app_private.royalty_invoice_pilot set starts_month=app_private.current_month()');
+    await expect(runRoyaltyCycle(local.db,cfg,open)).resolves.toMatchObject({counts:{not_started:11}});
+    expect(issued.size).toBe(0);
+    await local.admin('update app_private.royalty_invoice_pilot set starts_month=$1',[month+'-01']);
+    // One excluded partner has enrollment only, the other only a profile.
+    const extra = {partnerId:partners[11],mode:'full_payment'};
+    const first = await runRoyaltyCycle(local.db,{...cfg,profiles:[...profiles,extra]},open);
+    expect(first).toMatchObject({mode:'automatic',counts:{pending:10,review:1,outside_pilot:1}});
+    expect(issued).toEqual(new Set(group));
+    await runRoyaltyCycle(local.db,cfg,open);
+    expect(await local.admin('select id from app_private.royalty_invoice')).toHaveLength(10);
+    expect(await local.admin('select id from public.royalty_payment where partner_id=any($1::uuid[])',[partners])).toHaveLength(0);
+  } finally { await local.db.close(); }
+},180000);

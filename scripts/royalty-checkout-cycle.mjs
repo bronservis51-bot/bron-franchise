@@ -102,9 +102,12 @@ export async function runRoyaltyCycle(db, config, connect) {
     profiles.every(p => typeof p?.partnerId === 'string' && operationId.test(p.partnerId));
   const pilot = config.mode === 'pilot' && profiles.length === 1 &&
     typeof config.amountMinor === 'string' && /^[1-9]\d*$/.test(config.amountMinor);
+  // Explicit opt-in for the approved group. Both the server profile and
+  // enrollment in the database are still required for each new invoice.
+  const automatic = config.mode === 'automatic' && profiles.every(p => p?.mode === 'full_payment');
   const network = config.mode === 'network';
   const candidates = queue.some(row => row.enrolled && row.state === 'ready' && !busy.has(row.id) && byPartner.has(row.id));
-  if (!valid || (!pilot && !network) || (network && candidates &&
+  if (!valid || (!pilot && !network && !automatic) || (network && candidates &&
       !(await rolloutVerified(db, config, reader ?? await connect({}))))) {
     return { mode: 'sync_only', counts };
   }
