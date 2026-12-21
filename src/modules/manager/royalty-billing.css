@@ -9,3 +9,17 @@
 .billing-body .billing-name strong { min-width: 0; }
 .billing-body input[type="month"] { display: block; min-width: 0; width: 100%; }
 .billing-state { line-height: 1.55; }
+
+.billing-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; min-width: 0; flex: 1; }
+.billing-heading strong { flex: 1 1 10rem; min-width: 0; font-weight: 650; }
+.billing-mode { border-radius: .5rem; padding: .2rem .5rem; background: var(--surface-2); color: var(--text-2); font-weight: 550; font-size: .82rem; }
+.billing-details > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .6rem; align-items: center; min-height: 44px; list-style: none; }
+.billing-details > summary::-webkit-details-marker { display: none; }
+.billing-details > summary > svg { color: var(--text-3); }
+.billing-details[open] > summary > svg { transform: rotate(180deg); }
+.billing-details .billing-state { grid-column: 1 / -1; color: var(--text-2); font-size: .875rem; font-weight: 450; }
+.billing-details .billing-state strong { font-weight: 500; }
+.billing-terms { display: grid; gap: .25rem; padding: .65rem 0; color: var(--text-2); font-size: .875rem; }
+.billing-history { margin-top: .75rem; font-size: .9rem; }
+.billing-history > summary { color: var(--link); }
+.billing-row > .btn { justify-self: start; }

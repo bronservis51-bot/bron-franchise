@@ -67,9 +67,14 @@ export function sumMinor(values: MinorInput[]): bigint {
   return values.reduce<bigint>((acc, v) => acc + toBigInt(v), 0n);
 }
 
+/** В сводке сначала рубли, остальные валюты сохраняют исходный порядок. */
+export function rublesFirst<T>(rows: Iterable<T>, currency: (row: T) => string): T[] {
+  return [...rows].sort((a, b) => Number(currency(b) === 'RUB') - Number(currency(a) === 'RUB'));
+}
+
 /** Суммы разных валют не складываются (ROY-08): группировка по валюте. */
 export function groupByCurrency<T>(items: T[], currency: (x: T) => string, amount: (x: T) => MinorInput): Map<string, bigint> {
   const m = new Map<string, bigint>();
   for (const x of items) m.set(currency(x), (m.get(currency(x)) ?? 0n) + toBigInt(amount(x)));
-  return m;
+  return new Map(rublesFirst(m, ([code]) => code));
 }

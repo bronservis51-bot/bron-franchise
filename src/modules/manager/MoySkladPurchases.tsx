@@ -91,8 +91,10 @@ export function MoySkladPurchaseLinkNotice({ partnerId, locations }: { partnerId
 
   return <>
     <div className="partner-purchase-notice">
-      <Alert tone="warning" title="Контрагент МойСклад не указан"
-        action={<Button size="sm" onClick={() => setAdding(true)}>Указать ссылку</Button>} />
+      <Alert tone="warning" title="Не указан контрагент для закупок"
+        action={<Button size="sm" onClick={() => setAdding(true)}>Указать ссылку</Button>}>
+        Для загрузки закупок нужна карточка контрагента в МойСклад. Персональная ссылка открывает магазин для заказов.
+      </Alert>
     </div>
     {adding && <LinkDialog partnerId={partnerId} locations={locations} refresh={refresh} onClose={() => setAdding(false)} />}
   </>;

@@ -54,7 +54,7 @@ export function dailyPlansFixture(params: URLSearchParams, primary: Point, secon
     if (name === 'revenue_daily_plans') return Response.json(points.filter(p => (args.p_locations as string[]).includes(p.id)).map(p => report(p, selected)));
     if (name === 'revenue_plan_suggestions') return Response.json(points.map(p => ({ location_id: p.id, location_name: p.name,
       currency: p.currency, partner_name: 'Тестовый франчайзи', current_plan_minor: report(p, selected).plan_minor,
-      workdays: report(p, selected).days.filter(d => d.working).length, proposed_minor: '86800000' })));
+      workdays: report(p, selected).days.filter(d => d.working).length, proposed_minor: params.has('incomplete') && p.id === secondary.id ? null : '86800000' })));
     if (name === 'revenue_daily_plans_save') {
       for (const draft of args.p_plans as Draft[]) drafts.set(`${draft.location_id}:${selected}`, draft);
       window.dispatchEvent(new CustomEvent('qa:plan-save', { detail: args }));
