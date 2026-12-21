@@ -119,7 +119,7 @@ it('5.5 — одноразовый счёт учитывается один ра
     }
     const metadata = { purpose: 'bron_royalty_checkout', request_id: requestId };
     if (path === '/v3/invoices' || path === '/v3/invoices/in-fixture') {
-      return Response.json({ id: 'in-fixture', status: state, metadata, cart: [{ quantity: 1, price: amount }],
+      return Response.json({ id: 'in-fixture', status: state, metadata, cart: [{ quantity: 1, price: amount, discount_price: amount }],
         expires_at: expiry, delivery_method: { type: 'self', url: link },
         payment_details: state === 'succeeded' ? { id: 'p-fixture', status: state } : undefined, ...invoiceOverride });
     }
@@ -143,6 +143,8 @@ it('5.5 — одноразовый счёт учитывается один ра
   state = 'succeeded';
   const payments = () => db.admin('select amount_minor::text from public.royalty_payment where partner_id=$1',[partnerId]);
   for (invoiceOverride of [{ id:'another' }, { metadata:{} }, { cart:[{ quantity:2, price:amount }] },
+    { cart:[{ quantity:1, price:amount, discount_price:{ ...amount, value:'69.99' } }] },
+    { cart:[{ quantity:1, price:amount, discount_price:{ ...amount, currency:'USD' } }] },
     { cart:[{ quantity:1, price:{...amount, currency:'USD'} }] }, { payment_details:{id:'p-fixture',status:'pending'} }]) {
     await expect(run()).resolves.toMatchObject({ counts:{ sync_error:1 } });
     expect(await payments()).toEqual([]);

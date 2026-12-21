@@ -16,6 +16,17 @@ export function checkAmount(amount, expected) {
   }
 }
 
+// YooKassa can include discount_price even when no discount was requested.
+// An invoice must still cover the exact balance in the same currency.
+export function checkInvoiceCart(cart, amount) {
+  const item = Array.isArray(cart) && cart.length === 1 && cart[0];
+  if (!item || !/^(?:1|1\.0+)$/.test(String(item.quantity))) {
+    throw new Error('В счёте должна быть одна позиция с количеством 1');
+  }
+  checkAmount(item.price, amount);
+  if (item.discount_price != null) checkAmount(item.discount_price, amount);
+}
+
 export function payLink(value) {
   try {
     const url = new URL(value);
