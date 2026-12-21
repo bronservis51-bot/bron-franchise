@@ -8,7 +8,34 @@ import { previewRoyaltyInvoice } from './royalty-invoice-preview.mjs';
 import { connectRoyaltyInvoices } from './yookassa-royalty-invoice.mjs';
 import { pilotReceiptProfile } from './yookassa-checkout.mjs';
 
-export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, expectedAmount) {
+// Use only the primary number on this partner's card. Never infer a
+// recipient from the logged-in user, an employee or an old profile.
+export function receiptPhone(value, country) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!/^\+?[\d\s().-]+$/.test(raw)) return;
+  let digits = raw.replace(/\D/g, '');
+  if (country === 'RU') {
+    if (!raw.startsWith('+')) {
+      if (digits.length === 10) digits = '7' + digits;
+      else if (/^8\d{10}$/.test(digits)) digits = '7' + digits.slice(1);
+    }
+    if (!/^7\d{10}$/.test(digits)) return;
+  } else if (!raw.startsWith('+')) return;
+  if (/^[1-9]\d{9,14}$/.test(digits)) return digits;
+}
+
+async function currentPhone(db, params) {
+  const { rows: [card] } = await db.query(`
+    select p.contact_phone, p.country
+    from public.partner p
+    left join app_private.royalty_invoice i on i.partner_id=p.id and i.month=$2
+    where p.id=$1 and p.status='active' and not p.is_demo and p.currency='RUB'
+      and (i.status is distinct from 'preparing' or p.updated_at <= i.expires_at - interval '20 minutes')
+  `, params);
+  return receiptPhone(card?.contact_phone, card?.country);
+}
+
+export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, expectedAmount) {
   const preview = await previewRoyaltyInvoice(db, partnerId, month);
   const period = `${month}-01`;
   const params = [partnerId, period];
@@ -18,13 +45,16 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, ex
     from (select 1) scope
     left join app_private.royalty_invoice i on i.partner_id=$1 and i.month=$2
   `, params);
-  if (!provider) return { ...preview, enrolled: scope.enrolled, invoice_status: scope.status };
+  if (!connect) return { ...preview, enrolled: scope.enrolled, invoice_status: scope.status };
 
   // Settle already issued links even after opting the participant out.
-  if (scope.status === 'pending') return syncRoyaltyCheckout(db, provider, scope.id);
+  if (scope.status === 'pending') return syncRoyaltyCheckout(db, await connect(), scope.id);
   if (!scope.enrolled) return { status: 'outside_pilot' };
   if (!preview.ready_to_issue) return { status: 'not_ready' };
   if (scope.status === 'paid' || (scope.status === 'preparing' && !scope.within_window)) return { status: 'review' };
+  const phone = await currentPhone(db, params);
+  if (!phone) return { status: 'receipt_review' };
+  const provider = await connect(phone);
   if (provider.canCreate === false) return { status: 'shop_settings_review' };
   if (provider.matchesReceipt && !provider.matchesReceipt(partnerId, month)) return { status: 'receipt_review' };
   // Serialize the last balance check with manual payments, but never hold
@@ -38,6 +68,11 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, ex
         (expectedAmount !== undefined && expectedAmount !== latest.amount_minor)) {
       await db.query('rollback');
       return { status: 'review' };
+    }
+    // A changed card must not redirect a receipt during lookup or retry.
+    if (await currentPhone(db, params) !== phone) {
+      await db.query('rollback');
+      return { status: 'receipt_review' };
     }
     if (scope.status === 'canceled') {
       // The old payment is confirmed canceled. Renew with a distinct idempotency key.
@@ -58,7 +93,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, ex
     }
 
     const { rows } = await db.query(`
-      select id, amount_minor::text, expires_at + interval '23 hours 40 minutes' as invoice_expiry,
+      select id, amount_minor::text, expires_at - interval '20 minutes' + interval '720 hours' as invoice_expiry,
              coalesce(checkout_request_id,id) as request_id
       from app_private.royalty_invoice i
       where i.partner_id=$1 and i.month=$2 and i.status='preparing' and i.expires_at>now()
@@ -73,7 +108,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, provider, ex
   if (!invoice) return { status: 'waiting' };
   if (invoice.amount_minor !== preview.amount_minor) return { status: 'review' };
 
-  // A retry must reuse both the request key and the original 24-hour expiry.
+  // A retry must reuse both the request key and the original 30-day expiry.
   const payment = await provider.checkout({
     partnerId, month, amountMinor: invoice.amount_minor, requestId: invoice.request_id,
     expiresAt: new Date(invoice.invoice_expiry).toISOString(),
@@ -102,13 +137,11 @@ async function main() {
   try {
     await db.connect();
     if (!values.run) await db.query('begin read only');
-    const provider = values.run ? await connectRoyaltyInvoices({
+    const connect = values.run ? phone => connectRoyaltyInvoices({
       shopId: need('YOOKASSA_LIVE_SHOP_ID'), secret: need('YOOKASSA_LIVE_SECRET'),
-      // Always require an explicit receipt setup for this pilot. A missing
-      // profile must not switch it to the legacy no-receipt checkout.
-      receiptProfile: pilotReceiptProfile(process.env),
+      receiptProfile: phone ? { ...pilotReceiptProfile(process.env), email: undefined, phone } : {},
     }) : undefined;
-    const result = await runRoyaltyCheckoutPilot(db, values.partner, values.month, provider);
+    const result = await runRoyaltyCheckoutPilot(db, values.partner, values.month, connect);
     if (!values.run) await db.query('commit');
     console.log(JSON.stringify(result));
   } finally {

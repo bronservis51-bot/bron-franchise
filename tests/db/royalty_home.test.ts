@@ -31,7 +31,7 @@ beforeAll(async () => {
   [{ month, lastDay }] = await db.admin<{ month: string; lastDay: string }>(`select
     (app_private.current_month()-interval '1 month')::date::text as month,
     (app_private.current_month()-1)::text as "lastDay"`);
-  await db.admin('update public.partner set is_demo=false where id=$1', [partner]);
+  await db.admin('update public.partner set is_demo=false, contact_phone=$2 where id=$1', [partner, '+7 (999) 000-00-01']);
   await db.admin('update public.location set opened_on=$2::date-1 where partner_id=$1', [partner, lastDay]);
   await db.admin('delete from public.daily_revenue where partner_id=$1 and day between $2 and $3', [partner, month, lastDay]);
   await db.admin('delete from public.royalty_payment where partner_id=$1 and month=$2', [partner, month]);
@@ -58,10 +58,10 @@ it('показывает первое действие пилотному фра
   const period = month.slice(0, 7);
   const unused = { checkout: async () => { throw new Error('Ссылка не должна создаваться'); } };
   await expect(runRoyaltyCheckoutPilot(db.db, partner, period)).resolves.toMatchObject({ enrolled: false, invoice_status: null });
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, unused)).resolves.toEqual({ status: 'outside_pilot' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => unused)).resolves.toEqual({ status: 'outside_pilot' });
   await db.admin('insert into app_private.royalty_invoice_pilot(partner_id,starts_month) values ($1,$2)', [partner, month]);
   expect(await task()).toMatchObject({ state: 'missing', month, missing_days: 2, day: lastDay });
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, unused)).resolves.toEqual({ status: 'not_ready' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => unused)).resolves.toEqual({ status: 'not_ready' });
   expect(await task(otherOwner)).toBeNull();
   await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor) values($1,$2,$3,'RUB',0)`,
     [firstPoint, partner, lastDay]);
@@ -79,9 +79,9 @@ it('после последнего дня ждёт счёт и показыва
     amount_minor: '246400', missing_days: 0, ready_to_issue: true,
   });
   const period = month.slice(0, 7);
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { canCreate: false }))
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => ({ canCreate: false })))
     .resolves.toEqual({ status: 'shop_settings_review' });
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { canCreate: true, matchesReceipt: () => false }))
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => ({ canCreate: true, matchesReceipt: () => false })))
     .resolves.toEqual({ status: 'receipt_review' });
   await expect(runRoyaltyCheckoutPilot(db.db, partner, period)).resolves.toMatchObject({ invoice_status: null });
   const requests: string[] = [];
@@ -98,9 +98,9 @@ it('после последнего дня ждёт счёт и показыва
       return { status: 'pending', id: requests.length === 2 ? 'expired-test-invoice' : 'test-invoice', payment_url: paymentUrl };
     },
   };
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).rejects.toThrow('test timeout');
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => provider)).rejects.toThrow('test timeout');
   expect(await task()).toMatchObject({ state: 'preparing' });
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'pending' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => provider)).resolves.toEqual({ status: 'pending' });
   expect(requests[1]).toBe(requests[0]);
   const payable = { state: 'pay', month, amount_minor: '246400', payment_url: paymentUrl };
   expect(await task()).toMatchObject(payable);
@@ -109,12 +109,12 @@ it('после последнего дня ждёт счёт и показыва
   await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor) values($1,$2,$3,'RUB',0)`,
     [firstPoint, partner, lastDay]);
   expect(await task()).toMatchObject(payable);
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { ...provider, canCreate: false })).resolves.toEqual({ status: 'canceled' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => ({ ...provider, canCreate: false }))).resolves.toEqual({ status: 'canceled' });
   expect(await task()).toMatchObject({ state: 'review' });
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'waiting' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => provider)).resolves.toEqual({ status: 'waiting' });
   expect(requests).toHaveLength(2);
   await db.admin("update app_private.royalty_invoice set expires_at=now()-interval '1 minute' where partner_id=$1 and month=$2", [partner, month]);
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'pending' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, () => provider)).resolves.toEqual({ status: 'pending' });
   expect(requests[2]).not.toBe(requests[0]);
   expect(await task()).toMatchObject(payable);
 });
