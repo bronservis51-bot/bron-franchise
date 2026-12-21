@@ -9,7 +9,7 @@ import { connectRoyaltyInvoices } from '../../scripts/yookassa-royalty-invoice.m
 import { syncRoyaltyCheckout } from '../../scripts/royalty-checkout-sync.mjs';
 
 // @ts-expect-error — общий модуль на JS без деклараций типов
-import { receiptPhone } from '../../scripts/royalty-checkout-pilot.mjs';
+import { receiptEmail } from '../../scripts/royalty-checkout-pilot.mjs';
 
 let db: TestDb;
 let month: string;
@@ -36,7 +36,7 @@ beforeAll(async () => {
     const [{id}] = await db.admin<{id: string}>(`insert into public.partner(code,name,country,currency,status,is_demo)
       values ($1,$1,'RU','RUB',case when $1='OFF' then 'suspended' else 'active' end,$1='DEMO') returning id`, [code]);
     ids.push(id);
-    await db.admin('update public.partner set contact_phone=$2 where id=$1', [id, '+7 (999) 000-00-0' + ids.length]);
+    await db.admin('update public.partner set contact_email=$2 where id=$1', [id, 'partner' + ids.length + '@example.org']);
     if (code==='EMPTY') continue;
     const [point] = await db.admin<{id: string}>(`insert into public.location(code,name,partner_id,city,timezone,currency,opened_on)
       values ($1,$1,$2,'Мурманск','Europe/Moscow','RUB',app_private.current_month()-1) returning id`, [code,id]);
@@ -60,33 +60,32 @@ it('5.2, 5.5 — обзор не запрашивает ЮKassa, исключа�
   expect(await db.admin('select id from app_private.royalty_invoice')).toEqual([]);
 });
 
-it('5.5 — телефон для чека приводится к международному формату без догадок о чужой стране', () => {
-  for (const raw of ['+7 (999) 000-00-01', '8 999 000 00 01', '9990000001', '79990000001']) {
-    expect(receiptPhone(raw, 'RU')).toBe('79990000001');
+it('5.5 — адрес для чека не может быть служебным логином или списком получателей', () => {
+  expect(receiptEmail('  Owner+billing@example.org  ')).toBe('Owner+billing@example.org');
+  for (const raw of ['', null, '123', 'name@staff.bron.local', 'id@ACCESS.BRON.LOCAL',
+    'test@domain', 'bad..name@example.org', 'name@.org', 'a@b.ru,b@c.ru', 'a@b.ru\nb@c.ru',
+    'x'.repeat(65) + '@example.org', 'a@-mail.org', 'a@foo..org', 'a@@b.org']) {
+    expect(receiptEmail(raw)).toBeUndefined();
   }
-  for (const raw of ['', null, '123', '+89990000001', 'тел. 9990000001', '+79990000001, +79990000002']) {
-    expect(receiptPhone(raw, 'RU')).toBeUndefined();
-  }
-  expect(receiptPhone('9990000001', 'KZ')).toBeUndefined();
-  expect(receiptPhone('+7 700 000 00 02', 'KZ')).toBe('77000000002');
 });
 
-it('5.5 — без телефона из карточки не используем старый профиль и не резервируем счёт', async () => {
+it('5.5 — без email в карточке не подставляем телефон или старый профиль и не резервируем счёт', async () => {
   const partnerId = ids[0];
   const config = { ...pilot(), profiles: [{ partnerId, phone: '79990000009', email: 'old@example.org' }] };
-  const update = (value:string|null) => db.admin('update public.partner set contact_phone=$2 where id=$1',[partnerId,value]);
-  for (const phone of [null, '   ', '12345']) {
-    await update(phone);
+  const update = (value: string | null) => db.admin(
+    'update public.partner set contact_email=$2, contact_phone=$3 where id=$1', [partnerId, value, '79990000001']);
+  for (const email of [null, '   ', '12345', 'owner@access.bron.local']) {
+    await update(email);
     await expect(runRoyaltyCycle(db.db, config, connect)).resolves.toMatchObject({ counts:{ receipt_review:1 } });
   }
   expect(connect).not.toHaveBeenCalled();
-  await update('+79990000001');
+  await update('partner1@example.org');
   await expect(runRoyaltyCycle(db.db, config, async (profile:{partnerId:string}) => {
-    await update('+79990000007');
+    await update('changed@example.org');
     return connect(profile);
   })).resolves.toMatchObject({counts:{receipt_review:1}});
   expect(await db.admin('select id from app_private.royalty_invoice')).toEqual([]);
-  await update('+79990000001');
+  await update('partner1@example.org');
 });
 
 it('5.5 — при изменении суммы и дублировании профиля ссылка не создаётся', async () => {
@@ -169,14 +168,14 @@ it('5.5 — одноразовый счёт учитывается один ра
   expect(Date.parse(expiry) - new Date(reservation.at).getTime()).toBe(30 * 24 * 60 * 60 * 1000);
   await expect(run()).resolves.toMatchObject({ counts: { pending: 1 } });
   expect(posts).toEqual([posts[0],posts[0]]);
-  expect(JSON.parse(posts[0]).payment_data.receipt.customer).toEqual({ phone:'79990000003' });
+  expect(JSON.parse(posts[0]).payment_data.receipt.customer).toEqual({ email:'partner3@example.org' });
   expect(posts[0]).not.toContain('billing@example.org');
   expect(JSON.parse(posts[0])).toMatchObject({ delivery_method_data: { type:'self' },
     metadata: { request_id:requestId }, payment_data: { amount, capture:true, metadata: { request_id:requestId },
-      receipt: { customer: { phone:'79990000003' }, items:[{ amount, vat_code:7, payment_mode:'full_payment' }] } } });
+      receipt: { customer: { email:'partner3@example.org' }, items:[{ amount, vat_code:7, payment_mode:'full_payment' }] } } });
   const [row] = await db.admin<{id:string}>(`select id,payment_url,provider_reference from app_private.royalty_invoice where partner_id=$1`,[partnerId]);
   expect(row).toMatchObject({ id:requestId, payment_url:link, provider_reference:'invoice:in-fixture' });
-  await db.admin('update public.partner set contact_phone=null where id=$1',[partnerId]);
+  await db.admin('update public.partner set contact_email=null where id=$1',[partnerId]);
   await db.admin('delete from app_private.royalty_invoice_pilot where partner_id=$1',[partnerId]);
   await expect(run()).resolves.toMatchObject({ counts: { pending: 1 } });
   state = 'succeeded';

@@ -119,8 +119,8 @@ export async function runRoyaltyCycle(db, config, connect) {
       continue;
     }
     try {
-      const forCard = phone => connect(phone
-        ? { partnerId: row.id, month: row.month, mode: profile.mode, phone }
+      const forCard = email => connect(email
+        ? { partnerId: row.id, month: row.month, mode: profile.mode, email }
         : {});
       // Re-read the live ledger immediately before reserving this amount.
       record(await runRoyaltyCheckoutPilot(db, row.id, row.month, forCard, row.amount));

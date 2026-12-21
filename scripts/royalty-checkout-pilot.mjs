@@ -8,31 +8,26 @@ import { previewRoyaltyInvoice } from './royalty-invoice-preview.mjs';
 import { connectRoyaltyInvoices } from './yookassa-royalty-invoice.mjs';
 import { pilotReceiptProfile } from './yookassa-checkout.mjs';
 
-// Use only the primary number on this partner's card. Never infer a
-// recipient from the logged-in user, an employee or an old profile.
-export function receiptPhone(value, country) {
-  const raw = typeof value === 'string' ? value.trim() : '';
-  if (!/^\+?[\d\s().-]+$/.test(raw)) return;
-  let digits = raw.replace(/\D/g, '');
-  if (country === 'RU') {
-    if (!raw.startsWith('+')) {
-      if (digits.length === 10) digits = '7' + digits;
-      else if (/^8\d{10}$/.test(digits)) digits = '7' + digits.slice(1);
-    }
-    if (!/^7\d{10}$/.test(digits)) return;
-  } else if (!raw.startsWith('+')) return;
-  if (/^[1-9]\d{9,14}$/.test(digits)) return digits;
+// Only the primary partner contact can receive the receipt. Account aliases
+// for phone/short logins are not mailboxes, even if pasted into the card.
+export function receiptEmail(value) {
+  const email = typeof value === 'string' ? value.trim() : '';
+  if (email.length > 254 || /\.local$/i.test(email)) return;
+  const [local, domain, extra] = email.split('@');
+  if (extra !== undefined || !domain?.includes('.') || !local || local.length > 64 ||
+      /[\s,;<>():\[\]"\\\x00-\x1f\x7f]/.test(email) || /^\.|\.\.|\.$/.test(local)) return;
+  if (domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return email;
 }
 
-async function currentPhone(db, params) {
+async function currentEmail(db, params) {
   const { rows: [card] } = await db.query(`
-    select p.contact_phone, p.country
+    select p.contact_email
     from public.partner p
     left join app_private.royalty_invoice i on i.partner_id=p.id and i.month=$2
     where p.id=$1 and p.status='active' and not p.is_demo and p.currency='RUB'
       and (i.status is distinct from 'preparing' or p.updated_at <= i.expires_at - interval '20 minutes')
   `, params);
-  return receiptPhone(card?.contact_phone, card?.country);
+  return receiptEmail(card?.contact_email);
 }
 
 export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, expectedAmount) {
@@ -52,9 +47,9 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, exp
   if (!scope.enrolled) return { status: 'outside_pilot' };
   if (!preview.ready_to_issue) return { status: 'not_ready' };
   if (scope.status === 'paid' || (scope.status === 'preparing' && !scope.within_window)) return { status: 'review' };
-  const phone = await currentPhone(db, params);
-  if (!phone) return { status: 'receipt_review' };
-  const provider = await connect(phone);
+  const email = await currentEmail(db, params);
+  if (!email) return { status: 'receipt_review' };
+  const provider = await connect(email);
   if (provider.canCreate === false) return { status: 'shop_settings_review' };
   if (provider.matchesReceipt && !provider.matchesReceipt(partnerId, month)) return { status: 'receipt_review' };
   // Serialize the last balance check with manual payments, but never hold
@@ -70,7 +65,7 @@ export async function runRoyaltyCheckoutPilot(db, partnerId, month, connect, exp
       return { status: 'review' };
     }
     // A changed card must not redirect a receipt during lookup or retry.
-    if (await currentPhone(db, params) !== phone) {
+    if (await currentEmail(db, params) !== email) {
       await db.query('rollback');
       return { status: 'receipt_review' };
     }
@@ -137,9 +132,9 @@ async function main() {
   try {
     await db.connect();
     if (!values.run) await db.query('begin read only');
-    const connect = values.run ? phone => connectRoyaltyInvoices({
+    const connect = values.run ? email => connectRoyaltyInvoices({
       shopId: need('YOOKASSA_LIVE_SHOP_ID'), secret: need('YOOKASSA_LIVE_SECRET'),
-      receiptProfile: phone ? { ...pilotReceiptProfile(process.env), email: undefined, phone } : {},
+      receiptProfile: email ? { ...pilotReceiptProfile(process.env), phone: undefined, email } : {},
     }) : undefined;
     const result = await runRoyaltyCheckoutPilot(db, values.partner, values.month, connect);
     if (!values.run) await db.query('commit');

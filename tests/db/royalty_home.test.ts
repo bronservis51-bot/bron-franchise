@@ -31,7 +31,7 @@ beforeAll(async () => {
   [{ month, lastDay }] = await db.admin<{ month: string; lastDay: string }>(`select
     (app_private.current_month()-interval '1 month')::date::text as month,
     (app_private.current_month()-1)::text as "lastDay"`);
-  await db.admin('update public.partner set is_demo=false, contact_phone=$2 where id=$1', [partner, '+7 (999) 000-00-01']);
+  await db.admin('update public.partner set is_demo=false, contact_email=$2 where id=$1', [partner, 'royalty@example.org']);
   await db.admin('update public.location set opened_on=$2::date-1 where partner_id=$1', [partner, lastDay]);
   await db.admin('delete from public.daily_revenue where partner_id=$1 and day between $2 and $3', [partner, month, lastDay]);
   await db.admin('delete from public.royalty_payment where partner_id=$1 and month=$2', [partner, month]);
