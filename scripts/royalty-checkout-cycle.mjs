@@ -6,7 +6,8 @@ import pg from 'pg';
 import { databaseConfig } from './database-config.mjs';
 import { runRoyaltyCheckoutPilot } from './royalty-checkout-pilot.mjs';
 import { syncRoyaltyCheckout } from './royalty-checkout-sync.mjs';
-import { connectYooKassaMerchant, operationId } from './yookassa-checkout.mjs';
+import { connectRoyaltyInvoices } from './yookassa-royalty-invoice.mjs';
+import { operationId } from './yookassa-checkout.mjs';
 
 // The same earliest unfinished month as royalty_home(). A partner outside
 // the pilot is surveyed for the last closed month only, never enrolled here.
@@ -53,20 +54,21 @@ export async function royaltyQueue(db) {
 async function rolloutVerified(db, config, provider) {
   if (!operationId.test(config.reviewedInvoiceId ?? '')) return false;
   const { rows: [entry] } = await db.query(`
-    select i.provider_payment_id, coalesce(i.checkout_request_id,i.id) as request_id,
+    select i.provider_reference, i.provider_payment_id, coalesce(i.checkout_request_id,i.id) as request_id,
       i.amount_minor::text as amount
     from app_private.royalty_invoice i
     join public.royalty_payment p on p.id=i.royalty_payment_id
       and p.partner_id=i.partner_id and p.month=i.month and p.amount_minor=i.amount_minor
     join public.partner partner on partner.id=i.partner_id and not partner.is_demo and partner.currency='RUB'
     join lateral app_private.royalty_ledger(i.partner_id) l on l.month=i.month and l.debt_minor=0
-    where i.id=$1 and i.status='paid' and i.provider_reference=i.provider_payment_id
+    where i.id=$1 and i.status='paid'
   `, [config.reviewedInvoiceId]);
   if (!entry) return false;
   const payment = await provider.checkout({
-    paymentId: entry.provider_payment_id, requestId: entry.request_id, amountMinor: entry.amount,
+    paymentId: entry.provider_reference, requestId: entry.request_id, amountMinor: entry.amount,
   });
-  return payment.status === 'succeeded' && payment.receipt_registration === 'succeeded';
+  return (payment.payment_id ?? payment.id) === entry.provider_payment_id &&
+    payment.status === 'succeeded' && payment.receipt_registration === 'succeeded';
 }
 
 export async function runRoyaltyCycle(db, config, connect) {
@@ -143,9 +145,9 @@ async function main() {
     if (!lock.acquired) return;
     const secret = JSON.parse(read('bron-yookassa'));
     const config = JSON.parse(read('bron-royalty-profiles'));
-    const result = await runRoyaltyCycle(db, config, receiptProfile => connectYooKassaMerchant({
+    const result = await runRoyaltyCycle(db, config, receiptProfile => connectRoyaltyInvoices({
       shopId: secret.YOOKASSA_LIVE_SHOP_ID, secret: secret.YOOKASSA_LIVE_SECRET,
-      test: false, receiptProfile,
+      receiptProfile,
     }));
     console.log(JSON.stringify(result));
     if (result.counts.sync_error || result.counts.issue_error || result.counts.receipt_canceled ||

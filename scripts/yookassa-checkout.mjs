@@ -27,14 +27,14 @@ export function payLink(value) {
 
 // A single approved recipient and period per pilot. Never take the contact
 // from a cashier, the browser session or another participant's payment.
-function receiptCustomer(profile) {
+export function receiptCustomer(profile) {
   if (profile?.mode !== 'full_payment' || typeof profile.month !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(profile.month ?? '')) return;
   const { email, phone } = profile;
   if (!phone && typeof email === 'string' && email.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return { email };
   if (!email && typeof phone === 'string' && /^[1-9]\d{9,14}$/.test(phone)) return { phone };
 }
 
-function royaltyReceipt(customer, month, amount) {
+export function royaltyReceipt(customer, month, amount) {
   const date = new Date(month + '-01T00:00:00Z');
   const label = date.toLocaleString('ru-RU', { month: 'long', timeZone: 'UTC' });
   return {
@@ -143,6 +143,7 @@ export async function connectYooKassaMerchant({ shopId, secret, test, request = 
     }
     if (payment.status === 'succeeded') {
       result.paid_at = payment.captured_at;
+      if (payment.invoice_details?.id) result.invoice_id = payment.invoice_details.id;
       if (payment.receipt_registration !== undefined || receiptProfile !== undefined) {
         result.receipt_registration = ['pending', 'succeeded', 'canceled'].includes(payment.receipt_registration)
           ? payment.receipt_registration : 'unknown';
