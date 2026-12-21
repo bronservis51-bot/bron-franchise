@@ -79,6 +79,11 @@ it('после последнего дня ждёт счёт и показыва
     amount_minor: '246400', missing_days: 0, ready_to_issue: true,
   });
   const period = month.slice(0, 7);
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { canCreate: false }))
+    .resolves.toEqual({ status: 'shop_settings_review' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { canCreate: true, matchesReceipt: () => false }))
+    .resolves.toEqual({ status: 'receipt_review' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period)).resolves.toMatchObject({ invoice_status: null });
   const requests: string[] = [];
   const provider = {
     checkout: async ({ requestId, paymentId, amountMinor }: { requestId: string; paymentId?: string; amountMinor: string }) => {
@@ -104,7 +109,7 @@ it('после последнего дня ждёт счёт и показыва
   await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor) values($1,$2,$3,'RUB',0)`,
     [firstPoint, partner, lastDay]);
   expect(await task()).toMatchObject(payable);
-  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'canceled' });
+  await expect(runRoyaltyCheckoutPilot(db.db, partner, period, { ...provider, canCreate: false })).resolves.toEqual({ status: 'canceled' });
   expect(await task()).toMatchObject({ state: 'review' });
   await expect(runRoyaltyCheckoutPilot(db.db, partner, period, provider)).resolves.toEqual({ status: 'waiting' });
   expect(requests).toHaveLength(2);
@@ -129,7 +134,7 @@ it('скрывает ссылку при пересчёте или истече�
   const readPayment = (status: 'pending' | 'succeeded') => ({
     checkout: async (ref: { requestId: string }) => {
       expect(ref.requestId).toBe(requestId);
-      return { status, id: 'test-invoice', paid_at: paidAt };
+      return { status, id: 'test-invoice', paid_at: paidAt, receipt_registration: 'canceled' };
     },
   });
   await expect(syncRoyaltyCheckout(db.db, readPayment('pending'), invoiceId)).resolves.toEqual({ status: 'pending' });
@@ -142,7 +147,7 @@ it('скрывает ссылку при пересчёте или истече�
     syncRoyaltyCheckout(db.db, readPayment('succeeded'), invoiceId),
     syncRoyaltyCheckout(db.db, readPayment('succeeded'), invoiceId),
   ]);
-  expect(booked).toMatchObject({ status: 'paid', royalty_payment_id: expect.any(String) });
+  expect(booked).toMatchObject({ status: 'paid', royalty_payment_id: expect.any(String), receipt_registration: 'canceled' });
   expect(repeated).toEqual(booked);
   expect(await db.admin('select id,amount_minor::text,note from public.royalty_payment where partner_id=$1 and month=$2', [partner, month]))
     .toEqual([{ id: booked.royalty_payment_id, amount_minor: '246400', note: 'ЮKassa' }]);
@@ -153,7 +158,7 @@ it('скрывает ссылку при пересчёте или истече�
 
   await db.as(manager, 'select public.royalty_payment_delete($1)', [booked.royalty_payment_id]);
   await expect(syncRoyaltyCheckout(db.db, readPayment('succeeded'), invoiceId))
-    .resolves.toEqual({ status: 'review', royalty_payment_id: null });
+    .resolves.toEqual({ status: 'review', royalty_payment_id: null, receipt_registration: 'canceled' });
   expect(await task()).toEqual({ state: 'review', month, amount_minor: '246400' });
 });
 

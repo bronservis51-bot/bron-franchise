@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Bron royalty checkout cycle every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+Persistent=true
+Unit=bron-royalty.service
+
+[Install]
+WantedBy=timers.target

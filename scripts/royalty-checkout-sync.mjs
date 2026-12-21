@@ -17,7 +17,12 @@ export async function syncRoyaltyCheckout(db, provider, invoiceId, candidatePaym
     const { rows: [result] } = await db.query(`
       select app_private.royalty_checkout_settle($1,$2,$3,$4) as royalty_payment_id
     `, [invoice.id, payment.id, invoice.amount_minor, payment.paid_at]);
-    return { status: result.royalty_payment_id ? 'paid' : 'review', royalty_payment_id: result.royalty_payment_id };
+    // Receipt delivery and settlement are independent. Never charge again on a receipt error.
+    return {
+      status: result.royalty_payment_id ? 'paid' : 'review',
+      royalty_payment_id: result.royalty_payment_id,
+      ...(payment.receipt_registration && { receipt_registration: payment.receipt_registration }),
+    };
   }
 
   if (payment.status === 'canceled') {
