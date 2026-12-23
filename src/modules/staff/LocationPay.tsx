@@ -4,7 +4,7 @@ import { toAppError, type ErrorCode } from '../../platform/backend';
 import { formatDate } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { sameJson } from '../../platform/offline';
-import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, DateInput, Field, Select } from '../../ui';
+import { ActionError, Button, Card, Checkbox, ConfirmDialog, DataState, DateInput, Field, MoneyInput, Select } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { locationPayMoveStart, locationPayPolicies, locationPayUpdate, payrollRecalculationPreview, type LocationPayPolicy, type LocationPayTerms } from './api';
 import { PayExample, fixedPayHasPercent } from './Motivation';
@@ -86,16 +86,21 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
   const [zeroConfirmed, setZeroConfirmed] = useState(false);
   const storedAutomatic = initialMethod === 'automatic' ? point.policy : null;
   const draft = usePayDraft(storedAutomatic ? undefined : point.policy ?? undefined);
-  const automaticAllowed = point.currency === 'RUB';
+  const automaticAllowed = ['RUB','TRY','KZT'].includes(point.currency);
   const usesQuote = method === 'automatic' && (!storedAutomatic || recalculate);
-  const automaticDraft = useAutomaticPayDraft(usesQuote && automaticAllowed ? point.location_id : undefined);
+  const local = point.currency !== 'RUB';
+  const [floor, setFloor] = useState(storedAutomatic && 'tiers' in storedAutomatic ? String(storedAutomatic.floor_minor) : '');
+  const [valid, setValid] = useState(true);
+  const localReady = !local || (valid && Number(floor) > 0 && Number(floor) <= 1_176_470_588);
+  const automaticDraft = useAutomaticPayDraft(usesQuote && automaticAllowed && localReady ? point.location_id : undefined,
+    point.currency, local ? floor : undefined);
   const waitingForQuote = automaticDraft.quote.fetchStatus !== 'idle';
   const formula = method === 'automatic' ? (usesQuote ? automaticDraft.policy : storedAutomatic) : draft.policy;
   const policy: LocationPayTerms | null = method && formula ? {
     ...formula, name: method === initialMethod && point.policy && !recalculate ? point.policy.name : methodLabels[method][0],
   } : null;
   const changed = method !== initialMethod || !sameJson(policy, point.policy);
-  const dirty = Boolean(date || changed || recalculate);
+  const dirty = Boolean(date || (changed && (!usesQuote || Boolean(policy && !samePayFormula(policy, point.policy)))));
   const timeline = latestPoint?.revision === revision ? latestPoint : point;
   const targetDate = date || timeline.today;
   const currentStart = currentTermsStart(timeline);
@@ -104,7 +109,8 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
   const canMove = moveFrom === timeline.effective_from && samePayFormula(timeline.policy, point.policy);
   const alreadyEffective = !moveFrom && samePayFormula(policy, payVersionAt(timeline, targetDate)?.policy);
   const needsZeroConfirmation = !point.policy && policy && isManualPayMethod(method) && isZeroPay(policy);
-  const quoteReady = method !== 'automatic' || (automaticAllowed && (!usesQuote || (!waitingForQuote && automaticDraft.canSave)));
+  const unchangedQuote = recalculate && !waitingForQuote && samePayFormula(policy, timeline.policy);
+  const quoteReady = method !== 'automatic' || (automaticAllowed && (!usesQuote || (!waitingForQuote && (automaticDraft.canSave || unchangedQuote))));
   const requiresImpact = Boolean(date && date < timeline.today && policy && quoteReady &&
     (moveFrom ? canMove : !alreadyEffective));
   const impactArgs = { location: point.location_id, from: date, through: null,
@@ -202,8 +208,8 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
       </div>}
       {!alreadyAssigned && <>
         <Field label={t('Схема оплаты', 'Ücret planı')}
-          help={!automaticAllowed ? t('Автоматический расчёт доступен на точках с выручкой в рублях.',
-            'Otomatik hesaplama, cirosu ruble olan mağazalarda kullanılabilir.') : undefined}>{(id, describedBy) =>
+          help={!automaticAllowed ? t('Для этой валюты нет автоматической схемы.',
+            'Bu para birimi için otomatik plan yok.') : undefined}>{(id, describedBy) =>
           <Select id={id} value={method} aria-describedby={describedBy} onChange={event => {
             const value = event.target.value;
             if (isManualPayMethod(value)) draft.changeMode(value);
@@ -220,9 +226,18 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
           </Select>}
         </Field>
         {method === 'automatic' && <>
+          <p className="pay-help">{t('После 15 дней с отчётом стартовая шкала автоматически сменится со следующего дня. Дальше условия меняются только по вашему решению. Закрытые смены сохранят свои условия.',
+            'İlk 15 raporlu günden sonra ciroya uygun ağ kademeleri ertesi gün uygulanır. Sonraki değişikliklere siz karar verirsiniz. Kapalı vardiyaların koşulları korunur.')}</p>
+          {usesQuote && local && <Field label={t('Гарантия за смену', 'Vardiya garantisi') + ', ' + point.currency} required
+            hint={t('От местной гарантии зависят пороги выручки и премии. Проценты берутся из шкалы сети.',
+              'Ciro eşikleri ve primler yerel garantiye bağlıdır. Oranlar ağdan alınır.')}
+            error={floor && !localReady ? t('Проверьте сумму гарантии.', 'Garanti tutarını kontrol edin.') : undefined}>
+            {(id, describedBy) => <MoneyInput id={id} currency={point.currency} value={floor} describedBy={describedBy}
+              onChange={setFloor} onValidityChange={setValid} requireExplicitValue />}
+          </Field>}
           {usesQuote ? (waitingForQuote
             ? <p className="pay-help" role="status">{t('Загружаем расчёт для точки…', 'Mağaza için hesaplama yükleniyor…')}</p>
-            : <AutomaticPayDraftPreview draft={automaticDraft} />)
+            : <AutomaticPayDraftPreview draft={automaticDraft} unchanged={unchangedQuote} previous={recalculate ? storedAutomatic : null} />)
             : <PayExample currency={point.currency} policy={storedAutomatic} automaticMode />}
           {storedAutomatic && automaticAllowed && (recalculate
             ? <Button size="sm" onClick={() => setRecalculate(false)}>{t('Вернуться к действующей схеме', 'Geçerli plana dön')}</Button>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { command } from '../../platform/backend';
+import { formatMoneyShort } from '../../platform/money';
 import { useLocale } from '../../platform/locale';
 import { Checkbox, DataState } from '../../ui';
 import { CustomPayFields, FixedPayFields, customPayDraft, fixedPayDraft, fixedPayPolicy, tierPolicy } from './CustomPayFields';
@@ -30,15 +31,18 @@ export function ManualPayFields({ draft, currency }: { draft: ReturnType<typeof 
     : <FixedPayFields currency={currency} draft={draft.fixedDraft} setDraft={draft.setFixedDraft} fixedOnly={draft.mode === 'fixed-only'} />;
 }
 
-export function useAutomaticPayDraft(locationId?: string) {
+export function useAutomaticPayDraft(locationId: string | undefined, currency: string, localFloor?: string) {
   const [acceptedStarter, setAcceptedStarter] = useState<PayPolicy>();
+  type Quote = { sample_days: number; policy: PayPolicy | null };
   const quote = useQuery({
-    queryKey: ['automatic-pay-preview', locationId], enabled: Boolean(locationId),
-    queryFn: () => command<{ sample_days: number; policy: PayPolicy | null }>('automatic_pay_preview', { location: locationId! }),
+    queryKey: ['automatic-pay-preview', locationId, localFloor], enabled: Boolean(locationId),
+    queryFn: () => localFloor
+      ? command<Quote>('automatic_pay_local_preview', { location: locationId!, floor_minor: localFloor })
+      : command<Quote>('automatic_pay_preview', { location: locationId! }),
   });
   const proposed = quote.data?.policy;
   const policy = quote.isSuccess && locationId && proposed?.automatic?.location_id === locationId
-    && proposed.automatic.currency === 'RUB' ? proposed : null;
+    && proposed.automatic.currency === currency && (!localFloor || proposed.floor_minor === Number(localFloor)) ? proposed : null;
   const starter = policy?.automatic?.source === 'starter';
   return {
     locationId, quote, policy, starter,
@@ -47,15 +51,24 @@ export function useAutomaticPayDraft(locationId?: string) {
   };
 }
 
-export function AutomaticPayDraftPreview({ draft }: { draft: ReturnType<typeof useAutomaticPayDraft> }) {
-  const { t } = useLocale();
+export function AutomaticPayDraftPreview({ draft, unchanged, previous }: { draft: ReturnType<typeof useAutomaticPayDraft>; unchanged?: boolean; previous: ShiftPolicy | null }) {
+  const { t, locale } = useLocale();
+  const currency = draft.policy?.automatic?.currency;
+  const reference = currency && draft.policy && formatMoneyShort(draft.policy.floor_minor * 150, currency, locale);
   if (!draft.locationId) return null;
-  return <DataState query={draft.quote} skeleton={1}>{data => draft.policy ? <>
+  return <DataState query={draft.quote} skeleton={1}>{data => draft.policy && currency ? <>
+    {previous && <p role="status"><strong>{unchanged
+      ? t('Ступени совпадают с действующими. Сохранять повторно не нужно.', 'Kademeler değişmedi. Tekrar kaydetmeniz gerekmez.')
+      : t('Ступени изменились. Проверьте их перед сохранением.', 'Kademeler değişti. Kaydetmeden önce kontrol edin.')}</strong></p>}
     <p className="pay-help">{draft.starter
-      ? t(`Стартовые ступени по образцу сети. Дней с отчётом: ${data.sample_days}.`, `Ağ örneğine dayanan başlangıç kademeleri. Kayıtlı ciro günü: ${data.sample_days}.`)
-      : t(`Учтено рабочих дней: ${data.sample_days}.`, `Hesaplanan iş günü: ${data.sample_days}.`)}</p>
-    <PayExample key={draft.locationId} currency="RUB" policy={draft.policy} automaticMode />
-    {draft.starter && <Checkbox label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')}
+      ? t(`Стартовая шкала рассчитана на ${reference} в месяц. Отчётных дней — ${data.sample_days} из 15. Для расчёта по кассе нужны 15 завершённых отчётных дней и положительная выручка.`, `Başlangıç ölçeği ayda ${reference} içindir. Bildirilen gün sayısı ${data.sample_days}/15. En az 15 tamamlanmış gün ve pozitif ciro gerekir.`)
+      : t(`Расчёт по кассе за последние ${data.sample_days} завершённых дней с отчётом.`, `Son ${data.sample_days} raporlu gün kullanıldı.`)}</p>
+    <p className="pay-help">{t('Для каждого состава смены выбирается ближайшая по кассе шкала сети вместе с процентами и премиями.',
+      'Her ekip büyüklüğü için ciroya en yakın ağ kademeleri, oran ve primleriyle birlikte seçilir.')}</p>
+    <PayExample key={draft.locationId} currency={currency} policy={draft.policy} previous={unchanged ? null : previous} automaticMode />
+    {draft.starter && !unchanged && <Checkbox label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')}
+      hint={t('Сохранить стартовую шкалу до первого автоматического пересчёта по кассе.',
+        'İlk otomatik hesaplamaya kadar başlangıç kademelerini uygula.')}
       checked={draft.canSave} onChange={draft.acceptStarter} />}
   </> : <p className="pay-help">{t('Не удалось рассчитать пороги для этой точки.', 'Bu mağaza için ciro eşikleri hesaplanamadı.')}</p>}
   </DataState>;

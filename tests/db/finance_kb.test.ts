@@ -22,7 +22,7 @@ describe('сотрудник не видит выручку точки', () => {
     for (const l of h.locations) {
       expect(Object.keys(l).sort()).toEqual([
         'awaiting_opening_date', 'currency', 'days_off', 'location_id', 'location_name', 'missing_count', 'missing_periods',
-        'my_today', 'my_yesterday', 'opened_on', 'pay_today', 'pay_yesterday', 'recent_corrections', 'today',
+        'my_today', 'my_yesterday', 'opened_on', 'pay_today', 'pay_yesterday', 'recent_corrections', 'till_estimate_minor', 'till_reported', 'today',
       ]);
     }
     await t.expectError(DINA, `select public.finance_my(current_date, null)`, 'forbidden');

@@ -8,7 +8,7 @@ import './pay-settings.css';
 
 type RateTier = { from_minor: number; rate_bp: number };
 type PayTier = RateTier & { bonus_minor: number };
-export type AutomaticPaySettings = { location_id: string; currency: 'RUB'; source?: 'history' | 'starter'; staffing: Partial<Record<2 | 3, PayTier[]>> };
+export type AutomaticPaySettings = { location_id: string; currency: 'RUB' | 'TRY' | 'KZT'; source?: 'history' | 'starter'; staffing: Partial<Record<2 | 3, PayTier[]>> };
 export type PayPolicy = { floor_minor: number; tiers: PayTier[]; automatic?: AutomaticPaySettings };
 export type FixedPayPolicy = { mode: 'legacy'; rate_bp: number; fee_minor: number; rate_tiers?: RateTier[] };
 export type ShiftPolicy = (PayPolicy | FixedPayPolicy) & { additional_point?: boolean; name?:string };
@@ -41,6 +41,14 @@ export function calculatePay(total: bigint, rate: number, fee: number, policy?: 
   return (percentage > BigInt(policy.floor_minor) ? percentage : BigInt(policy.floor_minor)) + BigInt(tier.bonus_minor);
 }
 
+// A guaranteed interval can only be labelled this way if even its last kopeck stays below the floor.
+export function guaranteeCoversTier(policy: PayPolicy, index: number) {
+  const end = policy.tiers[index + 1]?.from_minor;
+  const tier = policy.tiers[index];
+  return Boolean(policy.floor_minor && tier && (tier.rate_bp === 0 || (end !== undefined &&
+    (BigInt(end - 1) * BigInt(tier.rate_bp) + 5000n) / 10000n <= BigInt(policy.floor_minor))));
+}
+
 function ExampleResult({ policy, total, currency, label }: { policy: ShiftPolicy; total: bigint; currency: string; label: string }) {
   const {t,locale}=useLocale();
   const tier = 'tiers' in policy ? reachedTier(policy.tiers, total) : null;
@@ -48,6 +56,8 @@ function ExampleResult({ policy, total, currency, label }: { policy: ShiftPolicy
   const terms = 'mode' in policy
     ? `${formatMoneyShort(policy.fee_minor, currency,locale)} ${t('за выход','vardiya ücreti')}`
       + (rate || policy.rate_tiers?.length ? ` + ${pctBp(rate)} ${t('от выручки','ciro payı')}` : '')
+    : tier && guaranteeCoversTier(policy, policy.tiers.indexOf(tier))
+      ? `${t('Гарантия', 'Garanti')} ${formatMoneyShort(policy.floor_minor, currency,locale)}, ${t('премия','prim')} ${formatMoneyShort(tier.bonus_minor, currency,locale)}`
     : tier && `${pctBp(tier.rate_bp)} ${t('от выручки, гарантия','ciro payı, garanti')} ${formatMoneyShort(policy.floor_minor, currency,locale)}, ${t('премия','prim')} ${formatMoneyShort(tier.bonus_minor, currency,locale)}`;
   return <div className="pay-result">
     <span>{label}</span>
@@ -56,8 +66,8 @@ function ExampleResult({ policy, total, currency, label }: { policy: ShiftPolicy
   </div>;
 }
 
-export function PayExample({ currency, policy, traineePolicy, automaticMode = false, loading = false }: {
-  currency: string; policy: ShiftPolicy | null; traineePolicy?: ShiftPolicy | null; automaticMode?: boolean; loading?: boolean;
+export function PayExample({ currency, policy, previous, traineePolicy, automaticMode = false, loading = false }: {
+  currency: string; policy: ShiftPolicy | null; previous?: ShiftPolicy | null; traineePolicy?: ShiftPolicy | null; automaticMode?: boolean; loading?: boolean;
 }) {
   const {t,locale}=useLocale();
   const [revenue, setRevenue] = useState(() => String(parseMoney('10000', currency)));
@@ -65,6 +75,8 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
   const [staffCount, setStaffCount] = useState<1 | 2 | 3>(1);
   const automatic = policy && 'tiers' in policy ? policy.automatic : undefined;
   const staffTiers = automatic && staffCount !== 1 ? automatic.staffing[staffCount] : undefined;
+  const oldTiers = previous && 'tiers' in previous && staffCount !== 1 ? previous.automatic?.staffing[staffCount] : undefined;
+  const oldExample = previous && 'tiers' in previous && oldTiers ? { ...previous, tiers: oldTiers } : previous;
   const examplePolicy = staffTiers && policy && 'tiers' in policy ? { ...policy, tiers: staffTiers } : policy;
   const tierPolicy = automatic && examplePolicy && 'tiers' in examplePolicy ? examplePolicy : null;
   const needsRevenue = loading || !policy || [policy, traineePolicy].some(terms =>
@@ -81,7 +93,8 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
     <div aria-live="polite">
       {!loading && valid && !policy && !traineePolicy && <p className="pay-help">{t('Для расчёта проверьте поля схемы.','Hesaplama için plan alanlarını kontrol edin.')}</p>}
       {canCalculate && traineePolicy && <ExampleResult label={t('На стажировке','Staj sırasında')} currency={currency} total={BigInt(revenue || '0')} policy={traineePolicy} />}
-      {canCalculate && examplePolicy && <ExampleResult label={traineePolicy !== undefined ? t('После стажировки','Stajdan sonra') : t('Сотрудник получит','Çalışanın kazancı')} currency={currency} total={BigInt(revenue || '0')} policy={examplePolicy} />}
+      {canCalculate && oldExample && <ExampleResult label={t('Сейчас', 'Şimdi')} currency={currency} total={BigInt(revenue || '0')} policy={oldExample} />}
+      {canCalculate && examplePolicy && <ExampleResult label={oldExample ? t('После пересчёта', 'Hesaplama sonrası') : traineePolicy !== undefined ? t('После стажировки','Stajdan sonra') : t('Сотрудник получит','Çalışanın kazancı')} currency={currency} total={BigInt(revenue || '0')} policy={examplePolicy} />}
     </div>
   </>;
   return <section className="pay-example" aria-label={automaticMode ? tiersLabel : exampleLabel}>
@@ -96,12 +109,14 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
     </Field>}
     {tierPolicy && <>
       <p>{t('Гарантия за смену','Vardiya garantisi')} <strong>{formatMoneyShort(tierPolicy.floor_minor, currency, locale)}</strong></p>
+      <p className="pay-help">{t('Сотрудник получает большую из двух сумм — гарантию или процент от кассы. Премия добавляется сверху.',
+        'Garanti ile ciro payından yüksek olanı ödenir. Prim ayrıca eklenir.')}</p>
       <div className="pay-preview-tier-wrap">
         <table className="pay-preview-tiers" role="table" aria-label={tiersLabel}>
           <thead role="rowgroup"><tr role="row">{tierColumns.map(label =>
             <th key={label} role="columnheader" scope="col">{label}</th>)}</tr></thead>
-          <tbody role="rowgroup">{tierPolicy.tiers.map(tier => {
-            const values = [formatMoneyShort(tier.from_minor, currency, locale), pctBp(tier.rate_bp), formatMoneyShort(tier.bonus_minor, currency, locale)];
+          <tbody role="rowgroup">{tierPolicy.tiers.map((tier, i) => {
+            const values = [formatMoneyShort(tier.from_minor, currency, locale), guaranteeCoversTier(tierPolicy, i) ? t('Гарантия', 'Garanti') : pctBp(tier.rate_bp), formatMoneyShort(tier.bonus_minor, currency, locale)];
             return <tr key={tier.from_minor} role="row">{values.map((value, index) => <td key={tierColumns[index]} role="cell">
               <span className="pay-preview-label" aria-hidden="true">{tierColumns[index]}</span>
               <span className="pay-preview-value">{value}</span>
@@ -110,7 +125,7 @@ export function PayExample({ currency, policy, traineePolicy, automaticMode = fa
         </table>
       </div>
     </>}
-    {automaticMode ? <details className="pay-explanation"><summary>{exampleLabel}</summary>{calculator}</details> : calculator}
+    {automaticMode ? <details className="pay-explanation" open={Boolean(previous)}><summary>{exampleLabel}</summary>{calculator}</details> : calculator}
   </section>;
 }
 

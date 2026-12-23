@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from './harness';
 
 const OWNER = 'alpha.owner@demo.example.com';
@@ -41,7 +41,8 @@ async function notifications(email: string) {
   return (await db.as<{ inbox: Inbox }>(email, LIST))[0].inbox;
 }
 
-beforeAll(async () => {
+// Each scenario posts its own primary till for today.
+beforeEach(async () => {
   db = await createTestDb();
   [primary] = await db.admin<Point>(`select id, name, partner_id, app_private.local_today(id)::text as day
     from public.location where code = 'ALPHA-1'`);
@@ -57,7 +58,7 @@ beforeEach(async () => {
   await db.admin('delete from app_private.shift_correction_notification');
 });
 
-afterAll(async () => db?.db.close());
+afterEach(async () => db?.db.close());
 
 it('notifies the franchisee and assigned point manager once for an archived split change with the same total', async () => {
   const worker = 'notice-worker@access.bron.local';

@@ -481,7 +481,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
               {staff.shifts.length > 0 && <details style={{ marginTop: 8 }}><summary>{t('Смены за месяц', 'Ayın vardiyaları')}</summary>
                 <ul className="list">{staff.shifts.map((shift) => <li key={shift.id} className="row between access-row">
                   <div>{dayLabel(shift.day, locale)} · {shift.location_name}<span className="faint" style={{ display: 'block' }}>
-                    {payrollShiftTime(shift)}{shift.counts_as_exit === false && t(' · Дополнительная точка', ' · Ek mağaza')} · {t('Выручка', 'Ciro')}: {formatMoneyShort(shift.total_minor, currency, locale)}
+                    {payrollShiftTime(shift)}{shift.counts_as_exit === false && t(' · Дополнительная точка', ' · Ek mağaza')} · {shift.shared_till ? t('Общая касса', 'Ortak kasa') : <>{t('Выручка', 'Ciro')} — {formatMoneyShort(shift.total_minor, currency, locale)}</>}
                   </span>{shift.pay_statement && <PayrollTerms statement={shift.pay_statement} />}</div>
                   <div className="row wrap">
                     {shift.earned_minor === null

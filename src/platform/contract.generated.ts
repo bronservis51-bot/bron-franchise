@@ -14,6 +14,7 @@ export const CONTRACT = {
   article_update_meta: { args: ['article', 'section', 'type', 'required_ack', 'tags'], returns: 'single' },
   automatic_pay_confirm: { args: ['location', 'day', 'expected_version', 'expected_staff', 'reason'], returns: 'scalar' },
   automatic_pay_days: { args: ['partner', 'month'], returns: 'scalar' },
+  automatic_pay_local_preview: { args: ['location', 'floor_minor'], returns: 'scalar' },
   automatic_pay_preview: { args: ['location'], returns: 'scalar' },
   expense_delete: { args: ['id'], returns: 'void' },
   expense_repeat: { args: ['month'], returns: 'scalar' },
