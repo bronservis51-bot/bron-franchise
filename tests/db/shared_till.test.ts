@@ -1,0 +1,160 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { createTestDb, type TestDb } from './harness';
+
+const owner = 'alpha.owner@demo.example.com';
+const manager = 'fm@demo.example.com';
+const submit = 'select public.shift_submit($1,$2,$3,0,$4) result';
+const first = 'shared-first@access.bron.local';
+const second = 'shared-second@access.bron.local';
+let db: TestDb, partner: string, today: string, yesterday: string;
+beforeAll(async () => {
+  db = await createTestDb();
+  [{ id: partner }] = await db.admin<{id:string}>("select id from public.partner where code='ALPHA'");
+}, 180000);
+afterAll(() => db?.db.close());
+
+async function openPoint(name: string) {
+  const [{ id }] = await db.as<{id:string}>(manager,
+    "select public.location_save(null,$1,$2,'Город',null,'active',current_date-45) id", [partner, name]);
+  [{ today, yesterday }] = await db.admin<{today:string; yesterday:string}>(
+    'select day::text today,(day-1)::text yesterday from app_private.local_today($1) day', [id]);
+  return id;
+}
+async function home(email:string, point:string) {
+  const [{ data }] = await db.as<{data:{locations:{location_id:string}[]}}>(email, 'select public.staff_home(null) data');
+  return data.locations.find(l=>l.location_id===point);
+}
+
+it('3.1, 3.4 allows either person to report, keeps one sale and shows each personal estimate', async () => {
+  const point=await openPoint('Общая касса');
+  for (const login of ['shared-first','shared-second']) {
+    await db.as(owner, "select public.staff_account_create($1,'Продавец',$2,'test-password',array[$3::uuid],false)", [partner,login,point]);
+  }
+  expect(await home(second,point)).toMatchObject({till_reported:false});
+  const args=[point,today,2000000,crypto.randomUUID()];
+  const receipt=await db.as(second,submit,args);
+  expect(await db.as(second,submit,args)).toEqual(receipt);
+  expect(await home(first,point)).toMatchObject({till_reported:true,till_estimate_minor:null,my_today:null});
+  await db.expectError(first,submit,'version-conflict',[point,today,2000000,crypto.randomUUID()]);
+  const join=[point,today,0,crypto.randomUUID()];
+  const joined=await db.as<{result:{shift:{id:string;revision:number}}}>(first,submit,join);
+  expect(await db.as(first,submit,join)).toEqual(joined);
+  const {id,revision}=joined[0].result.shift;
+  await db.expectError(owner,'select public.staff_shift_correct($1,100,0,$2,$3,$4)','version-conflict',
+    [id,revision,'Попытка повторного ввода',crypto.randomUUID()]);
+  for (const email of [first,second]) {
+    expect(await home(email,point)).toMatchObject({till_reported:true,till_estimate_minor:120000,
+      my_today:{shared_till:email===first,earned_minor:null}});
+  }
+  expect(await db.admin('select total_minor from public.daily_revenue where location_id=$1',[point])).toEqual([{total_minor:2000000}]);
+  await db.as(first,submit,[point,yesterday,0,crypto.randomUUID()]);
+  await db.expectError(second,submit,'period-locked',[point,yesterday,0,crypto.randomUUID()]);
+});
+
+it('3.4.1 starts at 150k and previews history at 15 different completed reporting days',async()=>{
+  const point=await openPoint('Открытие');
+  const preview=async()=> (await db.as<{q:{sample_days:number;policy:{tiers:{from_minor:number}[]}}}>(owner,
+    'select public.automatic_pay_preview($1) q',[point]))[0].q;
+  const start=await preview();
+  expect(start).toMatchObject({sample_days:0,reference_month_minor:15000000,policy:{automatic:{source:'starter'},floor_minor:100000}});
+  expect(start.policy.tiers.map(t=>t.from_minor)).toEqual([0,600000,800000,1100000,1400000,1700000,2100000]);
+  expect(await db.admin('select policy from app_private.location_pay_policy_version where location_id=$1',[point])).toEqual([{policy:start.policy}]);
+  const report=(a:number,b:number)=>db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor,card_minor)
+    select $1,$2,$3::date-i,'RUB',1200000+i*50000,0 from generate_series($4::integer,$5::integer) i`,[point,partner,today,a,b]);
+  await report(1,14);
+  expect(await preview()).toMatchObject({sample_days:14,policy:{automatic:{source:'starter'}}});
+  await report(15,15);
+  const quote=await preview();
+  expect(quote).toMatchObject({sample_days:15,policy:{automatic:{source:'history'}}});
+  expect(quote.policy.tiers[1]).toMatchObject({from_minor:800000,rate_bp:1700});
+  expect(quote.policy).toMatchObject({automatic:{staffing:{
+    '2':expect.arrayContaining([{from_minor:3300000,rate_bp:1400,bonus_minor:40000}]),
+    '3':expect.arrayContaining([{from_minor:5000000,rate_bp:800,bonus_minor:0}]),
+  }}});
+  await report(0,0);
+  expect(await preview()).toEqual(quote);
+});
+
+it('3.4.1 schedules new terms only after report 15, recomputes tomorrow on correction and protects overrides',async()=>{
+  const point=await openPoint('Версии');
+  const versions=()=>db.admin<{revision:number;effective_from:string;policy:{automatic:{source:string};tiers:{from_minor:number}[]}}>(
+    'select revision,effective_from::text,policy from app_private.location_pay_policy_version where location_id=$1 order by effective_from',[point]);
+  const [starter]=await versions();
+  await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor,card_minor)
+    select $1,$2,$3::date-i,'RUB',1200000+i*50000,0 from generate_series(1,14) i`,[point,partner,today]);
+  expect(await versions()).toEqual([starter]);
+  await db.as(owner,'select public.revenue_save($1,$2,1000000,0,null)',[point,today]);
+  const [prior,scheduled]=await versions();
+  expect(prior).toEqual(starter);
+  expect(scheduled).toMatchObject({revision:2,policy:{automatic:{source:'history'}}});
+  expect(new Date(scheduled.effective_from).getTime()-new Date(today).getTime()).toBe(86400000);
+  await db.admin('update public.daily_revenue set cash_minor=3000000 where location_id=$1 and day=$2',[point,today]);
+  const [unchanged,revised]=await versions();
+  expect(unchanged).toEqual(starter);
+  expect(revised.revision).toBe(3);
+  expect(revised.policy.tiers).not.toEqual(scheduled.policy.tiers);
+  const fixed={name:'Ручная',mode:'legacy',fee_minor:50000,rate_bp:500};
+  await db.as(owner,'select public.location_pay_policy_update($1,$2,$3,3)',[point,fixed,revised.effective_from]);
+  await db.admin('update public.daily_revenue set cash_minor=1000000 where location_id=$1 and day=$2',[point,today]);
+  expect((await versions())[1]).toMatchObject({revision:4,policy:fixed});
+});
+
+it('3.1, 3.4 uses the same manual percentage after correcting the original till, even for zero sales',async()=>{
+  const point=await openPoint('Сотрудники');
+  const people=['manual-first','manual-second'];
+  for(const login of people) await db.as(owner,
+    "select public.staff_account_create($1,'Продавец',$2,'test-password',array[$3::uuid],false)", [partner,login,point]);
+  const fixed={name:'Ручная',mode:'legacy',fee_minor:50000,rate_bp:500};
+  await db.as(owner,'select public.location_pay_policy_update($1,$2,$3,1)',[point,fixed,today]);
+  const shifts=()=>db.admin<{id:string;revision:number;earned_minor:number}>(
+    'select id,revision,earned_minor from public.work_shift where location_id=$1 order by shared_till',[point]);
+  for (const login of people) await db.as(login+'@access.bron.local',submit,[point,today,0,crypto.randomUUID()]);
+  const before=await shifts();
+  expect(before.map(w=>w.earned_minor)).toEqual([50000,50000]);
+  await db.as(owner,'select public.staff_shift_correct($1,2000000,0,$2,$3,$4)',
+    [before[0].id,before[0].revision,'Исправление общей кассы',crypto.randomUUID()]);
+  expect((await shifts()).map(w=>w.earned_minor)).toEqual([150000,150000]);
+});
+
+it('3.4.1 never revises a history ladder again, even after 90 days, and preserves closed shifts',async()=>{
+  const point=await openPoint('Период');
+  await db.admin(`update public.location set opened_on=$2::date-120 where id=$1`,[point,today]);
+  await db.admin(`update app_private.location_pay_policy_version set effective_from=$2::date-88,
+    policy=jsonb_set(policy,'{automatic,source}','"history"') where location_id=$1`,[point,today]);
+  await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor,card_minor)
+    select $1,$2,$3::date-i,'RUB',6000000,0 from generate_series(1,30) i`,[point,partner,today]);
+  const login='fixed-history-first';
+  await db.as(owner, "select public.staff_account_create($1,'Продавец',$2,'test-password',array[$3::uuid],false)", [partner,login,point]);
+  await db.as(login+'@access.bron.local',submit,[point,today,6000000,crypto.randomUUID()]);
+  const saved=()=>db.admin('select revision,pay_policy,earned_minor from public.work_shift where location_id=$1',[point]);
+  const before=await saved();
+  const versions=()=>db.admin('select policy from app_private.location_pay_policy_version where location_id=$1 order by effective_from',[point]);
+  expect(await versions()).toHaveLength(1);
+  await db.admin('update app_private.location_pay_policy_version set effective_from=$2::date-120 where location_id=$1',[point,today]);
+  await db.admin('update public.daily_revenue set cash_minor=cash_minor+1 where location_id=$1 and day=$2',[point,yesterday]);
+  expect(await versions()).toHaveLength(1);
+  const [{q}]=await db.as<{q:{sample_days:number;policy:unknown}}>(owner,'select public.automatic_pay_preview($1) q',[point]);
+  expect(q.sample_days).toBe(15);
+  expect(q.policy).toMatchObject({automatic:{staffing:{
+    '2':expect.arrayContaining([{from_minor:8500000,rate_bp:1100,bonus_minor:40000}]),
+    '3':expect.arrayContaining([{from_minor:5000000,rate_bp:550,bonus_minor:0}]),
+  }}});
+  expect(await versions()).toHaveLength(1);
+  expect(await saved()).toEqual(before);
+});
+
+it('3.4.1 scales the same monetary bands from a local guarantee and checks scope and currency',async()=>{
+  const preview='select public.automatic_pay_local_preview($1,$2) q';
+  for(const [code,email,currency,floor] of [['BETA','beta.owner@demo.example.com','KZT',500000],
+    ['GAMMA','gamma.owner@demo.example.com','TRY',50000]] as const) {
+    const [{id}]=await db.admin<{id:string}>(`insert into public.location(code,partner_id,name,city,timezone,currency,opened_on)
+      select 'test-floor-'||code,id,'Точка','Город','UTC',currency,current_date-30 from public.partner where code=$1 returning id`,[code]);
+    await db.expectError(owner,preview,'forbidden',[id,floor]);
+    await db.expectError(email,preview,'validation',[id,0]);
+    const [{q}]=await db.as<{q:{policy:unknown}}>(email,preview,[id,floor]);
+    expect(q.policy).toMatchObject({floor_minor:floor,automatic:{currency,location_id:id},tiers:expect.arrayContaining([
+      {from_minor:floor*14,rate_bp:1800,bonus_minor:floor/5}])});
+    await db.as(email,'select public.location_pay_policy_update($1,$2,null,0)',[id,q.policy]);
+    expect(await db.as(email,'select public.automatic_pay_preview($1) q',[id])).toEqual([{q}]);
+  }
+});

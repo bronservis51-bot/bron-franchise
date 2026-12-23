@@ -58,9 +58,11 @@ it('3.4 records unpriced shifts with no borrowed rates, then prices only the eli
   expect(earlier).toMatchObject({ pay_policy: missing, earned_minor: null });
   const eastAdditional = await submit(first.email, east, today);
   expect(eastAdditional).toMatchObject({ earned_minor: 1000, counts_as_exit: false, shift_fee_minor: 0 });
-  const eastFirst = await submit(second.email, east, today);
+  const join = async (location: string) => (await db.as<{result: {shift: Shift}}>(second.email,
+    'select public.shift_submit($1,$2,0,0,$3) result', [location, today, crypto.randomUUID()]))[0].result.shift;
+  const eastFirst = await join(east);
   expect(eastFirst).toMatchObject({ earned_minor: 51000, counts_as_exit: true });
-  const westAdditional = await submit(second.email, west, today);
+  const westAdditional = await join(west);
   expect(westAdditional).toMatchObject({ pay_policy: missing, earned_minor: null, counts_as_exit: false });
   expect(westAdditional.pay_policy).toEqual(missing);
 

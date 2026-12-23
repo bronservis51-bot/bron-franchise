@@ -156,7 +156,7 @@ try {
       tiers: [{ from_minor: 0, rate_bp: 1300, bonus_minor: 10000 }, { from_minor: 2000000, rate_bp: 1500, bonus_minor: 30000 }] };
     const prior = {
       'prefill-fixed': migratedFixed, 'prefill-tiers': migratedTiers, 'preserve-auto': initialAutomatic,
-      'recalculate-auto': initialAutomatic, 'switch-auto': migratedFixed, move: migratedFixed, 'return-after-future': migratedFixed,
+      'same-auto': initialAutomatic, 'recalculate-auto': initialAutomatic, 'switch-auto': migratedFixed, move: migratedFixed, 'return-after-future': migratedFixed,
       'active-duplicate': migratedTiers, 'blank-date-edit': migratedTiers, 'bounded-edit': migratedTiers,
     }[authoring] ?? null;
     const moving = authoring === 'move' || authoring === 'preserve-auto';
@@ -187,7 +187,7 @@ try {
       cash_minor: 15000, card_minor: 0, total_minor: 15000, earned_minor: null, pay_pending_reason: 'missing_scheme',
       counts_as_exit: true, can_correct: true, revision: 4,
     };
-    const starterPolicy = { ...initialAutomatic, name: 'Автоматический расчёт', floor_minor: 120000,
+    const starterPolicy = { ...initialAutomatic, name: 'Автоматический расчёт', floor_minor: authoring === 'same-auto' ? 100000 : 120000,
       automatic: { ...initialAutomatic.automatic, source: 'starter' } };
     const changedFixed = { ...named, rate_bp: 0 };
     const quotes = [];
@@ -206,7 +206,7 @@ try {
         pointReads += 1;
         return app.Response.json(points);
       }
-      if (rpc === 'automatic_pay_preview') {
+      if (rpc === 'automatic_pay_preview' || rpc === 'automatic_pay_local_preview') {
         quotes.push(JSON.parse(init.body).p_location);
         return app.Response.json({ sample_days: 5, policy: starterPolicy });
       }
@@ -322,7 +322,7 @@ try {
       check(method && pointDialog.querySelectorAll('select').length === 1 &&
         JSON.stringify([...method.options].filter(option => option.value).map(option => option.textContent)) === JSON.stringify(Object.values(labels)),
         'В редакторе точки нет одного поля «Схема оплаты» с четырьмя способами расчёта');
-      const start = field('Действует с', pointDialog);
+      const start = field('Действует с', pointDialog).closest('.date-entry').querySelector('input[type=date]');
       check(method.value === initialMode && start.value === '' && button('Сохранить', pointDialog).disabled,
         'Неверный исходный режим, полю даты назначено значение или неизменённую схему можно сохранить');
       check(!pointDialog.innerText.includes('По умолчанию'), 'Редактор подменяет дату действующих условий сегодняшней датой');
@@ -394,8 +394,20 @@ try {
         check(writes.length === 1 && writes[0].p_effective_from === '2026-12-21' && !writes[0].p_from
           && JSON.stringify(writes[0].p_policy.rate_tiers) === JSON.stringify(migratedFixed.rate_tiers),
           'Возврат потерял ставки или перенёс прежнюю версию');
+      } else if (authoring === 'same-auto') {
+        button('Пересчитать по данным точки', pointDialog).click();
+        await until(() => pointDialog.innerText.includes('Ступени совпадают с действующими'), 'Нет результата повторного расчёта');
+        check(button('Сохранить',pointDialog).disabled && !field('Применить стартовые ступени', pointDialog),
+          'Совпадающую схему предложено сохранить повторно');
+        check(!writes.length && quotes.length === 1,'Лишняя запись или запрос расчёта');
       } else if (authoring === 'foreign') {
-        check(method.querySelector('[value="automatic"]').disabled, 'Автоматический расчёт доступен без рублёвой кассы');
+        check(!method.querySelector('[value="automatic"]').disabled, 'Автоматическая схема недоступна для лиры');
+        fill(method, 'automatic');
+        const floor = await until(() => field('Гарантия за смену',pointDialog), 'Нет поля местной гарантии');
+        check(!quotes.length && button('Сохранить',pointDialog).disabled, 'Гарантия назначена без местной суммы');
+        fill(floor,'1200');
+        await until(() => quotes.length && pointDialog.innerText.includes('Не удалось рассчитать'), 'К точке в лирах применили рублёвый расчёт');
+        check(button('Сохранить',pointDialog).disabled, 'Разрешено сохранить чужую валюту');
       } else {
         let expected;
         if (authoring === 'prefill-fixed') {
@@ -424,6 +436,11 @@ try {
             const consent = await until(() => field('Применить стартовые ступени', pointDialog), 'Нет подтверждения стартовых ступеней');
             check(quotes.join() === point && !field('Торговая точка', pointDialog), 'Автоматическая схема рассчитана для произвольной точки');
             check(button('Сохранить', pointDialog).disabled, 'Стартовые ступени можно назначить без подтверждения');
+            if (authoring === 'recalculate-auto') {
+              await until(() => pointDialog.querySelectorAll('.pay-result strong').length === 2 &&
+                pointDialog.innerText.includes('Сейчас') && pointDialog.innerText.includes('После пересчёта'),
+                'Не видно сравнения при той же кассе');
+            }
             consent.click();
             expected = starterPolicy;
           } else if (authoring === 'zero') {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from './harness';
 
 const OWNER = 'alpha.owner@demo.example.com';
@@ -8,7 +8,8 @@ type Stored = { id: string; day: string; revision: number; earned_minor: number;
 let db: TestDb, owner: string, partner: string, location: string, today: string, user: string, email: string, shift: Stored;
 let originalScheme: string, updatedScheme: string;
 
-beforeAll(async () => {
+// Each scenario posts its own primary till for today.
+beforeEach(async () => {
   db = await createTestDb();
   owner = await db.userId(OWNER);
   const [point] = await db.admin<{ id: string; partner_id: string; today: string }>(`
@@ -20,7 +21,7 @@ beforeAll(async () => {
   [{ id: updatedScheme }] = await db.as<{ id: string }>(OWNER,'select pay_scheme_save($1,null,0,$2,true) id',
     [partner,{ name: 'Новая схема точки',mode:'legacy',rate_bp:5000,fee_minor:60000 }]);
 }, 180_000);
-afterAll(async () => db?.db.close());
+afterEach(async () => db?.db.close());
 
 async function assignScheme(id: string) {
   const [{ revision }] = await db.admin<{revision:number}>(

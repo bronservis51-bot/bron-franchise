@@ -8,13 +8,14 @@ type PointShiftPolicy = (ShiftPolicy & {
   point_pay_error?: 'automatic_fallback_mismatch';
 }) | { point_pay_error: 'missing_scheme'; additional_point?: boolean };
 
-export interface Shift { counts_as_exit?: boolean; revision: number; id: string; location_id: string; location_name?: string; day: string; status: 'open' | 'closed'; opened_at: string; closed_at: string | null;
+export interface Shift { shared_till?: boolean; counts_as_exit?: boolean; revision: number; id: string; location_id: string; location_name?: string; day: string; status: 'open' | 'closed'; opened_at: string; closed_at: string | null;
   pay_policy?: PointShiftPolicy | null; cash_minor: number; card_minor: number; total_minor: number; return_minor?: number; comment: string | null; rate_bp: number | null; shift_fee_minor: number | null; earned_minor: number | null }
 export interface StaffHomeData {
   month: string; partner_name: string; currency: string;
   today?: string;
   open_shift: (Shift & { location_name: string; currency: string }) | null;
   locations: { location_id: string; location_name: string; currency: string; today: string;
+    till_reported?: boolean; till_estimate_minor?: number | null;
     missing_count?: number; missing_periods?: { from: string; until: string }[]; recent_corrections?: Shift[];
     opened_on?: string | null; awaiting_opening_date?: boolean; days_off?: string[];
     my_today: Shift | null; my_yesterday?: Shift | null; pay_today?: PointShiftPolicy; pay_yesterday?: PointShiftPolicy }[];
@@ -54,6 +55,7 @@ export interface PayStatement {
 }
 
 export interface PayrollShift {
+  shared_till?: boolean;
   counts_as_exit?: boolean;
   id: string; day: string; location_name: string; timezone?: string; total_minor: number; earned_minor: number | null;
   pay_pending_reason?: 'missing_scheme' | null;

@@ -73,7 +73,7 @@ it('3.4 applies dated terms automatically at both actual points and pays one exi
   const [{ id: otherEmployee }] = await db.as<{ id: string }>(owner, `select public.staff_account_create($1,'Продавец',$2,
     'test-password',array[$3::uuid],false) id`, [partner, login, right]);
   await db.admin('insert into app_private.staff_location_pay_version(employee_id,effective_from,revision,enabled) values($1,$2,1,false)', [otherEmployee, today]);
-  expect(await submit(login + '@access.bron.local', right, today, 20000)).toMatchObject({
+  expect(await submit(login + '@access.bron.local', right, today, 0)).toMatchObject({
     earned_minor: 77500, rate_bp: 1250, counts_as_exit: true,
   });
 
