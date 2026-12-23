@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from './harness';
 
@@ -157,4 +158,32 @@ it('3.4.1 scales the same monetary bands from a local guarantee and checks scope
     await db.as(email,'select public.location_pay_policy_update($1,$2,null,0)',[id,q.policy]);
     expect(await db.as(email,'select public.automatic_pay_preview($1) q',[id])).toEqual([{q}]);
   }
+});
+
+it('3.4.5 opens a new local-currency point with its own floor and keeps its terms on edits',async()=>{
+  for (const [code,floor] of [['BETA',1000000],['GAMMA',240000]] as const) {
+    const [{id:tenant}]=await db.admin<{id:string}>('select id from public.partner where code=$1',[code]);
+    const save="select public.location_save($1,$2,'Новая точка','Город',null,'active',$3) id";
+    const [{id}]=await db.as<{id:string}>(manager,save,[null,tenant,null]);
+    const list=()=>db.admin('select revision,policy from app_private.location_pay_policy_version where location_id=$1',[id]);
+    expect(await list()).toHaveLength(0);
+    await db.as(manager,save,[id,tenant,today]);
+    await db.as(manager,save,[id,tenant,today]);
+    expect(await list()).toMatchObject([{revision:1,policy:{floor_minor:floor,automatic:{source:'starter'}}}]);
+  }
+});
+
+it('3.4.5 installs missing local terms exactly once and skips existing schemes',async()=>{
+  const text=readFileSync('supabase/migrations/20261223193000_point_pay_start.sql','utf8');
+  const install=text.slice(text.indexOf('do $openings$'));
+  const [{id:tenant}]=await db.admin<{id:string}>(`insert into public.partner(code,name,country,currency,status,is_demo)
+    values ('fixture-local-currency','Проверка','KZ','KZT','active',false) returning id`);
+  const [{id}]=await db.admin<{id:string}>(`insert into public.location(code,partner_id,name,city,timezone,currency,opened_on,created_at,is_demo)
+    values('fixture-opening',$1,'Открытие','Город','Asia/Almaty','KZT','2025-01-01','2025-01-01',false) returning id`,[tenant]);
+  await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor,card_minor)
+    select $1,$2,date '2025-02-01'-i,'KZT',2000000,0 from generate_series(1,15) i`,[id,tenant]);
+  await db.db.exec(install);
+  await db.db.exec(install);
+  expect(await db.admin('select effective_from::text,revision,policy from app_private.location_pay_policy_version where location_id=$1',[id]))
+    .toMatchObject([{effective_from:'2026-12-24',revision:1,policy:{floor_minor:1000000,automatic:{currency:'KZT',source:'history'}}}]);
 });

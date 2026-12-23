@@ -55,7 +55,8 @@ begin
     when l.currency in ('TRY','KZT') then coalesce(local_floor,(
       select case when policy->'automatic'->>'currency'=l.currency then (policy->>'floor_minor')::bigint end
       from app_private.location_pay_policy_version where location_id=l.id and effective_from<=cutoff
-      order by effective_from desc limit 1)) end;
+      order by effective_from desc limit 1),
+      case l.currency when 'TRY' then 240000 when 'KZT' then 1000000 end) end;
   if guarantee is null or guarantee not between 1 and 1176470588 then
     return jsonb_build_object('currency',l.currency,'sample_days',0,'policy',null);
   end if;
@@ -160,7 +161,7 @@ begin
   end if;
   if p_status not in ('active', 'closed') then perform app_private.fail('validation', 'Неверный статус', 'status'); end if;
   select * into c from public.country where code = p.country;
-  opening:=p_status='active' and p_opened_on is not null and p.currency='RUB'
+  opening:=p_status='active' and p_opened_on is not null and p.currency in ('RUB','TRY','KZT')
     and not exists(select 1 from public.location where id=v_id and opened_on is not null);
   insert into public.location(id, code, name, partner_id, city, address, timezone, currency, status, opened_on)
   values (v_id, 'L-' || upper(left(replace(v_id::text, '-', ''), 6)), trim(p_name), p_partner, trim(p_city), nullif(trim(p_address), ''),
@@ -231,3 +232,30 @@ create trigger z_pay_after_report after insert or update of cash_minor,card_mino
   for each row execute function app_private.advance_point_pay();
 create trigger pay_before_first_shift before insert on public.work_shift
   for each row execute function app_private.advance_point_pay();
+
+-- Complete the two unassigned local-currency openings in the December inventory.
+-- Skip any intervening assignment or shift. Never attach terms to past work.
+do $openings$
+declare point public.location; starts date; terms jsonb;
+begin
+  for point in select l.* from public.location l join public.partner p on p.id=l.partner_id
+    where l.currency in ('TRY','KZT') and l.currency=p.currency and not l.is_demo and not p.is_demo
+      and p.status='active' and l.status='active' and l.opened_on<=date '2026-12-23'
+      and l.created_at<timestamptz '2026-12-23 23:00:00+03'
+      and not exists(select 1 from app_private.location_pay_policy_version v where v.location_id=l.id)
+    order by l.id for update of l
+  loop
+    starts:=(timestamptz '2026-12-23 23:00:00+03' at time zone point.timezone)::date;
+    perform pg_advisory_xact_lock(hashtextextended('location-pay:'||point.id,0));
+    if exists(select 1 from app_private.location_pay_policy_version v where v.location_id=point.id)
+      or exists(select 1 from public.work_shift w where w.location_id=point.id and w.day>=starts)
+      then continue; end if;
+    terms:=app_private.point_pay_quote(point,starts)->'policy';
+    if terms->'automatic'->>'source' is distinct from 'history' then continue; end if;
+    perform app_private.staff_custom_pay_validate(terms);
+    insert into app_private.location_pay_policy_version(location_id,effective_from,revision,policy)
+      values(point.id,starts,1,terms);
+    perform app_private.audit('staff.automatic_point_pay','location',point.id,point.partner_id,
+      jsonb_build_object('effective_from',starts,'revision',1,'sample_days',15));
+  end loop;
+end $openings$;
