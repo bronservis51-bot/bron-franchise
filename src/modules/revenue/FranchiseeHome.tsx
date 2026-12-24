@@ -13,7 +13,7 @@ import { MonthNav, PlanCard } from './components';
 import { PointsSummary } from './PointsSummary';
 import { OpeningTabs } from './OpeningTabs';
 import { useOpenings } from './openings';
-import { LaunchChecklist, LaunchNotScheduled, usePartnerLaunch } from './LaunchChecklist';
+import { LaunchPath, usePartnerLaunch } from './LaunchChecklist';
 import { canEditRevenueDay, revenueMonth, revenueOverview, royaltyHome, type DayRow, type LocationMonth, type MonthDetail } from './api';
 import { FRANCHISEE_CARD_AMBIGUITY, franchiseePartnerCards, isPartnerReadOnly, usePartnerLifecycle } from './partnerLifecycle';
 import { RevenueDialog } from './RevenueDialog';
@@ -165,13 +165,11 @@ export function FranchiseeHome() {
   // A launch refresh must not unmount a revenue form with unsaved input.
   if (!edit && !enter) {
     if (showOpening && partner) {
-      const stage = request ? request.stage : launch.data?.stage;
-      const plan = request ?? launch.data;
       return <div className="home launch-home">
         {tabs}
         {openings.isError && <ErrorState error={openings.error} onRetry={() => void openings.refetch()} />}
-        {stage && plan ? <LaunchChecklist key={request?.id ?? launchCycle} partner={partner}
-          launch={{ ...plan, stage }} request={request} /> : <LaunchNotScheduled request={request} />}
+        <LaunchPath key={request?.id ?? launchCycle} partner={partner} launch={request ? undefined : launch.data}
+          request={request} firstPoint={preparing && !hasHistory && (!request || (!legacy && request.id === requests[0]?.id))} />
       </div>;
     }
     if ((launch.isLoading || openings.isLoading || (partner && lifecycle.isLoading)) && (!points.length || !!selected || !!launch.data))

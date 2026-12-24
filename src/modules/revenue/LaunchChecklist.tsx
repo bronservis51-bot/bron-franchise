@@ -1,23 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ArrowUpRight, BookOpen, ClipboardCheck, MessageCircle, Package } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
-import { ActionError, Button, Card, Checkbox, DataState, PageHeader } from '../../ui';
-import { PARTNER_PREPARATION } from '../../ui/status';
+import { ActionError, Card, Checkbox, DataState, PageHeader } from '../../ui';
+import { useSession } from '../../platform/session';
 import { openingKey, type Opening } from './openings';
 import { sections } from '../knowledge/api';
-
-const finished = {
-  location_requirements: ['Требования понятны', 'Koşulları anladım'],
-  location_options: ['Варианты собраны', 'Seçenekler hazır'],
-  location_review: ['Обсудили с менеджером', 'Yöneticiyle görüştük'],
-  island_brief: ['Данные переданы', 'Bilgiler iletildi'],
-  island_design: ['Проект готов', 'Proje hazır'],
-  purchase_list: ['Список готов', 'Liste hazır'],
-  launch_learning: ['Материалы изучены', 'İçerikler incelendi'],
-} as const;
 
 const tasks = {
   location_requirements: { title: ['Уточните, какое место подойдёт', 'Mağaza yeri gerekliliklerini öğren'] as const, description: ['Узнайте у менеджера, на что смотреть при выборе площадки и какие данные собрать по каждому варианту.', 'Seçim ölçütlerini franchise yöneticinizle teyit edin.'] as const },
@@ -37,34 +27,6 @@ const searchTasks: TaskId[] = ['location_requirements', 'location_options', 'loc
 const openingTasks: TaskId[] = ['island_brief', 'island_design', 'purchase_list', 'launch_learning'];
 const tasksForStage = (stage: Stage) => stage === 'opening_preparation' ? openingTasks : searchTasks;
 const launchQueryKey = (partner?: string | null) => ['partner-launch', partner] as const;
-const kbSearch = (query: string) => `/kb?q=${encodeURIComponent(query)}`;
-const stageTranslation = { contract_signed: 'Sözleşme imzalandı', location_search: 'Mağaza yeri arama', opening_preparation: 'Açılışa hazırlık' };
-
-export function LaunchNotScheduled({ request }: { request?: Opening }) {
-  const { t } = useLocale();
-  return <>
-    <PageHeader title={request ? t('Заявка у менеджера', 'Talep yöneticide') : t('Подготовка к открытию', 'Açılışa hazırlık')} />
-    <Card title={request ? [request.city, request.place].filter(Boolean).join(' · ') : t('С чего начать', 'Nereden başlamalı?')}>
-      {request?.note && <p>{request.note}</p>}
-      <p>{request
-        ? t('Менеджер укажет этап подготовки. Здесь появится ваш следующий шаг.', 'Yönetici hazırlık aşamasını belirlediğinde sonraki adımı burada göreceksiniz.')
-        : t('Нажмите «+» и укажите город. Менеджер получит заявку и подскажет, с чего начать. Если вы уже обсуждали точку, напишите ему.', '“+” düğmesine dokunup şehri girin. Yönetici ilk adımı belirleyecek. Şubeyi zaten görüştüyseniz yöneticiye yazın.')}</p>
-      <LaunchLinks />
-    </Card>
-  </>;
-}
-
-function LaunchLinks({ materials = '/kb?path=start', orders = false, hideContact = false }: {
-  materials?: string; orders?: boolean; hideContact?: boolean;
-}) {
-  const { t } = useLocale();
-  return <div className="launch-links">
-    <Link className="link-btn" to={materials}><BookOpen size={16} aria-hidden />{t('Материалы по открытию', 'Açılış içerikleri')}</Link>
-    {orders && <Link className="link-btn" to="/order"><Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}</Link>}
-    {!hideContact && <Link className="link-btn" to="/kb/questions"><MessageCircle size={16} aria-hidden />{t('Написать менеджеру', 'Yöneticiye yaz')}</Link>}
-  </div>;
-}
-
 export function usePartnerLaunch(partner?: string | null) {
   return useQuery({ queryKey: launchQueryKey(partner), enabled: Boolean(partner), staleTime: 0,
     queryFn: () => command<Launch | null>('partner_launch_get', { partner }) });
@@ -80,20 +42,37 @@ function TaskList({ ids, completed, disabled, onChange }: {
   </fieldset>;
 }
 
-export function LaunchChecklist({ partner, launch, request }: { partner: string; launch: Launch; request?: Opening }) {
+// These sections group existing tasks. Only the manager changes the server stage.
+export function LaunchPath({ partner, launch, request, firstPoint }: {
+  partner: string; launch?: Launch | null; request?: Opening; firstPoint: boolean;
+}) {
   const { t } = useLocale();
+  const { can } = useSession();
   const client = useQueryClient();
-  const ids = tasksForStage(launch.stage);
-  const completed = new Set(launch.completed_task_ids);
-  const done = ids.filter(id => completed.has(id)).length;
-  const nextId = ids.find(id => !completed.has(id));
-  const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections });
-  const sectionLink = (slug: string, fallback: string) => {
-    const section = kbSections.data?.find(item => item.slug === slug);
-    return section ? `/kb/s/${section.id}` : fallback;
-  };
-  const launchMaterials = sectionLink('zapusk-podgotovka', '/kb?path=start');
-  const purchaseMaterials = sectionLink('zakupki', kbSearch('заказ материалов'));
+  const plan = request ?? launch;
+  const stage = plan?.stage;
+  const available = stage ? tasksForStage(stage) : [];
+  const completed = new Set(plan?.completed_task_ids);
+  const next = available.find(id => !completed.has(id));
+  const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: can('kb.read') });
+  const path: { title: string; slug: string; ids: TaskId[]; text?: string }[] = [
+    {
+      title: firstPoint ? t('Договор', 'Sözleşme') : request ? t('Заявка на точку', 'Şube talebi') : t('Повторный запуск', 'Yeniden açılış'),
+      slug: firstPoint ? 'dogovor-territoriya' : 'zapusk-podgotovka', ids: [],
+      text: firstPoint ? t('Обсудите с менеджером условия договора и территорию работы.', 'Sözleşme koşullarını ve bölgeyi yöneticiyle görüşün.')
+        : request ? t('Менеджер получает заявку в кабинете и назначает этап подготовки.', 'Yönetici talebi alır ve hazırlık aşamasını belirler.')
+          : t('Обсудите с менеджером, что потребуется для повторного запуска.', 'Yeniden açılış için gerekenleri yöneticiyle görüşün.'),
+    },
+    { title: t('Выбор места', 'Yer seçimi'), slug: 'zapusk-podgotovka', ids: ['location_requirements', 'location_options', 'location_review'] },
+    { title: t('Проект островка', 'Stand projesi'), slug: 'zapusk-podgotovka', ids: ['island_brief', 'island_design'] },
+    { title: t('Закупка материалов и инструментов', 'Malzeme ve alet alımı'), slug: 'zakupki', ids: ['purchase_list'] },
+    { title: t('Команда и обучение', 'Ekip ve eğitim'), slug: 'komanda', ids: ['launch_learning'] },
+    {
+      title: t('Открытие точки', 'Şube açılışı'), slug: 'upravlenie-tochkoy', ids: [],
+      text: t('Согласуйте дату с менеджером. После подтверждения открытия на главной появится выручка этой точки.',
+        'Tarihi yöneticiyle netleştirin. Açılış onaylanınca ana sayfada bu şubenin cirosu görünecek.'),
+    },
+  ];
   const change = useMutation({
     networkMode: 'always',
     mutationFn: async ({ task, completed }: { task: TaskId; completed: boolean }) => {
@@ -101,10 +80,12 @@ export function LaunchChecklist({ partner, launch, request }: { partner: string;
         await command('opening_task', { partner, request: request.id, revision: request.revision, task, completed });
         return;
       }
+      if (!launch) return;
       return command<Launch | null>('partner_launch_task_set_checked', { partner, task, completed, cycle: launch.cycle ?? 0 });
     },
     onSuccess: data => {
       if (request) return client.invalidateQueries({ queryKey: openingKey(partner) });
+      if (!launch || data === undefined) return;
       client.setQueryData<Launch | null>(launchQueryKey(partner), current =>
         current?.stage === launch.stage && (current.cycle ?? 0) === (launch.cycle ?? 0) ? data : current);
       void client.invalidateQueries({ queryKey: launchQueryKey(partner) });
@@ -117,39 +98,54 @@ export function LaunchChecklist({ partner, launch, request }: { partner: string;
       }
     },
   });
-  const opening = launch.stage === 'opening_preparation';
-  const ask = nextId === 'location_requirements' || nextId === 'location_review';
-  const nextLink = ask ? '/kb/questions'
-    : nextId === 'launch_learning' ? launchMaterials : nextId === 'purchase_list' ? purchaseMaterials : null;
-
   return <>
     <PageHeader title={request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık')} />
-    <div className="launch-stage">
-      <strong>{t(PARTNER_PREPARATION[launch.stage][0], stageTranslation[launch.stage])}</strong>
-      <span>{t(`Выполнено ${done} из ${ids.length}`, `${done}/${ids.length} tamamlandı`)}</span>
-      <progress value={done} max={ids.length} aria-label={t('Прогресс этапа', 'Aşama ilerlemesi')} />
-    </div>
-    <div aria-live="polite">
-      {nextId ? <Card className="launch-next" title={t(tasks[nextId].title[0], tasks[nextId].title[1])}>
-        <p>{t(tasks[nextId].description[0], tasks[nextId].description[1])}</p>
-        <div className="launch-next-actions">
-          {nextLink && <Link className="btn btn-primary" to={nextLink}>
-            {ask ? t('Написать менеджеру', 'Yöneticiye yaz') : t('Открыть материалы', 'İçerikleri aç')}<ArrowUpRight size={16} aria-hidden />
-          </Link>}
-          <Button variant={nextLink ? 'secondary' : 'primary'} disabled={change.isPending} loading={change.isPending && change.variables?.task === nextId}
-            onClick={() => change.mutate({ task: nextId, completed: true })}>{t(finished[nextId][0], finished[nextId][1])}</Button>
-        </div>
-      </Card> : <Card title={t('Задачи выполнены', 'Görevler tamamlandı')}>
-        <p>{t('Сообщите менеджеру, что вы готовы перейти к следующему этапу.', 'Bir sonraki aşamaya hazır olduğunuzu yöneticinize bildirin.')}</p>
-      </Card>}
-    </div>
+    {!stage && <p className="launch-intro">{request
+      ? t('Заявка у менеджера. Уже можно посмотреть этапы и материалы.', 'Talep yöneticide. Aşamaları ve içerikleri şimdiden inceleyebilirsiniz.')
+      : t('Если вы уже обсуждали точку, напишите менеджеру. Чтобы подать заявку, нажмите «+».', 'Şubeyi zaten görüştüyseniz yöneticiye yazın. Talep için “+” düğmesine dokunun.')}</p>}
+    {stage && !next && <p role="status">{t('Задачи этапа выполнены. Согласуйте следующий шаг с менеджером.', 'Aşama görevleri tamamlandı. Sonraki adımı yöneticiyle görüşün.')}</p>}
     <ActionError error={change.error} />
-    <Card><details>
-      <summary><ClipboardCheck size={16} aria-hidden /> {t('План этапа', 'Aşamanın tüm görevleri')}</summary>
-      <TaskList ids={ids} completed={completed} disabled={change.isPending}
-        onChange={(task, completed) => change.mutate({ task, completed })} />
-    </details></Card>
-    <LaunchLinks materials={launchMaterials} orders={opening} hideContact={ask} />
+    <Card className="launch-path" bodyless>
+      <ol aria-label={t('Путь до открытия', 'Açılış planı')}>
+        {path.map(({ title, ids, slug, text }, index) => {
+          const editable = ids.some(id => available.includes(id));
+          const current = next ? ids.includes(next) : !stage && index === 0;
+          const count = ids.filter(id => completed.has(id)).length;
+          const done = index === 0 && (firstPoint ? stage === 'contract_signed' : !!request && !!stage);
+          const section = kbSections.data?.find(item => item.slug === slug);
+          const status = current && stage ? t('Сейчас', 'Şimdi')
+            : count ? t(`${count} из ${ids.length}`, `${count}/${ids.length}`) : '';
+          return <li key={slug + index} data-current={current} data-done={done}>
+            <details>
+              <summary>
+                <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
+                <span className="launch-label">{title}{status && <small>{status}</small>}</span>
+                <ChevronDown size={17} aria-hidden />
+              </summary>
+              <div className="launch-detail">
+                {text && <p>{text}</p>}
+                {index === 0 && request?.note && <p>{request.note}</p>}
+                {editable ? <TaskList ids={ids} completed={completed} disabled={change.isPending}
+                  onChange={(task, checked) => change.mutate({ task, completed: checked })} />
+                  : ids.map(id => <p key={id}>{t(tasks[id].description[0], tasks[id].description[1])}</p>)}
+                {editable && ids.length === 1 && <p>{t(tasks[ids[0]].description[0], tasks[ids[0]].description[1])}</p>}
+                <div className="launch-links">
+                  {can('kb.read') && <Link className="link-btn" to={section ? `/kb/s/${section.id}` : '/kb?path=start'}>
+                    <BookOpen size={16} aria-hidden />{t('Материалы по этапу', 'Aşama içerikleri')}
+                  </Link>}
+                  {slug === 'zakupki' && can('procurement.order') && <Link className="link-btn" to="/order">
+                    <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
+                  </Link>}
+                </div>
+              </div>
+            </details>
+          </li>;
+        })}
+      </ol>
+    </Card>
+    {can('kb.read') && <div className="launch-links">
+      <Link className="link-btn" to="/kb/questions"><MessageCircle size={16} aria-hidden />{t('Написать менеджеру', 'Yöneticiye yaz')}</Link>
+    </div>}
   </>;
 }
 

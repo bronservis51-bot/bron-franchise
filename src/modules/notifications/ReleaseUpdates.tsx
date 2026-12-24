@@ -38,12 +38,12 @@ const updates: ReleaseUpdate[] = [
       'Franchise işletmecisi ana sayfadaki “+” ile talep gönderebilir ve hazırlığı açık şubelerin yanında takip edebilir.'],
     changes: [
       ['Укажите город. Если уже выбрали место, добавьте ТЦ или адрес.', 'Şehri girin. Yer seçtiyseniz AVM veya adresi ekleyin.'],
-      ['Менеджер получит уведомление и укажет этап. Во вкладке «Открытие» появится следующий шаг.',
-        'Yönetici bildirim alıp aşamayı belirleyecek. Sonraki adımı Açılış sekmesinde göreceksiniz.'],
+      ['Менеджер получит уведомление. На цветной вкладке сразу виден весь путь до открытия. Нажмите на этап, чтобы посмотреть детали.',
+        'Yönetici bildirim alacak. Renkli sekmede tüm aşamaları hemen görebilirsiniz. Ayrıntılar için bir aşamaya dokunun.'],
     ],
     images: [
       { url: openingTabs, caption: ['Кнопка «+» рядом с точками', 'Şubelerin yanındaki “+” düğmesi'] },
-      { url: openingPlan, caption: ['Текущий шаг и план этапа', 'Geçerli adım ve aşama planı'] },
+      { url: openingPlan, caption: ['Путь от заявки до открытия', 'Talepten açılışa tüm aşamalar'] },
     ],
   },
   {
