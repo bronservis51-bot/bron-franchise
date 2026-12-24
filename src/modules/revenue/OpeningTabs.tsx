@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Store } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useLocale } from '../../platform/locale';
 import { useToast } from '../../ui/toast';
 import { useSession } from '../../platform/session';
@@ -32,7 +32,7 @@ function OpeningForm({ partner, onClose, onSent }: {
   return <ConfirmDialog open title={t('Открытие новой точки', 'Yeni şube açılışı')}
     confirmLabel={t('Отправить заявку', 'Talebi gönder')} busy={send.isPending} error={send.error}
     disabled={!city.trim()} dirty={!!(city || place || note)} onConfirm={() => send.mutate()} onClose={onClose}>
-    <p>{t('Менеджер по франшизе получит заявку и укажет первый этап подготовки.', 'Franchise yöneticisi talebinizi alıp ilk hazırlık aşamasını belirleyecek.')}</p>
+    <p>{t('После отправки вы увидите план подготовки, а менеджер получит заявку.', 'Gönderdikten sonra hazırlık planını göreceksiniz. Yönetici talebinizi alacak.')}</p>
     <Field label={t('Город', 'Şehir')} required>{id => <Input id={id} value={city} maxLength={80}
       onChange={event => setCity(event.target.value)} />}</Field>
     <Field label={t('ТЦ или адрес', 'AVM veya adres')} hint={t('Если уже выбрали место', 'Yer seçtiyseniz')}>
@@ -50,9 +50,9 @@ export function OpeningTabs({ partner, points, current, onPick, requests, select
   const [adding, setAdding] = useState(false);
   const title = t('Добавить точку', 'Şube ekle');
   const opening = (id: string, label: string) => <button key={id} type="button" className="chip opening-chip"
-    title={label} aria-label={t('Открытие', 'Açılış') + ' · ' + label}
+    title={label} aria-label={label + t(' · в подготовке', ' · hazırlıkta')}
     aria-pressed={selected === id} onClick={() => onSelect(id)}>
-    <Store size={15} aria-hidden />{t('Открытие', 'Açılış')} · {label.length > 32 ? label.slice(0, 25) + '…' + label.slice(-5) : label}
+    {label.length > 32 ? label.slice(0, 25) + '…' + label.slice(-5) : label}
   </button>;
   if (!partner && points.length < 2) return null;
   return <div className="chips point-chips opening-tabs" role="group" aria-label={t('Точка', 'Şube')}>

@@ -77,7 +77,7 @@ export function guideSteps(role: FirstRunRole, can: (permission: string) => bool
     if (preparing) {
       steps.push({
         id: 'opening', title: ['Открытие точки', 'Şube açılışı'],
-        text: ['Здесь вы увидите, что подготовить к открытию. Через «+» можно отправить менеджеру заявку на новую точку.', 'Açılış için yapmanız gerekenleri burada göreceksiniz. Yeni şube talebinizi “+” ile yöneticinize iletebilirsiniz.'],
+        text: ['Здесь виден весь путь до открытия. Внутри этапов вы найдёте задачи и материалы. Через «+» можно подать заявку на новую точку.', 'Burada açılışa kadar tüm aşamaları görebilirsiniz. Her aşamada görevler ve içerikler bulunur. Yeni şube için “+” ile talep gönderebilirsiniz.'],
         icon: Store, target: 'nav-home', route: '/',
       });
     } else if (can('revenue.read')) {
