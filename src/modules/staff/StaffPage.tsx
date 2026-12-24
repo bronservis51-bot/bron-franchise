@@ -398,6 +398,12 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
   const selectedStaff = edit && edit !== 'new' ? q.data?.find(staff => staff.user_id === edit.staff.user_id) : undefined;
   const canOpenEdit = edit === 'new' ? canCreateStaff : selectedStaff && canManageStaff(selectedStaff);
 
+  if (me?.assignments.some(a => a.role === 'franchisee' && a.scope_id === partnerId) && canSetAccess && locs.isSuccess && !locs.data.length && q.isSuccess && !q.data.length) {
+    return <EmptyState title={t('Здесь будет ваша команда', 'Ekibiniz burada görünecek')}
+      text={t('Когда менеджер добавит точку, вы сможете дать сотрудникам доступ к кабинету. Здесь будут видны их смены и начисления.',
+        'Yönetici şubeyi eklediğinde çalışanlara erişim verebilirsiniz. Vardiyaları ve kazançları burada görünecek.')} />;
+  }
+
   return (
     <div className="stack">
       {availableSections.length > 1 && <Chips options={availableSections.map(item => ({ id: item.id, label: t(item.label, item.tr) }))} value={visibleSection} onChange={setSection} label={t('Разделы сотрудников', 'Çalışan bölümleri')} />}

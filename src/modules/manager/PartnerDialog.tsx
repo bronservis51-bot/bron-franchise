@@ -5,7 +5,8 @@ import { formatDate, monthLabel } from '../../platform/dates';
 import { ConfirmDialog, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
 import { CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
-import { toAppError } from '../../platform/backend';
+import type { Opening } from '../revenue/openings';
+import { command, toAppError } from '../../platform/backend';
 import { WEEKDAY_SHORT } from '../revenue/api';
 import { saveDailyPlans, useDailyPlans } from '../revenue/plans';
 import '../revenue/revenue-plan.css';
@@ -84,27 +85,35 @@ export function PartnerDialog({ partner, working, focusContact = false, fromLead
   );
 }
 
-export function LocationDialog({ partnerId, location, onClose, onSaved }: {
-  partnerId: string; location?: Location; onClose: () => void; onSaved?: (id: string) => void;
+export function LocationDialog({ partnerId, location, onClose, onSaved, opening }: {
+  partnerId: string; location?: Location; opening?: Opening; onClose: () => void; onSaved?: (id: string) => void;
 }) {
   const qc = useQueryClient();
-  const [original] = useState(() => ({ name: location?.name ?? '', city: location?.city ?? '', address: location?.address ?? '',
+  const [original] = useState(() => ({ name: location?.name ?? opening?.place ?? '', city: location?.city ?? opening?.city ?? '', address: location?.address ?? '',
     status: location?.status ?? 'active', opened_on: location?.opened_on ?? '' }));
   const [f, setF] = useState(original);
   const [version] = useState(() => ({ id: location?.id ?? null, updatedAt: location?.updated_at ?? null }));
   const m = useMutation({
-    mutationFn: () => locationSave({ id: version.id, partner: partnerId, ...f, opened_on: f.opened_on || null, expected_updated_at: version.updatedAt }),
-    onError: error => { if (toAppError(error).code === 'version-conflict') void qc.invalidateQueries({ queryKey: ['locations', partnerId] }); },
+    mutationFn: () => opening ? command<string>('opening_register', {
+      partner: partnerId, request: opening.id, revision: opening.revision,
+      name: f.name, city: f.city, address: f.address, opened_on: f.opened_on,
+    }) : locationSave({ id: version.id, partner: partnerId, ...f, opened_on: f.opened_on || null, expected_updated_at: version.updatedAt }),
+    onError: error => {
+      if (toAppError(error).code === 'version-conflict') {
+        void qc.invalidateQueries({ queryKey: ['locations', partnerId] });
+        if (opening) void qc.invalidateQueries({ queryKey: ['openings', partnerId] });
+      }
+    },
     onSuccess: (id) => { void qc.invalidateQueries(); onSaved?.(id); onClose(); },
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
-    <ConfirmDialog open title={location ? 'Точка' : 'Новая точка'} confirmLabel="Сохранить" busy={m.isPending} error={m.error}
-      disabled={!f.name.trim() || !f.city.trim()} dirty={formChanged(original, f)} onClose={onClose} onConfirm={() => m.mutate()}>
+    <ConfirmDialog open title={opening ? 'Подтвердить открытие' : location ? 'Точка' : 'Новая точка'} confirmLabel={opening ? 'Открыть точку' : 'Сохранить'} busy={m.isPending} error={m.error}
+      disabled={!f.name.trim() || !f.city.trim() || (!!opening && !f.opened_on)} dirty={formChanged(original, f)} onClose={onClose} onConfirm={() => m.mutate()}>
       <Field label="Название точки" required hint="Например: Волгоград Европа">{(id) => <Input id={id} value={f.name} onChange={set('name')} />}</Field>
       <div className="grid grid-2" style={{ gap: 12 }}>
         <Field label="Город" required>{(id) => <Input id={id} value={f.city} onChange={set('city')} />}</Field>
-        <Field label="Дата открытия" hint="С этого дня доступны новые смены и считаются пропуски">{(id) => <DateInput id={id} value={f.opened_on} onChange={opened_on => setF(current => ({ ...current, opened_on }))} />}</Field>
+        <Field label={opening ? "Фактическая дата открытия" : "Дата открытия"} required={!!opening} hint="С этого дня доступны новые смены и считаются пропуски">{(id) => <DateInput id={id} value={f.opened_on} onChange={opened_on => setF(current => ({ ...current, opened_on }))} />}</Field>
       </div>
       <Field label="Адрес">{(id) => <Input id={id} value={f.address} onChange={set('address')} />}</Field>
       {location && <Field label="Статус точки">{(id) => (

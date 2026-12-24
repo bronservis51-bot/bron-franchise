@@ -3,7 +3,7 @@
   max-width: 640px;
   gap: var(--space-3);
 }
-.launch-home .page-head { margin-bottom: 0; }
+.launch-home .page-header { margin-bottom: 0; }
 .launch-stage {
   display: flex;
   flex-wrap: wrap;
@@ -19,7 +19,7 @@
 }
 .launch-stage > span { color: var(--muted); }
 .launch-next { border-inline-start: 3px solid var(--link); }
-.launch-next h3 { margin-bottom: 6px; overflow-wrap: anywhere; }
+.launch-next .card-title { font-size: var(--fs-xl); }
 .launch-next p { margin-bottom: 12px; }
 .launch-next-actions, .launch-links {
   display: flex;
@@ -31,8 +31,37 @@
   align-items: center;
   gap: 8px;
   max-width: 100%;
+  height: auto;
+  min-height: var(--touch);
+  padding-block: 8px;
   white-space: normal;
 }
-.launch-links > a { min-height: var(--touch); }
+
 .launch-links svg, .launch-next-actions svg { flex: none; }
 .launch-home summary > svg { vertical-align: -.15em; }
+
+.home .opening-tabs {
+  flex-wrap: wrap;
+  align-items: center;
+  overflow: visible;
+  margin-bottom: var(--space-3);
+}
+.launch-home .opening-tabs { margin-bottom: 0; }
+.opening-tabs .chip {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+.opening-tabs .add-opening { width: 36px; padding: 0; justify-content: center; }
+.opening-tabs svg { flex: none; }
+.opening-tabs .opening-chip { color: #854507; border-color: #ce9248; background: #fff2d6; }
+.opening-tabs .opening-chip[aria-pressed=true] { color: #fff; background: #924809; border-color: #924809; }
+:root[data-theme=dark] .opening-tabs .opening-chip { color: #ffcd7d; border-color: #be863d; background: #392b1b; }
+:root[data-theme=dark] .opening-tabs .opening-chip[aria-pressed=true] { color: #312211; background: #ffcd7d; }
+.launch-home, .opening-details { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+
+.launch-home .card-body > p { margin-bottom: 12px; }
+.launch-home .card-body > :last-child { margin-bottom: 0; }
+.opening-details .btn { max-width: 100%; height: auto; white-space: normal; min-height: var(--touch); }

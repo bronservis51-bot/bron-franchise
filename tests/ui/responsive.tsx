@@ -23,6 +23,12 @@ const lifecycle = qaParams.get('lifecycle');
 const launchCycle = lifecycle === 'reopened' ? 1 : 0;
 let launchStage = launchRequest === 'contract_signed' || launchRequest === 'location_search' || launchRequest === 'opening_preparation' ? launchRequest : launchCycle ? 'opening_preparation' : null;
 const launchDone = new Set<string>();
+const firstOpening = launchRequest === 'first' || !!launchStage;
+const openings = qaParams.has('opening') ? [{
+  id: 'qa-opening', city: 'Казань', place: 'ТЦ «Парк»', note: 'Есть варианты площадок для обсуждения.',
+  stage: qaParams.get('opening') || null, completed_task_ids: [] as string[], revision: 0,
+}] : [];
+let openingRead = false;
 if (!crypto.randomUUID) crypto.randomUUID = () => `00000000-0000-4000-8000-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
 const user = { id: uid, aud: 'authenticated', role: 'authenticated', email: 'qa@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
 const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -113,6 +119,27 @@ window.fetch = async (input, init) => {
   const knowledgeResponse = knowledgeFixture(url, init?.body ? JSON.parse(String(init.body)) : {}, qaParams);
   if (knowledgeResponse) return knowledgeResponse;
   if (url.pathname.includes('/rpc/')) {
+    if (firstOpening && name === 'staff_list') return Response.json([]);
+    if (name === 'opening_list') return Response.json({ working: !firstOpening, requests: openings });
+    if (name === 'opening_submit') {
+      const body = JSON.parse(String(init?.body));
+      openings.push({ id: body.p_operation, city: body.p_city, place: body.p_place, note: body.p_note,
+        stage: null, completed_task_ids: [], revision: 0 });
+      return Response.json(body.p_operation);
+    }
+    if (name === 'opening_task' || name === 'opening_stage') {
+      const body = JSON.parse(String(init?.body));
+      const request = openings.find(o => o.id === body.p_request)!;
+      if (name === 'opening_stage') request.stage = body.p_stage;
+      else if (body.p_completed) request.completed_task_ids.push(body.p_task);
+      else request.completed_task_ids = request.completed_task_ids.filter(id => id !== body.p_task);
+      request.revision++;
+      return Response.json(null);
+    }
+    if (name === 'opening_read') { openingRead = true; return Response.json(null); }
+    if (name === 'notifications_list' && qaParams.has('opening') && qaParams.get('role') === 'manager')
+      return Response.json({ unread_count: 0, items: [], opening_notices: openings.filter(o => !o.stage).map(o =>
+        ({...o,partner_id:partner.id,partner_name:partner.name,unread:!openingRead})) });
     const notifications = notificationFixture(name, init?.body ? JSON.parse(String(init.body)) : {});
     if (notifications) return notifications;
     const launchAnswer = () => ({ stage: launchStage, completed_task_ids: [...launchDone], ...(launchCycle ? { cycle: launchCycle } : {}) });
@@ -179,7 +206,7 @@ window.fetch = async (input, init) => {
       partner_card: { partner, profile, locations: [location], documents: [{ id: 'qa-document', title: 'ОченьДлинноеНазваниеДокументаБезПробелов'.repeat(3), kind: 'contract', path: 'qa', mime: 'application/pdf', size_bytes: 1000 }], stats: { opened_on: null, revenue_12m_minor: 25000000, rate_bp: 700, users: 1, staff: 0 } },
       partner_access: { users: [{ assignment_id: 'qa-access', user_id: 'qa-owner-account', full_name: 'Вымышленный пользователь с длинным именем', email: '79001234567@staff.bron.local', phone:'79001234567',can_manage:true }], invites: [] },
       staff_list: [{user_id:'qa-worker-edit',employee_kind:'trainee',internship_from:'2026-11-09',internship_until:'2026-12-08',internship_floor_minor:50000,learning_enabled:true,full_name:'Вымышленный сотрудник с длинным именем и фамилией',phone:'70000000000',active:true,use_partner_motivation:true,location_ids:[location.id],location_names:[location.name],rate_bp:2000,shift_fee_minor:50000,open_shift:null,month_shifts:20,month_revenue_minor:100000000,month_earned_minor:20000000,shifts:[]}], revenue_month: detail,
-      revenue_overview: { month, rows: launchStage ? [] : qaParams.has('currencies') ?
+      revenue_overview: { month, rows: firstOpening ? [] : qaParams.has('currencies') ?
         royaltyRows.map((r, i) => ({ ...detail, location_id: 'currency-' + i, currency: r.currency, fact_minor: (i+1)*10000 })) : [detail], fact_rub_minor: 0, plan_rub_minor: null, missing_fx: [] },
       kb_home: { sections: [section, { ...section, id: 'qa-empty', title: 'Раздел для будущего наполнения', count: 0 }], recent: articles, popular: [], continue: [], drafts: 0, total: articles.length },
       kb_section_page: { section, parent: null, children: [], articles }, kb_article_open: { section, parent: null, related: articles.slice(1), my_rating: null, stats: { views_30: 0, helpful: 0, not_helpful: 0, comments: [] } },
@@ -205,6 +232,7 @@ window.fetch = async (input, init) => {
     return Response.json({ message: 'not-found', details: `Нет тестовых данных для ${name}` }, { status: 400 });
   }
   if (name === 'partner') return Response.json([partner]);
+  if (firstOpening && name === 'location') return Response.json([]);
   if (name === 'location') return planFixture(name, {}, emptyStaffHome) ?? Response.json(qaParams.get('access')==='filled'?[location,teamLocation]:[location]);
   if (name === 'currency') return Response.json([{ code: 'RUB', minor_unit: 2 }]);
   if (name === 'country') return Response.json([{ code: 'RU', name: 'Россия', default_currency: 'RUB' }]);

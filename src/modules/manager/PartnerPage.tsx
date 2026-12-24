@@ -12,6 +12,7 @@ import { useToast } from '../../ui/toast';
 import { DayList, MonthNav, PlanCard } from '../revenue/components';
 import { PointsSummary } from '../revenue/PointsSummary';
 import { RevenueDialog } from '../revenue/RevenueDialog';
+import { OpeningRequests } from './OpeningRequests';
 import { PartnerLaunchPreview } from '../revenue/LaunchChecklist';
 import { revenueMonth, revenueOverview, type DayRow } from '../revenue/api';
 import { accessRevoke, inviteCancel, locationsOf, managerPartnerStatus, managerPartnerStatusKey, partnerAccess, partners, type Location, type ManagerPartnerStatus } from './api';
@@ -227,6 +228,8 @@ function PartnerWorkspace({ id }: { id: string }) {
           </nav>
           <section className="stack partner-section" aria-label={section.label}>
             {section.id === 'locations' && <>
+              {mayManage && partner.status === 'active' && <OpeningRequests partner={partner.id} selected={params.get('opening')}
+                onSaved={location => setParams(changeParams(params, { opening: null, location }), { replace: true })} />}
               {partner.preparation_stage && <PartnerLaunchPreview partner={partner.id} />}
               <DataState query={locs} skeleton={3} empty={rows => !rows.length && <EmptyState title="Точек пока нет" action={mayManage && addPoint} />}>
                 {rows => <>

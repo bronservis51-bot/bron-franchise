@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, BookOpen, ClipboardCheck, Clock3, GraduationCap,
 import { Button } from '../ui';
 import { useLocale } from '../platform/locale';
 import { useSession } from '../platform/session';
+import { useOpenings } from '../modules/revenue/openings';
 import { useOwnPartnerLifecycle } from '../modules/revenue/partnerLifecycle';
 import { workspaceAccess, workspaceTitleFor, type WorkspaceRole } from './nav';
 import './FirstRunGuide.css';
@@ -26,7 +27,8 @@ type Step = {
 };
 
 const knowledge: Step = {
-  id: 'knowledge', title: ['Найдите инструкцию', 'Kılavuzu bulun'], text: ['Введите вопрос или тему в поиск.', 'Arama kutusuna bir soru veya konu yazın.'],
+  id: 'knowledge', title: ['Знания', 'Bilgi bankası'],
+  text: ['Здесь собраны инструкции и видео. В поиске можно найти нужную тему и задать вопрос по материалу.', 'Burada kılavuzlar ve videolar var. Konuyu arayıp içerikle ilgili soru sorabilirsiniz.'],
   icon: BookOpen, target: 'nav-kb', route: '/kb',
 };
 const profile: Step = {
@@ -34,21 +36,23 @@ const profile: Step = {
   icon: User, target: 'profile',
 };
 const shift: Step = {
-  id: 'shift', title: ['Внесите выручку', 'Ciroyu girin'], text: ['Укажите суммы наличными и картой.', 'Nakit ve kart tutarlarını girin.'],
-  fallbackText: ['Кнопка «Внести выручку» появится на главной, когда смену можно сдать.', 'Vardiyanızı gönderebildiğinizde ana sayfada Ciroyu gir düğmesi görünür.'],
+  id: 'shift', title: ['Ваша смена', 'Vardiyanız'],
+  text: ['Здесь вы укажете выручку за день. Если её уже внёс коллега, вам останется закрыть свою смену.', 'Günlük ciroyu burada girebilirsiniz. Bir çalışma arkadaşınız girdiyse kendi vardiyanızı kapatmanız yeterli.'],
+  fallbackText: ['Здесь вы увидите свои смены и заработок. Если коллега уже внёс выручку, повторять суммы не нужно.', 'Burada vardiyalarınızı ve kazancınızı görürsünüz. Ciro zaten girildiyse tutarları tekrar girmeniz gerekmez.'],
   icon: ClipboardCheck, target: 'shift-close', fallback: 'nav-home', route: '/',
 };
 const earnings: Step = {
-  id: 'earnings', title: ['Посмотрите начисления', 'Kazancınızı görün'], text: ['Выберите месяц и проверьте заработок.', 'Bir ay seçip kazancınızı kontrol edin.'],
+  id: 'earnings', title: ['Ваш заработок', 'Kazancınız'], text: ['Здесь видны ваши смены и начисления за выбранный месяц.', 'Burada seçili aydaki vardiyalarınızı ve kazançlarınızı görürsünüz.'],
   icon: Clock3, target: 'payroll-history', fallback: 'nav-home', route: '/',
 };
 const lessons: Step = {
-  id: 'lessons', title: ['Пройдите урок', 'Dersi tamamlayın'], text: ['Откройте назначенный урок.', 'Size atanan dersi açın.'],
-  fallbackText: ['Назначенные уроки находятся в разделе «Обучение».', 'Atanan dersleri “Eğitim” bölümünde bulabilirsiniz.'],
+  id: 'lessons', title: ['Обучение', 'Eğitim'],
+  text: ['Здесь появятся ваши уроки. После каждого урока можно проверить себя и увидеть результат.', 'Size atanan dersler burada görünür. Her dersin sonunda bilginizi sınayıp sonucu görebilirsiniz.'],
   icon: GraduationCap, target: 'first-lesson', fallback: 'nav-learning', route: '/learning',
 };
 const directory: Step = {
-  id: 'directory', title: ['Откройте сотрудников', 'Çalışanlar bölümünü açın'], text: ['Найдите сотрудника по имени.', 'Çalışanı adıyla arayın.'],
+  id: 'directory', title: ['Сотрудники', 'Çalışanlar'],
+  text: ['Здесь вы найдёте сотрудников по имени и увидите, на каких точках они работают.', 'Burada çalışanları adlarıyla bulabilir ve çalıştıkları şubeleri görebilirsiniz.'],
   icon: Users, target: 'nav-staff', route: '/staff',
 };
 const order: Step = {
@@ -56,7 +60,7 @@ const order: Step = {
   icon: ShoppingCart, target: 'order', route: '/order',
 };
 
-function guideSteps(role: FirstRunRole, can: (permission: string) => boolean, readOnly: boolean): Step[] {
+export function guideSteps(role: FirstRunRole, can: (permission: string) => boolean, readOnly: boolean, preparing = false): Step[] {
   const access = workspaceAccess(role, can);
   const steps: Step[] = [];
   if (role === 'manager') {
@@ -70,21 +74,36 @@ function guideSteps(role: FirstRunRole, can: (permission: string) => boolean, re
       icon: Wallet, target: 'nav-finance', route: '/finance',
     });
   } else if (role === 'franchisee') {
-    if (can('revenue.read')) {
-      const mayEnterRevenue = !readOnly && can('revenue.enter');
+    if (preparing) {
       steps.push({
-        id: 'revenue', title: mayEnterRevenue ? ['Найдите ввод выручки', 'Ciro girişini bulun'] : ['Посмотрите историю выручки', 'Ciro geçmişini açın'],
-        text: mayEnterRevenue ? ['Откройте форму выручки за сегодня.', 'Bugünkü ciro giriş formunu açın.'] : ['Выберите точку и месяц.', 'Mağaza ve ay seçin.'],
-        fallbackText: ['На главной можно выбрать точку и день.', 'Ana sayfadan mağaza ve gün seçebilirsiniz.'],
-        icon: Store, target: mayEnterRevenue ? 'revenue-entry' : 'nav-home', fallback: 'nav-home', route: '/',
+        id: 'opening', title: ['Открытие точки', 'Şube açılışı'],
+        text: ['Здесь вы увидите, что подготовить к открытию. Через «+» можно отправить менеджеру заявку на новую точку.', 'Açılış için yapmanız gerekenleri burada göreceksiniz. Yeni şube talebinizi “+” ile yöneticinize iletebilirsiniz.'],
+        icon: Store, target: 'nav-home', route: '/',
+      });
+    } else if (can('revenue.read')) {
+      const writable = !readOnly && can('revenue.enter');
+      steps.push({
+        id: 'revenue', title: ['Главная', 'Ana sayfa'],
+        text: writable ? ['Здесь вы увидите выручку и план по точкам. Выберите точку, чтобы внести сумму за день.', 'Burada şubelerin cirosunu ve hedeflerini görürsünüz. Günlük ciroyu girmek için bir şube seçin.']
+          : ['Здесь вы можете посмотреть историю выручки по точкам и месяцам.', 'Burada şube ve aya göre geçmiş ciroyu görebilirsiniz.'],
+        icon: Store, target: 'nav-home', route: '/',
       });
     }
+    if (access.staffDirectory) steps.push(!readOnly && (can('team.manage') || can('staff.create')) ? {
+      ...directory, text: preparing
+        ? ['Здесь вы дадите команде доступ и назначите точки. Сначала менеджер добавит вашу точку.', 'Yönetici şubeyi eklediğinde burada çalışanlara erişim verebilir ve şube atayabilirsiniz.']
+        : ['Здесь вы добавите сотрудников, назначите им точки и увидите, кто выходил на смену.', 'Burada çalışanları ekleyebilir, şube atayabilir ve kimlerin çalıştığını görebilirsiniz.'],
+    } : directory);
     if (access.finance) steps.push({
-      id: 'finance', title: ['Проверьте финансы', 'Finans raporunu kontrol edin'], text: ['Выберите месяц для просмотра отчёта.', 'Raporu görmek için bir ay seçin.'],
+      id: 'finance', title: ['Финансы', 'Finans'],
+      text: preparing ? ['После открытия здесь появятся отчёты по месяцам. Вы увидите выручку, зарплаты, расходы и роялти.', 'Açılıştan sonra aylık ciro, maaş, gider ve royalti raporlarını burada göreceksiniz.']
+        : ['Здесь вы увидите выручку за месяц и сколько осталось после зарплат, роялти и внесённых расходов.', 'Burada aylık ciroyu ve maaş, royalti ve kayıtlı giderlerden sonra kalan tutarı görebilirsiniz.'],
       icon: Wallet, target: 'nav-finance', route: '/finance',
     });
-    if (access.staffDirectory) steps.push(directory);
-    else if (access.order && !readOnly) steps.push(order);
+    if (preparing && can('kb.read')) steps.push({ ...knowledge,
+      text: ['Здесь собраны материалы по открытию. В разделе «Мои вопросы» можно написать менеджеру.', 'Açılış içeriklerini burada bulabilirsiniz. Sorularım bölümünden yöneticiye yazabilirsiniz.'],
+    });
+    else if (!access.staffDirectory && access.order && !readOnly) steps.push(order);
   } else if (access.learning) {
     if (can('shift.work') && !readOnly) steps.push(shift);
     else if (role === 'staff' || can('shift.work')) steps.push(earnings);
@@ -118,7 +137,7 @@ export function markFirstRunGuideSeen(userId: string, role: FirstRunRole) {
 
 type Rect = { left: number; top: number; width: number; height: number };
 type FocusedRect = Rect & { name: string };
-type Placement = { viewport: Rect; target?: FocusedRect };
+type Placement = { viewport: Rect; target?: FocusedRect; anchor?: { left: number; top: number } };
 
 function locateTarget(step: Step, viewport: Rect, card: DOMRect, needsRoute: boolean): FocusedRect | undefined {
   const header = document.querySelector('.topbar')?.getBoundingClientRect();
@@ -126,6 +145,14 @@ function locateTarget(step: Step, viewport: Rect, card: DOMRect, needsRoute: boo
   for (const name of [step.target, step.fallback]) {
     if (!name) continue;
     for (const element of document.querySelectorAll<HTMLElement>('[data-tour-target="' + name + '"]')) {
+      const bar = element.closest<HTMLElement>('.bottom-nav');
+      if (bar && bar.scrollWidth > bar.clientWidth) {
+        const bounds = bar.getBoundingClientRect();
+        const item = element.getBoundingClientRect();
+        if (item.left < bounds.left || item.right > bounds.right) {
+          bar.scrollLeft += (item.left + item.right - bounds.left - bounds.right) / 2;
+        }
+      }
       const rect = element.getBoundingClientRect();
       if (!rect.width || !rect.height || element.matches(':disabled, [aria-disabled=true]') || getComputedStyle(element).visibility !== 'visible') continue;
       const content = element.closest('.content')?.getBoundingClientRect();
@@ -148,11 +175,13 @@ function locateTarget(step: Step, viewport: Rect, card: DOMRect, needsRoute: boo
 type FirstRunGuideProps = { role: FirstRunRole; replay: boolean; onClose: (navigating?: boolean) => void };
 
 export function FirstRunGuide(props: FirstRunGuideProps) {
-  const { query, readOnly } = useOwnPartnerLifecycle();
-  return query.isLoading ? null : <Guide {...props} readOnly={readOnly} />;
+  const { query, readOnly, partnerId } = useOwnPartnerLifecycle();
+  const openings = useOpenings(props.role === 'franchisee' && !readOnly ? partnerId ?? undefined : undefined);
+  if (query.isLoading || openings.isLoading) return null;
+  return <Guide {...props} readOnly={readOnly} preparing={!readOnly && openings.data?.working === false} />;
 }
 
-function Guide({ role, replay, onClose, readOnly }: FirstRunGuideProps & { readOnly: boolean }) {
+function Guide({ role, replay, onClose, readOnly, preparing }: FirstRunGuideProps & { readOnly: boolean; preparing: boolean }) {
   const { t, language } = useLocale();
   const { can } = useSession();
   const location = useLocation();
@@ -169,7 +198,7 @@ function Guide({ role, replay, onClose, readOnly }: FirstRunGuideProps & { readO
   const titleId = useId();
   const progressId = useId();
   const textId = useId();
-  const steps = guideSteps(role, can, readOnly);
+  const steps = guideSteps(role, can, readOnly, preparing);
   const index = Math.max(0, steps.findIndex(step => step.id === stepId));
   const active = steps[index];
   const last = index === steps.length - 1;
@@ -205,13 +234,19 @@ function Guide({ role, replay, onClose, readOnly }: FirstRunGuideProps & { readO
         width: view?.width ?? window.innerWidth, height: view?.height ?? window.innerHeight,
       };
       const target = locateTarget(active, viewport, card.getBoundingClientRect(), needsRoute);
-      const next = { viewport, target };
+      const sidebar = document.querySelector('.sidebar')?.getBoundingClientRect();
+      const left = (sidebar?.right ?? 0) - viewport.left + 16;
+      const anchor = target?.name.startsWith('nav-') && sidebar?.width && left + card.offsetWidth + 12 <= viewport.width
+        ? { left, top: Math.max(12, Math.min(role === 'manager' ? 100 : target.top - 8, viewport.height - card.offsetHeight - 12)) }
+        : undefined;
+      const next = { viewport, target, anchor };
       setPlacement(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     };
     measure();
     const resize = new ResizeObserver(schedule);
     resize.observe(card);
     if (app) resize.observe(app);
+    document.querySelectorAll('.bottom-nav, .bottom-nav a, .sidebar').forEach(element => resize.observe(element));
     const mutation = new MutationObserver(schedule);
     if (app) mutation.observe(app, {
       childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'disabled', 'hidden', 'aria-disabled'],
@@ -295,7 +330,7 @@ function Guide({ role, replay, onClose, readOnly }: FirstRunGuideProps & { readO
       {target && (canOpenTarget ? <button type="button" className="guide-spotlight guide-spotlight-action"
         data-target={target.name} style={targetStyle} aria-label={t(...active.title)} onClick={() => previewRoute(active.route)}
         /> : <div className="guide-spotlight" data-target={target.name} style={targetStyle} aria-hidden />)}
-      <div ref={panel} className="guide-card">
+      <div ref={panel} className="guide-card" style={placement?.anchor}>
         <div className="guide-meta"><span>{workspaceTitleFor(role, language)}</span><span id={progressId}>{t(`Шаг ${index + 1} из ${steps.length}`, `Adım ${index + 1}/${steps.length}`)}</span></div>
         <div className="guide-progress" aria-hidden>
           {steps.map((step, i) => <span key={step.id} data-current={i <= index} />)}

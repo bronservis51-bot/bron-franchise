@@ -8,7 +8,7 @@ import { useLocale } from '../../platform/locale';
 import { toBigInt } from '../../platform/money';
 import { useSession } from '../../platform/session';
 import { ActionError, Button, DataState, EmptyState, Money, PageHeader } from '../../ui';
-import { markMonthFinanceNoticeRead, markNotificationsRead, useNotificationFeed, type MonthFinanceNotice, type ShiftCorrectionNotice } from './api';
+import { markOpeningRead, markMonthFinanceNoticeRead, markNotificationsRead, useNotificationFeed, type MonthFinanceNotice, type ShiftCorrectionNotice } from './api';
 import { ReleaseUpdateDetails, ReleaseUpdates, type ReleaseUpdate } from './ReleaseUpdates';
 import './notifications.css';
 
@@ -300,6 +300,10 @@ export function NotificationsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey, exact: true }),
     onSettled: (_data, _error, { ids }) => ids.forEach(id => pendingReads.current.delete(id)),
   });
+  const markOpening = useMutation({
+    mutationFn: ({ account, id }: { account: string; id: string }) => markOpeningRead(account, id),
+    onSettled: () => qc.invalidateQueries({ queryKey, exact: true }),
+  });
   const markMonthRead = useMutation({
     mutationFn: ({ account, item }: { account: string; item: MonthFinanceNotice }) => markMonthFinanceNoticeRead(account, item),
     onSettled: () => qc.invalidateQueries({ queryKey, exact: true }),
@@ -318,6 +322,7 @@ export function NotificationsPage() {
     setSelected({ kind: 'shift', item, opener });
     if (item.read_at === null) mark([item.id]);
   };
+  const openings = feed.isSuccess ? feed.data.opening_notices ?? [] : [];
   const monthNotices = feed.isSuccess ? feed.data.month_finance_notices ?? [] : [];
   const unread = feed.isSuccess ? feed.data.items.filter(item => item.read_at === null).map(item => item.id) : [];
   const sheet = selected?.kind !== 'update' && feedBlocked ? null : selected;
@@ -325,6 +330,17 @@ export function NotificationsPage() {
 
   return <div className="notifications-page">
     <PageHeader title={t('Уведомления', 'Bildirimler')} />
+    {openings.length > 0 && <section className="notification-section">
+      <div className="notification-section-heading"><h2>{t('Открытие точек', 'Şube açılışları')}</h2></div>
+      <div className="notification-list">
+        {openings.map(item => <Link key={item.id} className="notification-card notification-event"
+          to={`/partners/${item.partner_id}?section=locations&opening=${item.id}`}
+          onClick={() => { if (item.unread && userId) markOpening.mutate({ account: userId, id: item.id }); }}>
+          <EventCardContents emoji="🏪" title={t('Заявка на открытие точки', 'Şube açılış talebi')} unread={item.unread}
+            description={[item.partner_name, item.city, item.place].filter(Boolean).join(' · ')} />
+        </Link>)}
+      </div>
+    </section>}
     {monthNotices.length > 0 && <section className="notification-section" aria-labelledby="notification-finance-title">
       <div className="notification-section-heading">
         <h2 id="notification-finance-title" tabIndex={-1}>{t('Финансы', 'Finans')}</h2>
