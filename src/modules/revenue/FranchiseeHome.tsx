@@ -1,8 +1,8 @@
 // Главная франчайзи: выручка за сегодня, план и пропущенные дни.
-import { useEffect, useState } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Plus } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { formatDate, monthLabel, monthStart, shiftMonth } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
 import { formatMoneyShort } from '../../platform/money';
@@ -11,6 +11,8 @@ import { Alert, Button, DataState, EmptyState, ErrorState, PageHeader, Skeleton 
 import { MissingRevenue } from '../../ui/MissingRevenue';
 import { MonthNav, PlanCard } from './components';
 import { PointsSummary } from './PointsSummary';
+import { OpeningTabs } from './OpeningTabs';
+import { useOpenings } from './openings';
 import { LaunchChecklist, LaunchNotScheduled, usePartnerLaunch } from './LaunchChecklist';
 import { canEditRevenueDay, revenueMonth, revenueOverview, royaltyHome, type DayRow, type LocationMonth, type MonthDetail } from './api';
 import { FRANCHISEE_CARD_AMBIGUITY, franchiseePartnerCards, isPartnerReadOnly, usePartnerLifecycle } from './partnerLifecycle';
@@ -93,9 +95,31 @@ export function FranchiseeHome() {
     refetchInterval: 60_000, refetchOnWindowFocus: 'always',
   });
   const royaltyTask = status === 'active' && partner && !royalty.isError && !royalty.isPaused ? royalty.data : null;
-  const [historyCycle, setHistoryCycle] = useState<number | null>(null);
+  const [params, setParams] = useSearchParams();
+  const openingPartner = status === 'active' ? partner : undefined;
+  const openings = useOpenings(openingPartner);
+  const requests = openingPartner && openings.isSuccess ? openings.data.requests : [];
+  const client = useQueryClient();
+  const previous = useRef(openings.data);
+  useEffect(() => {
+    const before = previous.current;
+    const after = openings.data;
+    previous.current = after;
+    if (!before || !after || !openingPartner) return;
+    if ((!before.working && after.working) || before.requests.some(r => !after.requests.some(item => item.id === r.id))) {
+      void client.invalidateQueries({ queryKey: ['revenue', 'overview'] });
+      void client.invalidateQueries({ queryKey: ['partner-launch', openingPartner] });
+      void client.invalidateQueries({ queryKey: ['locations', openingPartner] });
+    }
+  }, [openings.data, openingPartner, client]);
+  const selected = params.get('opening');
+  const selectOpening = (id?: string) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('opening', id); else next.delete('opening');
+    setParams(next, { replace: true });
+  };
   const launchCycle = launch.data?.cycle ?? 0;
-  const inLaunchHistory = launchCycle > 0 && historyCycle === launchCycle;
+
   const [{ month, followCurrent }, setPeriod] = useState(() => ({ month: monthStart(), followCurrent: true }));
   const [loc, setLoc] = useState<string | null>(() => { try { return localStorage.getItem(LOC_KEY); } catch { return null; } });
   const [edit, setEdit] = useState<{ day: string; row?: DayRow; dayOff?: boolean } | null>(null);
@@ -120,18 +144,39 @@ export function FranchiseeHome() {
     }
   }, [currentMonth, month, followCurrent, edit, enter]);
 
+  // The account's first launch may predate independent opening requests.
+  // Never infer that a working partner needs onboarding from an empty past month.
+  const preparing = !!openingPartner && (openings.isSuccess ? !openings.data.working : !!launch.data);
+  const hasHistory = launchCycle > 0 || points.some(point => point.status === 'closed');
+  const inLaunchHistory = preparing && selected === 'history-' + launchCycle;
+  const unscheduled = preparing && launch.isSuccess && !launch.data && !requests.length &&
+    overview.isSuccess && points.every(point => point.status === 'active');
+  const legacy = preparing && ((launch.isSuccess && launch.data) || unscheduled)
+    ? points.find(point => point.status === 'active')?.location_name ?? t('Новая точка', 'Yeni şube') : undefined;
+  const request = requests.find(item => item.id === selected) ??
+    (preparing && !legacy && !inLaunchHistory ? requests[0] : undefined);
+  const showLegacy = !!legacy && !request && !inLaunchHistory;
+  const showOpening = !!request || showLegacy;
+  const tabs = <OpeningTabs partner={openingPartner} points={preparing && showOpening ? [] : points}
+    current={current?.location_id} onPick={id => { if (!inLaunchHistory && selected) selectOpening(); pick(id); }}
+    requests={requests} selected={request?.id ?? (showLegacy ? 'legacy' : undefined)} onSelect={selectOpening}
+    legacy={legacy} history={preparing && hasHistory && showOpening ? () => selectOpening('history-' + launchCycle) : undefined} />;
+
   // A launch refresh must not unmount a revenue form with unsaved input.
   if (!edit && !enter) {
-    if (partner && !partnerPaused && launch.data && !launch.isError && !inLaunchHistory) {
-      return <LaunchChecklist partner={partner} launch={launch.data}
-        onHistory={launchCycle > 0 ? () => setHistoryCycle(launchCycle) : undefined} />;
+    if (showOpening && partner) {
+      const stage = request ? request.stage : launch.data?.stage;
+      const plan = request ?? launch.data;
+      return <div className="home launch-home">
+        {tabs}
+        {openings.isError && <ErrorState error={openings.error} onRetry={() => void openings.refetch()} />}
+        {stage && plan ? <LaunchChecklist key={request?.id ?? launchCycle} partner={partner}
+          launch={{ ...plan, stage }} request={request} /> : <LaunchNotScheduled request={request} />}
+      </div>;
     }
-    if (partner && status === 'active' && launch.isSuccess && !launch.data && overview.isSuccess &&
-      points.every(point => point.status === 'active' && point.opened_on && point.opened_on > point.today)) {
-      return <LaunchNotScheduled />;
-    }
-    if (launch.isLoading) return <div className="home"><Skeleton lines={4} /></div>;
-    if (launch.isError && overview.isSuccess && !points.length) return <div className="home">
+    if ((launch.isLoading || openings.isLoading || (partner && lifecycle.isLoading)) && (!points.length || !!selected || !!launch.data))
+      return <div className="home"><Skeleton lines={4} /></div>;
+    if (launch.isError && !requests.length && overview.isSuccess && !points.length) return <div className="home">
       <PageHeader title={t('Главная', 'Ana sayfa')} /><ErrorState error={launch.error} onRetry={() => void launch.refetch()} />
     </div>;
   }
@@ -139,7 +184,7 @@ export function FranchiseeHome() {
   if (!canReadRevenue) return <div className="home">
     <PageHeader title={t('Главная', 'Ana sayfa')} />
     <EmptyState title={t('Нет доступа к выручке', 'Gelir verilerine erişim yok')} />
-    {inLaunchHistory && <Button onClick={() => { setHistoryCycle(null); setEdit(null); setEnter(null); }}>{t('К подготовке открытия', 'Açılış hazırlığına dön')}</Button>}
+    {tabs}
   </div>;
 
   return (
@@ -148,7 +193,7 @@ export function FranchiseeHome() {
         {headerDay && <time className="home-date" dateTime={headerDay}>{new Date(`${headerDay}T12:00:00Z`).toLocaleDateString(locale,
           { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</time>}
         <h1>{t('Выручка', 'Satış geliri')}</h1>
-        {points.length === 1 && <p className="faint">{points[0].location_name}</p>}
+        {!openingPartner && points.length === 1 && <p className="faint">{points[0].location_name}</p>}
       </header>
 
       {partnerPaused && <Alert tone="warning" title={status === 'terminated'
@@ -158,25 +203,16 @@ export function FranchiseeHome() {
         {t(FRANCHISEE_CARD_AMBIGUITY, 'Birden fazla bayi atanmış. Franchise yöneticinize başvurun.')}
       </Alert>}
       {!partnerPaused && readOnly && <Alert title={t('Только просмотр', 'Salt okunur')} />}
-      {!partnerPaused && inLaunchHistory && <Button size="sm" onClick={() => setHistoryCycle(null)}>{t('К подготовке открытия', 'Açılış hazırlığına dön')}</Button>}
+      {openings.isError && <ErrorState error={openings.error} onRetry={() => void openings.refetch()} />}
       {!partnerPaused && noActivePoints && !inLaunchHistory && <Alert title={t('Нет действующих точек', 'Aktif şube yok')} />}
       {royaltyTask && <RoyaltyHomeAction task={royaltyTask}
         missingTo={!readOnly && royaltyTask.state === 'missing'
           ? financeDays(royaltyTask.month, royaltyTask.location_id, royaltyTask.day) : undefined} />}
       <MonthNav month={month} onChange={(next) => setPeriod({ month: next, followCurrent: next === currentMonth })} max={currentMonth} />
+      {tabs}
       <DataState query={overview} skeleton={4} empty={(o) => (o.rows.length ? null : <EmptyState title={t('В этом месяце записей нет', 'Bu ay kayıt yok')} />)}>
         {() => (
           <div className="home-body">
-            {points.length > 1 && (
-              <div className="chips point-chips" role="group" aria-label={t('Точка', 'Şube')}>
-                <button type="button" className="chip" aria-pressed={all} onClick={() => pick(ALL)}>{t('Все точки', 'Tüm şubeler')}</button>
-                {points.map((p) => (
-                  <button key={p.location_id} type="button" className="chip" aria-pressed={!all && p.location_id === current?.location_id} onClick={() => pick(p.location_id)}>
-                    {p.location_name}
-                  </button>
-                ))}
-              </div>
-            )}
             {all ? <PointsSummary points={points} month={month} onPick={pick}
               onEnter={readOnly ? undefined : (point, detail, day, row) => setEnter({ point, detail, day, row })} /> : (
             <DataState query={detail} skeleton={3}>

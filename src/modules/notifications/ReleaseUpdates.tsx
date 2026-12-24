@@ -12,6 +12,8 @@ import staffShiftHome from './assets/staff-shift-home.webp';
 import staffHistory from './assets/staff-shift-history.webp';
 import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
+import openingTabs from './assets/opening-tabs.png';
+import openingPlan from './assets/opening-plan.png';
 import approvedManager from './assets/approved-manager.webp';
 import approvedStaff from './assets/approved-staff.webp';
 import approvedOwner from './assets/approved-franchisee.webp';
@@ -28,6 +30,22 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'opening-requests',
+    emoji: '🏪',
+    title: ['Открытие новой точки', 'Yeni şube açılışı'],
+    description: ['Франчайзи может отправить заявку через «+» на главной и следить за подготовкой рядом с работающими точками.',
+      'Franchise işletmecisi ana sayfadaki “+” ile talep gönderebilir ve hazırlığı açık şubelerin yanında takip edebilir.'],
+    changes: [
+      ['Укажите город. Если уже выбрали место, добавьте ТЦ или адрес.', 'Şehri girin. Yer seçtiyseniz AVM veya adresi ekleyin.'],
+      ['Менеджер получит уведомление и укажет этап. Во вкладке «Открытие» появится следующий шаг.',
+        'Yönetici bildirim alıp aşamayı belirleyecek. Sonraki adımı Açılış sekmesinde göreceksiniz.'],
+    ],
+    images: [
+      { url: openingTabs, caption: ['Кнопка «+» рядом с точками', 'Şubelerin yanındaki “+” düğmesi'] },
+      { url: openingPlan, caption: ['Текущий шаг и план этапа', 'Geçerli adım ve aşama planı'] },
+    ],
+  },
   {
     id: 'approved-daily-goals',
     emoji: '🎯',

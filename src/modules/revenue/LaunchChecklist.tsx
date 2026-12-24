@@ -6,21 +6,32 @@ import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
 import { ActionError, Button, Card, Checkbox, DataState, PageHeader } from '../../ui';
 import { PARTNER_PREPARATION } from '../../ui/status';
+import { openingKey, type Opening } from './openings';
 import { sections } from '../knowledge/api';
 
+const finished = {
+  location_requirements: ['Требования понятны', 'Koşulları anladım'],
+  location_options: ['Варианты собраны', 'Seçenekler hazır'],
+  location_review: ['Обсудили с менеджером', 'Yöneticiyle görüştük'],
+  island_brief: ['Данные переданы', 'Bilgiler iletildi'],
+  island_design: ['Проект готов', 'Proje hazır'],
+  purchase_list: ['Список готов', 'Liste hazır'],
+  launch_learning: ['Материалы изучены', 'İçerikler incelendi'],
+} as const;
+
 const tasks = {
-  location_requirements: { title: ['Уточнить требования к локации', 'Mağaza yeri gerekliliklerini öğren'] as const, description: ['Сверьте критерии подбора с менеджером по франшизе.', 'Seçim ölçütlerini franchise yöneticinizle teyit edin.'] as const },
-  location_options: { title: ['Собрать варианты локаций', 'Mağaza yeri seçeneklerini topla'] as const, description: ['Подготовьте названия или адреса площадок для обсуждения.', 'Görüşmek için yerlerin adlarını veya adreslerini hazırlayın.'] as const },
-  location_review: { title: ['Обсудить варианты с менеджером', 'Seçenekleri yöneticiyle görüş'] as const, description: ['Передайте варианты и уточните, какой из них проверить дальше.', 'Seçenekleri iletin ve hangisinin önce inceleneceğini sorun.'] as const },
-  island_brief: { title: ['Собрать данные для проекта островка', 'Stand projesi için bilgi topla'] as const, description: ['Передайте проектировщику известные параметры площадки.', 'Yerin bilinen ölçülerini tasarımcıya bildirin.'] as const },
-  island_design: { title: ['Подготовить проект островка', 'Stand projesini hazırla'] as const, description: ['Обсудите макет и внесите согласованные правки.', 'Çizimi görüşün ve kararlaştırılan değişiklikleri uygulayın.'] as const },
-  purchase_list: { title: ['Составить список для закупки', 'Alışveriş listesi hazırla'] as const, description: ['Сверьте плёнки, расходные материалы для оклейки и оборудование. Уточните состав заказа у менеджера.', 'Film, kaplama sarf malzemesi ve ekipmanı kontrol edin. Sipariş içeriğini yöneticinizle teyit edin.'] as const },
-  launch_learning: { title: ['Изучить материалы по открытию', 'Açılış içeriklerini incele'] as const, description: ['Откройте материалы по запуску в базе знаний.', 'Bilgi bankasında açılış içeriklerini açın.'] as const },
+  location_requirements: { title: ['Уточните, какое место подойдёт', 'Mağaza yeri gerekliliklerini öğren'] as const, description: ['Узнайте у менеджера, на что смотреть при выборе площадки и какие данные собрать по каждому варианту.', 'Seçim ölçütlerini franchise yöneticinizle teyit edin.'] as const },
+  location_options: { title: ['Соберите варианты площадок', 'Mağaza yeri seçeneklerini topla'] as const, description: ['Подготовьте названия или адреса площадок для обсуждения.', 'Görüşmek için yerlerin adlarını veya adreslerini hazırlayın.'] as const },
+  location_review: { title: ['Обсудите варианты с менеджером', 'Seçenekleri yöneticiyle görüş'] as const, description: ['Передайте варианты и уточните, какой из них проверить дальше.', 'Seçenekleri iletin ve hangisinin önce inceleneceğini sorun.'] as const },
+  island_brief: { title: ['Соберите данные для проекта островка', 'Stand projesi için bilgi topla'] as const, description: ['Передайте проектировщику известные параметры площадки.', 'Yerin bilinen ölçülerini tasarımcıya bildirin.'] as const },
+  island_design: { title: ['Подготовьте проект островка', 'Stand projesini hazırla'] as const, description: ['Обсудите макет и внесите согласованные правки.', 'Çizimi görüşün ve kararlaştırılan değişiklikleri uygulayın.'] as const },
+  purchase_list: { title: ['Составьте список для закупки', 'Alışveriş listesi hazırla'] as const, description: ['Сверьте плёнки, расходные материалы для оклейки и оборудование. Уточните состав заказа у менеджера.', 'Film, kaplama sarf malzemesi ve ekipmanı kontrol edin. Sipariş içeriğini yöneticinizle teyit edin.'] as const },
+  launch_learning: { title: ['Изучите материалы по открытию', 'Açılış içeriklerini incele'] as const, description: ['Откройте материалы по запуску в базе знаний.', 'Bilgi bankasında açılış içeriklerini açın.'] as const },
 };
 
 type TaskId = keyof typeof tasks;
 type Stage = 'contract_signed' | 'location_search' | 'opening_preparation';
-type Launch = { stage: Stage; completed_task_ids: TaskId[]; cycle?: number };
+export type Launch = { stage: Stage; completed_task_ids: TaskId[]; cycle?: number };
 
 const searchTasks: TaskId[] = ['location_requirements', 'location_options', 'location_review', 'launch_learning'];
 const openingTasks: TaskId[] = ['island_brief', 'island_design', 'purchase_list', 'launch_learning'];
@@ -29,23 +40,28 @@ const launchQueryKey = (partner?: string | null) => ['partner-launch', partner] 
 const kbSearch = (query: string) => `/kb?q=${encodeURIComponent(query)}`;
 const stageTranslation = { contract_signed: 'Sözleşme imzalandı', location_search: 'Mağaza yeri arama', opening_preparation: 'Açılışa hazırlık' };
 
-export function LaunchNotScheduled() {
+export function LaunchNotScheduled({ request }: { request?: Opening }) {
   const { t } = useLocale();
-  return <div className="home launch-home">
-    <PageHeader title={t('Подготовка к открытию', 'Açılışa hazırlık')} />
-    <Card title={t('Уточните первый шаг с менеджером', 'İlk adımı yöneticinizle teyit edin')}>
-      <p>{t('Когда менеджер укажет этап, здесь появятся ваши задачи.', 'Yöneticiniz aşamayı belirlediğinde görevleriniz burada görünür.')}</p>
+  return <>
+    <PageHeader title={request ? t('Заявка у менеджера', 'Talep yöneticide') : t('Подготовка к открытию', 'Açılışa hazırlık')} />
+    <Card title={request ? [request.city, request.place].filter(Boolean).join(' · ') : t('С чего начать', 'Nereden başlamalı?')}>
+      {request?.note && <p>{request.note}</p>}
+      <p>{request
+        ? t('Менеджер укажет этап подготовки. Здесь появится ваш следующий шаг.', 'Yönetici hazırlık aşamasını belirlediğinde sonraki adımı burada göreceksiniz.')
+        : t('Нажмите «+» и укажите город. Менеджер получит заявку и подскажет, с чего начать. Если вы уже обсуждали точку, напишите ему.', '“+” düğmesine dokunup şehri girin. Yönetici ilk adımı belirleyecek. Şubeyi zaten görüştüyseniz yöneticiye yazın.')}</p>
       <LaunchLinks />
     </Card>
-  </div>;
+  </>;
 }
 
-function LaunchLinks({ materials = '/kb?path=start', orders = false }: { materials?: string; orders?: boolean }) {
+function LaunchLinks({ materials = '/kb?path=start', orders = false, hideContact = false }: {
+  materials?: string; orders?: boolean; hideContact?: boolean;
+}) {
   const { t } = useLocale();
   return <div className="launch-links">
     <Link className="link-btn" to={materials}><BookOpen size={16} aria-hidden />{t('Материалы по открытию', 'Açılış içerikleri')}</Link>
     {orders && <Link className="link-btn" to="/order"><Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}</Link>}
-    <Link className="link-btn" to="/kb/questions"><MessageCircle size={16} aria-hidden />{t('Написать менеджеру', 'Yöneticiye yaz')}</Link>
+    {!hideContact && <Link className="link-btn" to="/kb/questions"><MessageCircle size={16} aria-hidden />{t('Написать менеджеру', 'Yöneticiye yaz')}</Link>}
   </div>;
 }
 
@@ -64,7 +80,7 @@ function TaskList({ ids, completed, disabled, onChange }: {
   </fieldset>;
 }
 
-export function LaunchChecklist({ partner, launch, onHistory }: { partner: string; launch: Launch; onHistory?: () => void }) {
+export function LaunchChecklist({ partner, launch, request }: { partner: string; launch: Launch; request?: Opening }) {
   const { t } = useLocale();
   const client = useQueryClient();
   const ids = tasksForStage(launch.stage);
@@ -80,14 +96,21 @@ export function LaunchChecklist({ partner, launch, onHistory }: { partner: strin
   const purchaseMaterials = sectionLink('zakupki', kbSearch('заказ материалов'));
   const change = useMutation({
     networkMode: 'always',
-    mutationFn: ({ task, completed }: { task: TaskId; completed: boolean }) =>
-      command<Launch | null>('partner_launch_task_set_checked', { partner, task, completed, cycle: launch.cycle ?? 0 }),
+    mutationFn: async ({ task, completed }: { task: TaskId; completed: boolean }) => {
+      if (request) {
+        await command('opening_task', { partner, request: request.id, revision: request.revision, task, completed });
+        return;
+      }
+      return command<Launch | null>('partner_launch_task_set_checked', { partner, task, completed, cycle: launch.cycle ?? 0 });
+    },
     onSuccess: data => {
+      if (request) return client.invalidateQueries({ queryKey: openingKey(partner) });
       client.setQueryData<Launch | null>(launchQueryKey(partner), current =>
         current?.stage === launch.stage && (current.cycle ?? 0) === (launch.cycle ?? 0) ? data : current);
       void client.invalidateQueries({ queryKey: launchQueryKey(partner) });
     },
     onError: error => {
+      if (request) return client.invalidateQueries({ queryKey: openingKey(partner) });
       const { code } = toAppError(error);
       if (code === 'validation' || code === 'version-conflict' || code === 'unauthenticated' || code === 'forbidden' || code === 'not-found') {
         void client.invalidateQueries({ queryKey: launchQueryKey(partner) });
@@ -95,27 +118,26 @@ export function LaunchChecklist({ partner, launch, onHistory }: { partner: strin
     },
   });
   const opening = launch.stage === 'opening_preparation';
-  const nextLink = nextId === 'location_requirements' ? kbSearch('локация')
+  const ask = nextId === 'location_requirements' || nextId === 'location_review';
+  const nextLink = ask ? '/kb/questions'
     : nextId === 'launch_learning' ? launchMaterials : nextId === 'purchase_list' ? purchaseMaterials : null;
 
-  return <div className="home launch-home">
-    <PageHeader title={t('Подготовка к открытию', 'Açılışa hazırlık')}
-      actions={onHistory && <Button onClick={onHistory}>{t('История выручки', 'Ciro geçmişi')}</Button>} />
+  return <>
+    <PageHeader title={request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık')} />
     <div className="launch-stage">
       <strong>{t(PARTNER_PREPARATION[launch.stage][0], stageTranslation[launch.stage])}</strong>
       <span>{t(`Выполнено ${done} из ${ids.length}`, `${done}/${ids.length} tamamlandı`)}</span>
       <progress value={done} max={ids.length} aria-label={t('Прогресс этапа', 'Aşama ilerlemesi')} />
     </div>
     <div aria-live="polite">
-      {nextId ? <Card className="launch-next" title={t('Следующий шаг', 'Sonraki adım')}>
-        <h3>{t(tasks[nextId].title[0], tasks[nextId].title[1])}</h3>
+      {nextId ? <Card className="launch-next" title={t(tasks[nextId].title[0], tasks[nextId].title[1])}>
         <p>{t(tasks[nextId].description[0], tasks[nextId].description[1])}</p>
         <div className="launch-next-actions">
           {nextLink && <Link className="btn btn-primary" to={nextLink}>
-            {t('Открыть материалы', 'İçerikleri aç')}<ArrowUpRight size={16} aria-hidden />
+            {ask ? t('Написать менеджеру', 'Yöneticiye yaz') : t('Открыть материалы', 'İçerikleri aç')}<ArrowUpRight size={16} aria-hidden />
           </Link>}
           <Button variant={nextLink ? 'secondary' : 'primary'} disabled={change.isPending} loading={change.isPending && change.variables?.task === nextId}
-            onClick={() => change.mutate({ task: nextId, completed: true })}>{t('Отметить выполненным', 'Tamamlandı olarak işaretle')}</Button>
+            onClick={() => change.mutate({ task: nextId, completed: true })}>{t(finished[nextId][0], finished[nextId][1])}</Button>
         </div>
       </Card> : <Card title={t('Задачи выполнены', 'Görevler tamamlandı')}>
         <p>{t('Сообщите менеджеру, что вы готовы перейти к следующему этапу.', 'Bir sonraki aşamaya hazır olduğunuzu yöneticinize bildirin.')}</p>
@@ -123,12 +145,17 @@ export function LaunchChecklist({ partner, launch, onHistory }: { partner: strin
     </div>
     <ActionError error={change.error} />
     <Card><details>
-      <summary><ClipboardCheck size={16} aria-hidden /> {t('Все задачи этапа', 'Aşamanın tüm görevleri')}</summary>
+      <summary><ClipboardCheck size={16} aria-hidden /> {t('План этапа', 'Aşamanın tüm görevleri')}</summary>
       <TaskList ids={ids} completed={completed} disabled={change.isPending}
         onChange={(task, completed) => change.mutate({ task, completed })} />
     </details></Card>
-    <LaunchLinks materials={launchMaterials} orders={opening} />
-  </div>;
+    <LaunchLinks materials={launchMaterials} orders={opening} hideContact={ask} />
+  </>;
+}
+
+export function OpeningProgress({ request }: { request: Opening }) {
+  if (!request.stage) return null;
+  return <TaskList ids={tasksForStage(request.stage)} completed={new Set(request.completed_task_ids)} />;
 }
 
 export function PartnerLaunchPreview({ partner }: { partner: string }) {
