@@ -1,0 +1,47 @@
+.outline-dialog { width: min(580px, calc(100% - 24px)); }
+.outline-body { border: 0; margin: 0; padding: 0; min-width: 0; outline: none; overflow-wrap: anywhere; }
+.outline-body, .outline-body .stack { grid-template-columns: minmax(0, 1fr); }
+.outline-body .field, .outline-body .input { min-width: 0; max-width: 100%; }
+.outline-note, .outline-task {
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.outline-note { font-size: var(--fs-s); color: var(--text-2); }
+.outline-line, .outline-tools, .outline-arrows {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.outline-line { border-bottom: 1px solid var(--border); padding-block: 4px; }
+.outline-open {
+  display: flex;
+  flex: 1 1 9em;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  min-height: var(--touch);
+  gap: 6px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.outline-open:hover { color: var(--link); }
+.outline-open small { display: block; color: var(--text-2); font-weight: 400; }
+.outline-arrows { margin-left: auto; }
+.outline-arrows .btn { min-width: var(--touch); min-height: var(--touch); padding: 6px; }
+.outline-dialog svg { flex: none; }
+.outline-dialog .btn, .opening-inbox .inbox-tools .btn {
+  max-width: 100%; white-space: normal; height: auto; min-height: var(--touch);
+}
+.outline-preview { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; overflow-wrap: anywhere; }
+.outline-preview p { white-space: pre-line; color: var(--text-2); }
+.outline-preview > a, .outline-links a { display: block; padding-block: 8px; overflow-wrap: anywhere; }

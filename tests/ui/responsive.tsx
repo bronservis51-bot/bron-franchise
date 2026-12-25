@@ -153,6 +153,7 @@ window.fetch = async (input, init) => {
     if (name === 'manager_opening_requests') return Response.json(openings.map(o => ({...o,
       created_at:'2026-12-25T10:00:00Z',partner_id:partner.id,partner_name:qaParams.has('plan-preview') ? 'Партнёр · Казань' : partner.name,
       location_id:null,proposed:o.plan.proposed,agreed:o.plan.agreed})));
+    if (name === 'opening_outline') return Response.json({steps:null,revision:'0'});
     if (name === 'opening_catalog') return Response.json({
       contractors:[],items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner),categories:kitGroups,
     });
