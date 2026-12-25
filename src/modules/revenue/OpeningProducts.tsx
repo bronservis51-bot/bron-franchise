@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Plus } from 'lucide-react';
+import { ExternalLink, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useLocale } from '../../platform/locale';
 import { ActionError, Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import type { Launch } from './LaunchChecklist';
-import type { Opening } from './openings';
+import { openingKey, type Opening } from './openings';
+import { openingQuantity, positiveInteger, type Unit } from './openingQuantity';
 import './opening-products.css';
 
 type Product = {
-  id: string; revision: number; name: string; quantity: string; links: string[]; archived: boolean;
+  id: string; revision: number; name: string; quantity: string; unit: Unit | null; fixed: boolean; links: string[]; archived: boolean;
   state: 'needed' | 'ordered' | 'ready'; state_revision: number;
 };
 type Draft = Omit<Product,'state' | 'state_revision'>;
@@ -24,12 +25,22 @@ function useProducts(partner: string | null, request: string | null, cycle: numb
   });
 }
 
-function ProductInfo({item}: {item: Product}) {
-  const { t } = useLocale();
+function ProductInfo({item, size, checked, onCheck, busy}: {
+  item: Product; size?: string; checked?: boolean; onCheck?: (value:boolean)=>void; busy?:boolean;
+}) {
+  const { t, language } = useLocale();
+  const amount = openingQuantity(item, size ?? '1', language);
+  const title = <span className="kit-title">
+    <strong>{item.name}</strong>
+    {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
+    {item.state === 'ordered' && !checked && <span>{t('Заказано','Sipariş verildi')}</span>}
+  </span>;
   const hosts = item.links.map(link => hostname(link).replace(/^www\./,''));
   return <div className="kit-info">
-    <strong>{item.name}</strong>
-    {item.quantity && <span>{item.quantity}</span>}
+    {onCheck ? <label className="check">
+      <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)} />
+      {title}
+    </label> : title}
     <div>{item.links.map((link,index) =>
       <a key={index} href={link} target="_blank" rel="noopener noreferrer">
         {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
@@ -39,60 +50,132 @@ function ProductInfo({item}: {item: Product}) {
   </div>;
 }
 
+type Scope = { partner:string; request:string | null; cycle:number };
+
+function ProductRow({item, size, scope, preview}: {item:Product; size:string; scope:Scope; preview:boolean}) {
+  const { t } = useLocale();
+  const client = useQueryClient();
+  const {partner,request,cycle} = scope;
+  const [optimistic,setOptimistic] = useState<boolean | null>(null);
+  const mark = useMutation({
+    networkMode: 'always',
+    mutationFn: (checked:boolean) => command('opening_product_mark',{
+      partner,request,cycle,product:item.id,revision:item.state_revision,state:checked ? 'ready' : 'needed',
+    }),
+    onSettled: async () => {
+      await client.invalidateQueries({queryKey: [...key,partner,request,cycle]});
+      setOptimistic(null);
+    },
+  });
+  const checked = optimistic ?? (item.state === 'ready');
+  return <div className="kit-row">
+    <ProductInfo item={item} size={size} checked={checked} busy={optimistic !== null}
+      onCheck={preview ? undefined : value => { setOptimistic(value); mark.mutate(value); }} />
+    {preview && item.state !== 'ordered' && <strong>{checked ? t('Есть','Hazır') : t('Нужно купить','Alınacak')}</strong>}
+    <ActionError error={mark.error} />
+  </div>;
+}
+
 export function OpeningProducts({partner,project,preview=false}: {partner: string; project: Launch | Opening; preview?: boolean}) {
   const { t } = useLocale();
   const client = useQueryClient();
   const request = 'id' in project ? project.id : null;
   const cycle = project.cycle ?? 0;
   const query = useProducts(partner,request,cycle);
-  const mark = useMutation({
-    networkMode: 'always',
-    mutationFn: ({product,revision,state}: {product:string;revision:number;state:string}) =>
-      command('opening_product_mark',{partner,request,cycle,product,revision,state}),
-    onSettled: () => client.invalidateQueries({queryKey: [...key,partner,request,cycle]}),
+  const saved = project.plan?.shift_size ?? '1';
+  const revision = project.plan?.shift_revision ?? 0;
+  const [draft,setDraft] = useState<{value:string; revision:number} | null>(null);
+  const shift = useMutation({
+    networkMode:'always',
+    mutationFn: ({size,revision}:{size:string;revision:number}) =>
+      command('opening_shift_set',{partner,request,cycle,revision,size}),
+    onSettled: async () => {
+      await client.invalidateQueries({queryKey:request ? openingKey(partner) : ['partner-launch',partner]});
+      setDraft(null);
+    },
   });
-  const labels = { needed:t('Нужно купить','Alınacak'), ordered:t('Заказано','Sipariş verildi'), ready:t('Есть','Hazır') };
-  return <div className="kit"><DataState query={query}>{items => {
-    const ready = items.filter(item => item.state === 'ready').length;
-    if (!items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
-    return <>
-      <strong>{t(`В наличии · ${ready} из ${items.length}`,`Hazır · ${ready}/${items.length}`)}</strong>
-      {items.map(item => <div key={item.id} className="kit-row">
-        <ProductInfo item={item} />
-        {preview ? <strong>{labels[item.state]}</strong> :
-          <Select aria-label={t('Статус товара','Ürün durumu') + ' · ' + item.name} disabled={mark.isPending}
-            value={mark.isPending && mark.variables.product === item.id ? mark.variables.state : item.state} onChange={event => mark.mutate({product:item.id,revision:item.state_revision,state:event.target.value})}>
-            {Object.entries(labels).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
-          </Select>}
-        {mark.variables?.product === item.id && <ActionError error={mark.error} />}
-      </div>)}
-      {mark.isError && !items.some(i=>i.id === mark.variables.product) && <ActionError error={mark.error} />}
-    </>;
-  }}</DataState></div>;
+  const input = draft?.value ?? saved;
+  const valid = positiveInteger(input);
+  const size = valid ? input : saved;
+  const commit = (value:string) => {
+    if (shift.isPending || !positiveInteger(value)) return;
+    if (value === saved) { setDraft(null); return; }
+    const original = draft?.revision ?? revision;
+    setDraft({value,revision:original});
+    shift.mutate({size:value,revision:original});
+  };
+  const label = t('Сотрудников в смене','Vardiyadaki çalışan sayısı');
+  return <div className="kit">
+    <div className="kit-staff">
+      <strong>{label}</strong>
+      {preview ? <strong>{size}</strong> :
+        <div className="kit-counter">
+          <button type="button" aria-label={t('На одного меньше','Bir azalt')} disabled={shift.isPending || size === '1'}
+            onMouseDown={e=>e.preventDefault()} onClick={()=>commit(String(BigInt(size)-1n))}><Minus size={18} /></button>
+          <Input aria-label={label} inputMode="numeric" enterKeyHint="done" value={input} aria-invalid={!valid}
+            readOnly={shift.isPending} onFocus={e=>e.currentTarget.select()}
+            onChange={e=>setDraft({value:e.target.value,revision:draft?.revision ?? revision})}
+            onBlur={()=>{ if (draft) commit(input); }}
+            onKeyDown={e=>{ if (e.key==='Enter') { e.preventDefault(); e.currentTarget.blur(); }
+              if (e.key==='Escape') setDraft(null); }} />
+          <button type="button" aria-label={t('На одного больше','Bir artır')} disabled={shift.isPending}
+            onMouseDown={e=>e.preventDefault()} onClick={()=>commit(String(BigInt(size)+1n))}><Plus size={18} /></button>
+        </div>}
+    </div>
+    {!valid && <p role="alert">{t('Введите целое число от 1.', '1 veya daha büyük bir tam sayı girin.')}</p>}
+    <ActionError error={shift.error} />
+    <DataState query={query}>{items => {
+      const ready = items.filter(item => item.state === 'ready').length;
+      if (!items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
+      return <>
+        <div className="kit-progress" role="status">{t(`В наличии · ${ready} из ${items.length}`,`Hazır · ${ready}/${items.length}`)}</div>
+        {items.map(item => <ProductRow key={item.id} item={item} scope={{partner,request,cycle}} size={size} preview={preview} />)}
+      </>;
+    }}</DataState>
+  </div>;
 }
 
 function ProductEditor({item,onClose}: {item:Draft;onClose:()=>void}) {
   const client = useQueryClient();
   const [name,setName] = useState(item.name);
   const [quantity,setQuantity] = useState(item.quantity);
+  const [unit,setUnit] = useState(item.unit);
+  const [fixed,setFixed] = useState(item.fixed);
+  const badQuantity = unit !== null && !positiveInteger(quantity);
   const [urls,setUrls] = useState(item.links.join('\n'));
   const [archived,setArchived] = useState(item.archived);
   const links = [...new Set(urls.split('\n').map(s=>s.trim()).filter(Boolean))];
-  const dirty = name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
+  const dirty = unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
   const invalid = links.some(url => !hostname(url) || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(url)
     || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048);
   const save = useMutation({
     networkMode: 'always',
-    mutationFn: () => command('opening_product_save',{id:item.id, revision:item.revision, name,quantity,links,archived}),
+    mutationFn: () => unit === null
+      ? command('opening_product_save',{id:item.id,revision:item.revision,name,quantity,links,archived})
+      : command('opening_product_configure',{id:item.id,revision:item.revision,name,quantity,unit,fixed,links,archived}),
     onSuccess: onClose,
     onSettled: () => client.invalidateQueries({queryKey:key}),
   });
   return <ConfirmDialog open title={item.revision ? 'Изменить товар' : 'Добавить товар'} confirmLabel="Сохранить"
-    disabled={!dirty || !name.trim() || invalid || !links.length || links.length>10}
+    disabled={!dirty || badQuantity || !name.trim() || invalid || !links.length || links.length>10}
     onConfirm={() => save.mutate()} busy={save.isPending} error={save.error} onClose={onClose} dirty={dirty}>
     <div className="stack">
       <Field label="Название товара" required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
-      <Field label="Количество">{id => <Input id={id} maxLength={60} value={quantity} onChange={e=>setQuantity(e.target.value)} />}</Field>
+      <div className="kit-quantity">
+        <Field label={fixed ? 'На точку' : 'На сотрудника'} required={!!unit}
+          error={badQuantity && quantity ? 'Укажите целое число от 1' : null}>
+          {id => <Input id={id} inputMode={unit ? 'numeric' : 'text'} maxLength={60} value={quantity} onChange={e=>setQuantity(e.target.value)} />}
+        </Field>
+        <Field label="Единица">{id => <Select id={id} value={unit ?? ''} onChange={e=>{
+          const next = e.target.value as Unit | '';
+          setUnit(next || null);
+          if (!next) setFixed(true);
+        }}>
+          {item.unit === null && <option value="">Как в тексте</option>}
+          <option value="piece">Штуки</option><option value="set">Комплекты</option><option value="pack">Упаковки</option>
+        </Select>}</Field>
+      </div>
+      {unit && <Checkbox label="Не зависит от количества сотрудников" checked={fixed} onChange={setFixed} />}
       <Field label="Где купить" required hint="До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку."
         error={invalid ? 'Укажите полную HTTPS-ссылку на товар. Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
         {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={4} value={urls} onChange={e=>setUrls(e.target.value)} />}
@@ -110,7 +193,7 @@ export function ProductCatalog() {
     <h2>Список закупки</h2>
     <p className="faint">Общий для всех открытий. Если заменить ссылку, отметки франчайзи сохранятся.</p>
     <div className="inbox-tools">
-      <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',quantity:'',links:[],archived:false})}>
+      <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',quantity:'1',unit:'piece',fixed:false,links:[],archived:false})}>
         <Plus size={16} aria-hidden />Добавить товар
       </Button>
       <Checkbox label="Архив" checked={archive} onChange={setArchive} />

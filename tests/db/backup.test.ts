@@ -48,8 +48,8 @@ describe('резервная копия и восстановление', () => 
     await src.exec(`insert into app_private.opening_request(id,partner_id,created_by,city,place,note,completed)
       select gen_random_uuid(),partner_id,completed_by,'Город','','',array[task] from app_private.partner_launch_task;
       insert into app_private.opening_seen select id,created_by from app_private.opening_request;
-      insert into app_private.opening_plan(partner_id,project,proposed) select partner_id,id::text,'2027-01-05' from app_private.opening_request;
-      insert into app_private.opening_product(id,name,quantity,links) values(gen_random_uuid(),'Тест','1',array['https://example.invalid/item']);
+      insert into app_private.opening_plan(partner_id,project,proposed,shift_size,shift_revision) select partner_id,id::text,'2027-01-05','123456789012345678901',3 from app_private.opening_request;
+      insert into app_private.opening_product(id,name,quantity,unit,fixed,links) values(gen_random_uuid(),'Тест','1','pack',false,array['https://example.invalid/item']);
       insert into app_private.opening_product_state(partner_id,project,product_id,state)
         select r.partner_id,r.id::text,i.id,'ready' from app_private.opening_request r cross join app_private.opening_product i;`);
     await src.exec(`insert into app_private.royalty_invoice_pilot(partner_id,starts_month)
