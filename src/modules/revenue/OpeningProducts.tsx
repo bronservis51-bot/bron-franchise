@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, type LinkProps } from 'react-router';
-import type { PurchasePages } from './usePurchasePages';
+import type { OpeningPages } from './useOpeningPages';
 import { ArrowLeft, ChevronRight, ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useLocale } from '../../platform/locale';
@@ -39,6 +39,7 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
   const title = <span className="kit-title">
     <strong>{onCheck && !link ? t('В наличии','Hazır') : item.name}</strong>
     {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
+    {!amount && <span>{t('Уточнить количество','Miktarı netleştirin')}</span>}
     {item.state === 'ordered' && !checked && <span>{t('Заказано','Sipariş verildi')}</span>}
   </span>;
   const hosts = item.links.map(link => hostname(link).replace(/^www\./,''));
@@ -56,12 +57,13 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
         </button>}
     </div>
     {!link && <div className="kit-details" id={panel} hidden={!onCheck && !expanded}>
-      <div className="kit-links">{item.links.map((link,index) =>
+      {!item.links.length && <p>{t('Ссылок на магазины пока нет.', 'Henüz mağaza bağlantısı yok.')}</p>}
+      {!!item.links.length && <div className="kit-links">{item.links.map((link,index) =>
         <a key={index} href={link} target="_blank" rel="noopener noreferrer">
           {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
           <ExternalLink size={14} aria-hidden />
           <span className="sr-only">{t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
-        </a>)}</div>
+        </a>)}</div>}
       {item.description && <p>{item.description}</p>}
     </div>}
   </div>;
@@ -94,7 +96,7 @@ function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:P
 }
 
 type ProductsProps = {partner: string; project: Launch | Opening} &
-  ({preview:true; pages?:never} | {pages:PurchasePages; preview?:false});
+  ({preview:true; pages?:never} | {pages:OpeningPages; preview?:false});
 
 export function OpeningProducts({partner,project,preview=false,pages}: ProductsProps) {
   const { t } = useLocale();
@@ -153,7 +155,7 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
   };
 
   if (pages?.category) return <div className="kit kit-page">
-    <button type="button" className="link-btn" id="purchase-back" onClick={pages.back}>
+    <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
       <ArrowLeft size={18} aria-hidden />
       {pages.product ? t('К товарам','Ürünlere dön') : t('К категориям','Kategorilere dön')}
     </button>
@@ -182,7 +184,7 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
     }}</DataState>
   </div>;
 
-  return <div className="kit" id={pages && 'purchase-categories'}>
+  return <div className="kit">
     {staff}
     <DataState query={query}>{catalog => {
       if (!catalog.items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
@@ -221,6 +223,7 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
   const [archived,setArchived] = useState(item.archived);
   const links = [...new Set(urls.split('\n').map(s=>s.trim()).filter(Boolean))];
   const dirty = category !== item.category_id || description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
+  const needsLink = !item.revision || item.links.length > 0;
   const invalid = links.some(url => !hostname(url) || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(url)
     || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048);
   const save = useMutation({
@@ -232,7 +235,7 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
     onSettled: () => client.invalidateQueries({queryKey:key}),
   });
   return <ConfirmDialog open title={item.revision ? 'Изменить товар' : 'Добавить товар'} confirmLabel="Сохранить"
-    disabled={!dirty || missing || (!archived && !description.trim()) || badQuantity || !name.trim() || invalid || !links.length || links.length>10}
+    disabled={!dirty || missing || (!archived && !description.trim()) || badQuantity || !name.trim() || invalid || (needsLink && !links.length) || links.length>10}
     onConfirm={() => save.mutate()} busy={save.isPending} error={save.error} onClose={onClose} dirty={dirty}>
     <div className="stack">
       <Field label="Название товара" required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
@@ -258,7 +261,7 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
         </Select>}</Field>
       </div>
       {unit && <Checkbox label="Не зависит от количества сотрудников" checked={fixed} onChange={setFixed} />}
-      <Field label="Где купить" required hint="До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку."
+      <Field label="Где купить" required={needsLink} hint="До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку."
         error={invalid ? 'Укажите полную HTTPS-ссылку на товар. Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
         {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={2} value={urls} onChange={e=>setUrls(e.target.value)} />}
       </Field>
@@ -300,6 +303,7 @@ export function ProductCatalog() {
               <h4>{category?.name ?? 'Без категории'}<span>{rows.length}</span></h4>
               {rows.map(item => <div key={item.id} className="kit-row">
                 <ProductInfo item={item} />
+                {!item.links.length && <span className="kit-progress">Нет ссылок</span>}
                 <Button size="sm" onClick={()=>setDraft(item)}>Изменить</Button>
               </div>)}
             </section>)}</div>

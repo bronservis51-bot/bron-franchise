@@ -39,9 +39,9 @@ const updates: ReleaseUpdate[] = [
     description: ['Сначала видны категории и количество готовых позиций. У каждой категории и каждого товара своя страница.',
       'Önce kategorileri ve hazır ürün sayılarını görürsünüz. Her kategori ve ürün ayrı bir sayfada açılır.'],
     changes: [
-      ['В разделе «Закупка материалов и инструментов» укажите, сколько человек работают одновременно.',
-        '“Malzeme ve alet alımı” aşamasında aynı anda kaç kişinin çalışacağını girin.'],
-      ['Выберите категорию. Отмечайте товары галочкой слева. Нажмите на название товара, чтобы увидеть ссылки и описание.',
+      ['В начальном списке 34 позиции. Количества указаны на точку и не зависят от размера смены.',
+        'Başlangıç listesinde 34 kalem var. Miktarlar şube başınadır ve vardiyadaki çalışan sayısına göre değişmez.'],
+      ['Выберите категорию. Отмечайте товары галочкой слева. Нажмите на название, чтобы увидеть описание и добавленные менеджером ссылки.',
         'Bir kategori seçin. Elinizdeki ürünleri soldaki kutudan işaretleyin. Bağlantılar ve açıklama için ürün adına dokunun.'],
       ['В «Заявках» → «Открытие точек» → «Список закупки» менеджер выбирает «Категории и порядок» и перемещает категории и товары стрелками.',
         'Yönetici “Başvurular” → “Şube açılışları” → “Alışveriş listesi” altında “Kategoriler ve sıralama” seçeneğini açarak kategorileri ve ürünleri oklarla sıralar.'],
@@ -61,8 +61,8 @@ const updates: ReleaseUpdate[] = [
       ['Укажите город, затем предложите дату открытия. Её согласует менеджер.', 'Şehri girip açılış tarihi önerin. Yönetici tarihi onaylayacak.'],
       ['Сразу можно готовить несколько этапов. При выборе места проверьте требования к островку и монтажу.',
         'Birden fazla aşamada hemen çalışabilirsiniz. Yer seçerken stand ve montaj koşullarını kontrol edin.'],
-      ['Менеджер получит уведомление. На цветной вкладке сразу виден весь путь до открытия. Нажмите на этап, чтобы посмотреть детали.',
-        'Yönetici bildirim alacak. Renkli sekmede tüm aşamaları hemen görebilirsiniz. Ayrıntılar için bir aşamaya dokunun.'],
+      ['Менеджер получит уведомление. На цветной вкладке виден весь путь. Выберите этап, чтобы открыть его страницу. Кнопка «К этапам» вернёт к плану.',
+        'Yönetici bildirim alacak. Renkli sekmede tüm aşamaları görebilirsiniz. Sayfasını açmak için bir aşamaya dokunun. “Aşamalara dön” ile plana dönün.'],
     ],
     images: [
       { url: openingTabs, caption: ['Кнопка «+» рядом с точками', 'Şubelerin yanındaki “+” düğmesi'] },

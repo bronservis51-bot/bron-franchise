@@ -210,8 +210,9 @@ describe('резервная копия и восстановление', () => 
     expect((await dst.query('select to_jsonb(c) as item from app_private.opening_category c')).rows.map((row:{item:unknown})=>row.item))
       .toEqual(expect.arrayContaining(dump.private_tables.opening_category));
     for (const key of ['opening_product','opening_product_state'] as const) {
-      expect((await dst.query(`select to_jsonb(d) as item from app_private.${key} d`)).rows[0].item)
-        .toEqual(dump.private_tables[key][0]);
+      const restored = (await dst.query(`select to_jsonb(d) as item from app_private.${key} d`)).rows.map((row:{item:unknown})=>row.item);
+      expect(restored).toHaveLength(dump.private_tables[key].length);
+      expect(restored).toEqual(expect.arrayContaining(dump.private_tables[key]));
     }
     expect(restoredLaunchTask).toEqual({ ...dump.private_tables.partner_launch_task[0], completed_by: restoredOwner });
     expect((await dst.query('select to_jsonb(p) as pilot from app_private.royalty_invoice_pilot p')).rows[0].pilot)

@@ -115,7 +115,7 @@ export function FranchiseeHome() {
   const selected = params.get('opening');
   const selectOpening = (id?: string) => {
     const next = new URLSearchParams(params);
-    for (const name of ['category', 'product', 'cycle']) next.delete(name);
+    for (const name of ['step', 'category', 'product', 'cycle']) next.delete(name);
     if (id) next.set('opening', id); else next.delete('opening');
     setParams(next, { replace: true });
   };

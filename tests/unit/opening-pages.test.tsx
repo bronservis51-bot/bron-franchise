@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { LaunchPath } from '../../src/modules/revenue/LaunchChecklist';
 import { OpeningProducts } from '../../src/modules/revenue/OpeningProducts';
-import { usePurchasePages } from '../../src/modules/revenue/usePurchasePages';
+import { useOpeningPages } from '../../src/modules/revenue/useOpeningPages';
 
 vi.mock('../../src/platform/session', () => ({ useSession: () => ({ can: () => false }) }));
 
@@ -17,7 +17,7 @@ const catalog = {
   items:[item,{...item,id:'cloth',name:'Салфетки',category_id:null,state:'needed'}],
 };
 function Index() {
-  const pages = usePurchasePages(request);
+  const pages = useOpeningPages(request);
   return <OpeningProducts partner="qa" project={request} pages={pages} />;
 }
 function render(query:string, first=false) {
@@ -40,12 +40,12 @@ describe('Навигация в закупке', () => {
     expect(html).not.toMatch(/Ящик|Салфетки|Пустая|kit-row/);
   });
   it('оставляет галочку и количество в категории, а ссылки и описание переносит в карточку', () => {
-    const url = 'opening=one&category=tools';
+    const url = 'opening=one&step=purchase&category=tools';
     const html = render(url);
     expect(html).toContain('К категориям');
     expect(html).toContain('2 штуки');
     expect(html).toContain('checked=""');
-    expect(html).toContain('product=box');
+    expect(html).toContain('step=purchase&amp;category=tools&amp;product=box');
     expect(html).not.toMatch(/Выбор точки|Салфетки|example.invalid|Размеры ящика/);
     const card = render(url+'&product=box');
     expect(card).toContain('К товарам');

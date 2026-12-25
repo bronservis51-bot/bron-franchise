@@ -2,19 +2,26 @@ import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams, type LinkProps } from 'react-router';
 import type { Launch } from './LaunchChecklist';
 import type { Opening } from './openings';
+import { deadlineKeys } from './OpeningPlan';
 
-export function usePurchasePages(project?: Launch | Opening | null) {
+export const steps = ['start', ...deadlineKeys, 'finish'] as const;
+type Step = typeof steps[number];
+
+export function useOpeningPages(project?: Launch | Opening | null) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const request = project && 'id' in project ? project.id : null;
   const cycle = String(project?.cycle ?? 0);
   // A stale link must never open the same catalogue for a different point or launch.
-  const matches = project && (request ? params.get('opening') === request :
-    params.get('opening') === 'legacy' && params.get('cycle') === cycle);
-  const category = matches ? params.get('category') : null;
+  const matches = request ? params.get('opening') === request :
+    params.get('opening') === 'legacy' && params.get('cycle') === cycle;
+  // Older direct links to purchases had only a category.
+  const selected = params.get('step') ?? (params.has('category') ? 'purchase' : null);
+  const step = matches ? steps.find(key => key === selected) : undefined;
+  const category = project && step === 'purchase' ? params.get('category') : null;
   const product = category ? params.get('product') : null;
-  const level = product ? 2 : category ? 1 : 0;
+  const level = product ? 3 : category ? 2 : step ? 1 : 0;
   const positions = useRef(new Map<string,{id:string; top:number; page:number}>());
   const previous = useRef(level);
 
@@ -32,20 +39,21 @@ export function usePurchasePages(project?: Launch | Opening | null) {
     } else if (level) {
       if (main) main.scrollTop = 0;
       window.scrollTo(0,0);
-      document.getElementById('purchase-back')?.focus({preventScroll:true});
+      document.getElementById('opening-back')?.focus({preventScroll:true});
     } else {
-      document.getElementById('purchase-categories')?.scrollIntoView({block:'center'});
+      document.querySelector('.launch-path')?.scrollIntoView({block:'nearest'});
     }
   }, [level,location.key]);
 
-  function link(id:string): LinkProps {
+  function child(field:'step'|'category'|'product',id:string): LinkProps {
     const next = new URLSearchParams(params);
     next.set('opening',request ?? 'legacy');
     if (!request) next.set('cycle',cycle);
-    if (!category) next.delete('product');
-    next.set(category ? 'product' : 'category',id);
+    if (field === 'step') next.delete('category');
+    if (field !== 'product') next.delete('product');
+    next.set(field,id);
     return {
-      id:'purchase-' + id, to:'?' + next, state:{purchaseParent:true},
+      id:'opening-' + field + '-' + id, to:'?' + next, state:{openingParent:true},
       onClick:event => {
         positions.current.set(location.key,{
           id:event.currentTarget.id, top:document.getElementById('main')?.scrollTop ?? 0, page:window.scrollY,
@@ -55,13 +63,24 @@ export function usePurchasePages(project?: Launch | Opening | null) {
   }
 
   function back() {
-    if (location.state?.purchaseParent) return navigate(-1);
+    if (location.state?.openingParent) return navigate(-1);
     // A copied link may be the first entry in this tab.
     const parent = new URLSearchParams(params);
-    parent.delete(product ? 'product' : 'category');
+    if (product) parent.delete('product');
+    else if (category) {
+      parent.delete('category');
+      parent.set('step','purchase');
+    } else {
+      parent.delete('step');
+      parent.delete('category');
+      parent.delete('product');
+    }
     setParams(parent,{replace:true});
   }
-  return {category,product,link,back};
+  return {step,category,product,back,
+    stepLink:(id:Step) => child('step',id),
+    link:(id:string) => child(category ? 'product' : 'category',id),
+  };
 }
 
-export type PurchasePages = ReturnType<typeof usePurchasePages>;
+export type OpeningPages = ReturnType<typeof useOpeningPages>;
