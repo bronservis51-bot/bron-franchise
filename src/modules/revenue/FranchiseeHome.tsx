@@ -115,6 +115,7 @@ export function FranchiseeHome() {
   const selected = params.get('opening');
   const selectOpening = (id?: string) => {
     const next = new URLSearchParams(params);
+    for (const name of ['category', 'product', 'cycle']) next.delete(name);
     if (id) next.set('opening', id); else next.delete('opening');
     setParams(next, { replace: true });
   };
@@ -166,9 +167,8 @@ export function FranchiseeHome() {
   if (!edit && !enter) {
     if (showOpening && partner) {
       return <div className="home launch-home">
-        {tabs}
         {openings.isError && <ErrorState error={openings.error} onRetry={() => void openings.refetch()} />}
-        <LaunchPath key={request?.id ?? launchCycle} partner={partner} launch={request ? undefined : launch.data}
+        <LaunchPath tabs={tabs} key={request?.id ?? launchCycle} partner={partner} launch={request ? undefined : launch.data}
           request={request} firstPoint={request?.additional != null ? !request.additional : preparing && !hasHistory && (!request || (!legacy && request.id === requests[0]?.id))} />
       </div>;
     }

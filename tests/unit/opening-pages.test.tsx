@@ -1,0 +1,62 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { LaunchPath } from '../../src/modules/revenue/LaunchChecklist';
+import { OpeningProducts } from '../../src/modules/revenue/OpeningProducts';
+import { usePurchasePages } from '../../src/modules/revenue/usePurchasePages';
+
+vi.mock('../../src/platform/session', () => ({ useSession: () => ({ can: () => false }) }));
+
+const request = { id:'one', city:'Город', place:'ТЦ', note:'', stage:null, revision:1, completed_task_ids:[] };
+const launch = { stage:'location_search' as const, cycle:2, completed_task_ids:[] };
+const item = { id:'box', name:'Ящик', quantity:'2', unit:'piece', category_id:'tools', sort_order:1,
+  links:['https://example.invalid/shop'], description:'Размеры ящика', state:'ready' };
+const catalog = {
+  categories:[{id:'tools',name:'Инструменты'}, {id:'empty',name:'Пустая'}],
+  items:[item,{...item,id:'cloth',name:'Салфетки',category_id:null,state:'needed'}],
+};
+function Index() {
+  const pages = usePurchasePages(request);
+  return <OpeningProducts partner="qa" project={request} pages={pages} />;
+}
+function render(query:string, first=false) {
+  const client = new QueryClient();
+  client.setQueryData(['opening-products','qa',first ? null : 'one',first ? 2 : 0],catalog);
+  return renderToStaticMarkup(<MemoryRouter initialEntries={['/?'+query]}>
+    <QueryClientProvider client={client}>
+      {query ? <LaunchPath partner="qa" request={first ? undefined : request} launch={first ? launch : undefined}
+        tabs={<span>Выбор точки</span>} firstPoint={first} /> : <Index />}
+    </QueryClientProvider>
+  </MemoryRouter>);
+}
+
+describe('Навигация в закупке', () => {
+  it('показывает счётчики и ссылки только на непустые категории без списка товаров', () => {
+    const html = render('');
+    expect(html).toContain('В наличии · 1 из 2');
+    expect(html).toContain('opening=one&amp;category=tools');
+    expect(html).toContain('category=other');
+    expect(html).not.toMatch(/Ящик|Салфетки|Пустая|kit-row/);
+  });
+  it('оставляет галочку и количество в категории, а ссылки и описание переносит в карточку', () => {
+    const url = 'opening=one&category=tools';
+    const html = render(url);
+    expect(html).toContain('К категориям');
+    expect(html).toContain('2 штуки');
+    expect(html).toContain('checked=""');
+    expect(html).toContain('product=box');
+    expect(html).not.toMatch(/Выбор точки|Салфетки|example.invalid|Размеры ящика/);
+    const card = render(url+'&product=box');
+    expect(card).toContain('К товарам');
+    expect(card).toMatch(/example.invalid\/shop.*Размеры ящика/);
+    expect(card).not.toContain('aria-expanded');
+  });
+  it('не открывает перенесённый товар, удалённую категорию, чужую заявку или старый цикл', () => {
+    expect(render('opening=one&category=other&product=box')).toContain('Товара больше нет');
+    expect(render('opening=one&category=deleted')).toContain('больше нет товаров');
+    expect(render('opening=two&category=tools')).toContain('Выбор точки');
+    expect(render('opening=legacy&cycle=1&category=other',true)).toContain('Выбор точки');
+    expect(render('opening=legacy&cycle=2&category=other',true)).toContain('Салфетки');
+  });
+});

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { BookOpen, Check, ChevronDown, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
+import { usePurchasePages } from './usePurchasePages';
 import { OpeningProducts } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
@@ -54,14 +55,15 @@ function TaskList({ ids, completed, disabled, onChange }: {
 }
 
 // These sections group existing tasks. Only the manager changes the server stage.
-export function LaunchPath({ partner, launch, request, firstPoint }: {
+export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
+  tabs?: ReactNode;
   partner: string; launch?: Launch | null; request?: Opening; firstPoint: boolean;
 }) {
   const { t, locale } = useLocale();
   const { can } = useSession();
   const client = useQueryClient();
-  const [showProducts,setShowProducts] = useState(false);
   const project = request ?? launch;
+  const pages = usePurchasePages(project);
   const stage = project?.stage;
   const available = groups.flatMap(group => [...group.ids]);
   const completed = new Set(project?.completed_task_ids);
@@ -83,6 +85,8 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
         'Tarihi yöneticiyle netleştirin. Açılış onaylanınca ana sayfada bu şubenin cirosu görünecek.'),
     },
   ];
+  const [expanded,setExpanded] = useState(() =>
+    new Set(pages.category ? [path.findIndex(step => step.slug === 'zakupki')] : []));
   const change = useMutation({
     networkMode: 'always',
     mutationFn: async ({ task, completed }: { task: TaskId; completed: boolean }) => {
@@ -108,7 +112,9 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
       }
     },
   });
+  if (pages.category && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
   return <>
+    {tabs}
     <PageHeader title={request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık')} />
     {!stage && <p className="launch-intro">{request
       ? t('Заявка у менеджера. Можно заниматься несколькими этапами сразу.', 'Talep yöneticide. Birden fazla aşamada aynı anda çalışabilirsiniz.')
@@ -127,7 +133,15 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
           const section = kbSections.data?.find(item => item.slug === slug);
           const status = count && !done ? t(`${count} из ${ids.length}`, `${count}/${ids.length}`) : '';
           return <li key={slug + index} data-current={current} data-done={done}>
-            <details onToggle={slug === 'zakupki' ? event => setShowProducts(event.currentTarget.open) : undefined}>
+            <details open={expanded.has(index)} onToggle={event => {
+              const open = event.currentTarget.open;
+              setExpanded(before => {
+                if (before.has(index) === open) return before;
+                const next = new Set(before);
+                if (open) next.add(index); else next.delete(index);
+                return next;
+              });
+            }}>
               <summary>
                 <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
                 <span className="launch-label">{title}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
@@ -142,7 +156,7 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
                 {index === 0 && request?.additional && <p>{request.plan?.fee_paid
                   ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
                   : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
-                {slug === 'zakupki' && showProducts && project && <OpeningProducts key={request?.id ?? project.cycle} partner={partner} project={project} />}
+                {slug === 'zakupki' && expanded.has(index) && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
                 {!!ids.length && <TaskList ids={ids} completed={completed} disabled={!project || change.isPending}
                   onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
                 {field && project && <PlanDate partner={partner} project={project} field={field} title={title} />}
