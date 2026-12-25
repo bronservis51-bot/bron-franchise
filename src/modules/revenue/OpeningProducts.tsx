@@ -27,7 +27,7 @@ function useProducts(partner: string | null, request: string | null, cycle: numb
   return useQuery({
     enabled,
     queryKey: [...key,partner,request,cycle], staleTime: 0, refetchInterval: 60_000, refetchOnWindowFocus: true,
-    queryFn: () => command<Catalog<Product>>('opening_catalog', {partner,request,cycle}),
+    queryFn: () => command<Catalog<Product> & {contractors:Product[]}>('opening_catalog', {partner,request,cycle}),
   });
 }
 
@@ -35,10 +35,11 @@ function progressOf(items:Product[]) {
   return {ready:items.filter(item => item.state === 'ready').length, total:items.length};
 }
 
-export function usePurchaseProgress(partner:string, project?:Launch | Opening | null) {
+export function useCatalogProgress(partner:string, project?:Launch | Opening | null) {
   const request = project && 'id' in project ? project.id : null;
   const catalog = useProducts(partner,request,project?.cycle ?? 0,!!project);
-  return progressOf(project && catalog.isSuccess ? catalog.data.items : []);
+  const data = project && catalog.isSuccess ? catalog.data : null;
+  return {purchase:progressOf(data?.items ?? []), contractors:progressOf(data?.contractors ?? []), loaded:!!data};
 }
 
 function ManagerQuestion() {
@@ -103,7 +104,7 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
 
 type Scope = { partner:string; request:string | null; cycle:number };
 
-function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:Product; size:string; scope:Scope; preview:boolean}) {
+function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:Product; size?:string; scope:Scope; preview:boolean}) {
   const { t } = useLocale();
   const client = useQueryClient();
   const {partner,request,cycle} = scope;
@@ -130,6 +131,34 @@ function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:P
 
 type ProductsProps = {partner: string; project: Launch | Opening} &
   ({preview:true; pages?:never} | {pages:OpeningPages; preview?:false});
+
+export function ProjectContractors({partner,project,preview=false,pages}: ProductsProps) {
+  const { t } = useLocale();
+  const request = 'id' in project ? project.id : null;
+  const cycle = project.cycle ?? 0;
+  const query = useProducts(partner,request,cycle);
+  const scope = {partner,request,cycle};
+  if (pages?.product) return <div className="kit kit-page">
+    <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
+      <ArrowLeft size={18} aria-hidden />{t('К проекту и монтажу','Proje ve montaja dön')}
+    </button>
+    <DataState query={query}>{({contractors}) => {
+      const item = contractors.find(row => row.id === pages.product);
+      if (!item) return <p role="status">{t('Карточка недоступна.', 'Kart kullanılamıyor.')}</p>;
+      const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : '';
+      return <>
+        <PageHeader title={item.name} sub={[t('Проект и монтаж','Proje ve montaj'),point].filter(Boolean).join(' · ')} />
+        <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} preview={false} /></Card>
+      </>;
+    }}</DataState>
+  </div>;
+  return <DataState query={query}>{({contractors}) => contractors.length ? (
+    <section className="kit kit-group kit-contractors">
+      <h4>{t('Подрядчики','Yükleniciler')}</h4>
+      {contractors.map(item => <ProductRow key={item.id} item={item} scope={scope} preview={preview} link={pages?.link(item.id)} />)}
+    </section>
+  ) : null}</DataState>;
+}
 
 export function OpeningProducts({partner,project,preview=false,pages}: ProductsProps) {
   const { t } = useLocale();
@@ -277,13 +306,13 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
     onConfirm={() => save.mutate()} busy={save.isPending} error={save.error} onClose={onClose} dirty={dirty}>
     <div className="stack">
       <Field label={contractor || network ? 'Название' : 'Название товара'} required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
-      <Field label="Категория" error={missing ? 'Категория удалена. Выберите другую.' : null}>{id =>
+      {!contractor && <Field label="Категория" error={missing ? 'Категория удалена. Выберите другую.' : null}>{id =>
         <Select id={id} value={category ?? ''} onChange={e=>setCategory(e.target.value || null)}>
           {missing && <option value={category!} disabled>Категория удалена</option>}
           {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           <option value="">Без категории</option>
         </Select>}
-      </Field>
+      </Field>}
       {!contractor && !network && <div className="kit-quantity">
         <Field label={fixed ? 'На точку' : 'На сотрудника'} required={!!unit}
           error={badQuantity && quantity ? 'Укажите целое число от 1' : null}>
@@ -317,6 +346,23 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
       {!!item.revision && <Checkbox label="Убрать в архив для всех точек" checked={archived} onChange={setArchived} />}
     </div>
   </ConfirmDialog>;
+}
+
+export function ProjectCatalog() {
+  const query = useProducts(null,null,null);
+  const [draft,setDraft] = useState<Draft | null>(null);
+  return <>
+    <h2>Проект и монтаж</h2>
+    <p className="faint">Инструкции, контакты и материалы для всех открывающихся точек.</p>
+    <DataState query={query}>{({contractors}) => <>
+      <div className="kit">{contractors.map(item => <div key={item.id} className="kit-row">
+        <ProductInfo item={item} />
+        {item.archived && <span className="kit-progress">В архиве</span>}
+        <Button size="sm" onClick={()=>setDraft(item)}>Изменить</Button>
+      </div>)}</div>
+      {draft && <ProductEditor item={draft} categories={[]} onClose={()=>setDraft(null)} />}
+    </>}</DataState>
+  </>;
 }
 
 export function ProductCatalog() {

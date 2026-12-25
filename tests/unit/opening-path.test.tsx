@@ -16,7 +16,7 @@ function path(item?: Opening, step?:string, states?:string[]) {
   const client = new QueryClient();
   client.setQueryData(['kb', 'sections'], [{ id: 'supplies', slug: 'zakupki' }]);
   if (states) client.setQueryData(['opening-products','qa','one',0],{
-    categories:[],items:states.map((state,n)=>({id:String(n),state,category_id:null,sort_order:n})),
+    categories:[],contractors:[],items:states.map((state,n)=>({id:String(n),state,category_id:null,sort_order:n})),
   });
   const search = step ? '/?opening='+(item?.id ?? 'legacy&cycle=0')+'&step='+step : '/';
   return renderToStaticMarkup(<MemoryRouter initialEntries={[search]}><QueryClientProvider client={client}>
@@ -59,7 +59,7 @@ describe('Путь до открытия', () => {
   });
   it('показывает все параллельные работы и сохраняет отметки при смене этапа', () => {
     const item: Opening = { ...request, stage:'opening_preparation', completed_task_ids:['island_brief'] };
-    const html = path(item);
+    const html = path(item,undefined,[]);
     expect(html).toContain('1 из 3');
     expect(html).toContain('Выбор места');
     expect(path(item,'island').match(/checked=""/g)).toHaveLength(1);

@@ -53,7 +53,7 @@ describe('резервная копия и восстановление', () => 
       update app_private.opening_product set contractor_contacts='Студия',links=array['https://studio.example.invalid/files']
         where supply_mode='contractor';
       update app_private.opening_category set name='Материалы',sort_order=8 where name='Расходники';
-      update app_private.opening_product set category_id=(select id from app_private.opening_category where name='Материалы'),sort_order=5;
+      update app_private.opening_product set category_id=(select id from app_private.opening_category where name='Материалы'),sort_order=5 where supply_mode<>'contractor';
       insert into app_private.opening_product_state(partner_id,project,product_id,state)
         select r.partner_id,r.id::text,i.id,'ready' from app_private.opening_request r cross join app_private.opening_product i;`);
     await src.exec(`insert into app_private.royalty_invoice_pilot(partner_id,starts_month)

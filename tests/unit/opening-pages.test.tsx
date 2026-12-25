@@ -13,6 +13,7 @@ const launch = { stage:'location_search' as const, cycle:2, completed_task_ids:[
 const item = { id:'box', name:'Ящик', quantity:'2', unit:'piece', category_id:'tools', sort_order:1,
   links:['https://example.invalid/shop'], description:'Размеры ящика', state:'ready' };
 const catalog = {
+  contractors:[],
   categories:[{id:'tools',name:'Инструменты'}, {id:'empty',name:'Пустая'}],
   items:[item,{...item,id:'cloth',name:'Салфетки',category_id:null,state:'needed'}],
 };
@@ -67,9 +68,26 @@ describe('Навигация в закупке', () => {
     const network = card({supply_mode:'network'});
     expect(network).toContain('Подбирает команда франшизы');
     expect(network).not.toMatch(/магазин|Уточнить количество|Контакты подрядчика/);
-    const contractor = card({supply_mode:'contractor',contractor_contacts:'Студия',links:item.links});
+    const projectUrl = 'opening=one&step=island';
+    const projectCard = {...item,id:'desk',name:'Мебель',category_id:null,quantity:'',unit:null,
+      supply_mode:'contractor',contractor_contacts:'Студия',links:item.links};
+    const source = {...catalog,contractors:[projectCard,{...projectCard,id:'sign',name:'Реклама',state:'needed',links:[],contractor_contacts:''}]};
+    const project = render(projectUrl,false,source);
+    expect(project).toContain('Мебель');
+    expect(project).toContain('Реклама');
+    expect(project).toContain('step=island&amp;product=desk');
+    expect(project).not.toMatch(/kit-counter|Ящик|Салфетки/);
+    const path = render('opening=one',false,source);
+    expect(path).toContain('1 из 5');
+    expect(path).toContain('1 из 2');
+    expect(render('opening=one&step=purchase',false,source)).toContain('В наличии · 1 из 2');
+    const contractor = render(projectUrl+'&product=desk',false,source);
+    expect(contractor).toContain('К проекту и монтажу');
     expect(contractor).toMatch(/Материалы для подрядчика.*example.invalid.*Как заказать.*Контакты подрядчика.*Студия/);
     expect(contractor).not.toMatch(/Уточнить количество|Ссылок на магазины/);
-    expect(card({supply_mode:'contractor'})).toContain('запросить у менеджера');
+    expect(render(projectUrl+'&product=sign',false,source)).toContain('запросить у менеджера');
+    expect(render(projectUrl+'&product=box',false,source)).toContain('Карточка недоступна');
+    expect(render('opening=one&step=purchase&category=tools&product=desk',false,source)).not.toContain('Студия');
+    expect(render('opening=legacy&cycle=2&step=island&product=desk',true,source)).toContain('Студия');
   });
 });

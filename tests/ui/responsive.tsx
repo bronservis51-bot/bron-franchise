@@ -154,7 +154,7 @@ window.fetch = async (input, init) => {
       created_at:'2026-12-25T10:00:00Z',partner_id:partner.id,partner_name:qaParams.has('plan-preview') ? 'Партнёр · Казань' : partner.name,
       location_id:null,proposed:o.plan.proposed,agreed:o.plan.agreed})));
     if (name === 'opening_catalog') return Response.json({
-      items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner),categories:kitGroups,
+      contractors:[],items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner),categories:kitGroups,
     });
     if (name === 'opening_category_save') {
       const b = JSON.parse(String(init?.body));
