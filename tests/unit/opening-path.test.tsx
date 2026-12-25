@@ -12,10 +12,11 @@ vi.mock('../../src/platform/session', () => ({
 
 const request: Opening = { id: 'one', city: 'Город', place: 'ТЦ «Парк»', note: '', stage: null, revision: 0, completed_task_ids: [] };
 
-function path(item?: Opening) {
+function path(item?: Opening, step?:string) {
   const client = new QueryClient();
   client.setQueryData(['kb', 'sections'], [{ id: 'supplies', slug: 'zakupki' }]);
-  return renderToStaticMarkup(<MemoryRouter><QueryClientProvider client={client}>
+  const search = step ? '/?opening='+(item?.id ?? 'legacy&cycle=0')+'&step='+step : '/';
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[search]}><QueryClientProvider client={client}>
     <LaunchPath partner="qa" request={item} firstPoint={!item} />
   </QueryClientProvider></MemoryRouter>);
 }
@@ -30,21 +31,36 @@ describe('Путь до открытия', () => {
   });
   it('показывает весь путь и материалы до назначения этапа менеджером', () => {
     const html = path(request);
-    expect(html.match(/<details>/g)).toHaveLength(6);
+    expect(html.match(/class="launch-step"/g)).toHaveLength(6);
+    expect(html).not.toMatch(/<details|type="checkbox"|условия монтажа|Сверьте список/);
+    for (const step of ['start','location','island','purchase','team','finish']) {
+      expect(html).toContain('opening=one&amp;step='+step);
+      const detail = path(request,step);
+      expect(detail).toContain('К этапам');
+      expect(detail).toContain('Материалы по этапу');
+      expect(detail).not.toContain('launch-path');
+    }
     expect(html).toContain('Заявка на точку');
     expect(html).toContain('Открытие точки');
-    expect(html).toContain('href="/kb/s/supplies"');
-    expect(html).toContain('href="/order"');
-    expect(html.match(/type="checkbox"/g)).toHaveLength(10);
-    expect(html).toContain('условия монтажа');
+    const purchase = path(request,'purchase');
+    expect(purchase).toContain('href="/kb/s/supplies"');
+    expect(purchase).toContain('href="/order"');
+    expect(purchase).toContain('Сверьте список с тем, что уже есть');
+    expect(purchase).not.toContain('условия монтажа');
+    expect(path(request,'location')).toContain('условия монтажа');
+    expect(path(undefined,'location')).toContain('disabled=""');
+    expect(path(request,'unknown')).toContain('launch-path');
     expect(html).toContain('Предложить дату');
     expect(path()).toContain('Договор');
   });
   it('показывает все параллельные работы и сохраняет отметки при смене этапа', () => {
-    const html = path({ ...request, stage: 'opening_preparation', completed_task_ids: ['island_brief'] });
-    expect(html.match(/type="checkbox"/g)).toHaveLength(10);
-    expect(html.match(/checked=""/g)).toHaveLength(1);
+    const item: Opening = { ...request, stage:'opening_preparation', completed_task_ids:['island_brief'] };
+    const html = path(item);
+    expect(html).toContain('1 из 3');
     expect(html).toContain('Выбор места');
-    expect(html).toContain('Сверьте список с тем, что уже есть');
+    expect(path(item,'island').match(/checked=""/g)).toHaveLength(1);
+    expect(path(item,'team')).not.toContain('checked=""');
+    expect(['location','island','purchase','team'].map(step =>
+      path(item,step).match(/type="checkbox"/g)?.length)).toEqual([3,3,2,2]);
   });
 });

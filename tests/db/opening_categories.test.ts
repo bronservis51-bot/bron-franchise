@@ -18,6 +18,9 @@ const catalog = async (viewer=manager) => (await db.as<{data:Catalog}>(viewer,li
 
 beforeAll(async () => {
   db = await createTestDb();
+  // Exercise an initially empty catalogue separately from the supplied shopping list.
+  await db.admin('delete from app_private.opening_product');
+  await db.admin('delete from app_private.opening_category where sort_order>3');
   partner = (await db.admin<{id:string}>("select id from partner where code='ALPHA'"))[0].id;
   await db.as(owner,'select opening_submit($1,$2,$3,$4,$5)',[partner,'Город','Центр','',request]);
 },180000);

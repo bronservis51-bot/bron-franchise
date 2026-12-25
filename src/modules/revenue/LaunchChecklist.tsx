@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { BookOpen, Check, ChevronDown, MessageCircle, Package } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChevronRight, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
-import { usePurchasePages } from './usePurchasePages';
+import { steps, useOpeningPages } from './useOpeningPages';
 import { OpeningProducts } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
@@ -63,12 +63,12 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
   const { can } = useSession();
   const client = useQueryClient();
   const project = request ?? launch;
-  const pages = usePurchasePages(project);
+  const pages = useOpeningPages(project);
   const stage = project?.stage;
   const available = groups.flatMap(group => [...group.ids]);
   const completed = new Set(project?.completed_task_ids);
   const allDone = available.every(id => completed.has(id));
-  const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: can('kb.read') });
+  const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: !!pages.step && can('kb.read') });
   const path: { title: string; slug: string; ids: readonly TaskId[]; text?: string }[] = [
     {
       title: firstPoint ? t('Договор', 'Sözleşme') : request ? t('Заявка на точку', 'Şube talebi') : t('Повторный запуск', 'Yeniden açılış'),
@@ -85,8 +85,6 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
         'Tarihi yöneticiyle netleştirin. Açılış onaylanınca ana sayfada bu şubenin cirosu görünecek.'),
     },
   ];
-  const [expanded,setExpanded] = useState(() =>
-    new Set(pages.category ? [path.findIndex(step => step.slug === 'zakupki')] : []));
   const change = useMutation({
     networkMode: 'always',
     mutationFn: async ({ task, completed }: { task: TaskId; completed: boolean }) => {
@@ -112,10 +110,49 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
       }
     },
   });
+  const point = request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık');
   if (pages.category && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
+  if (pages.step) {
+    const index = steps.indexOf(pages.step);
+    const {title,slug,ids,text} = path[index];
+    const field = deadlineKeys[index - 1];
+    const deadline = field && project?.plan?.deadlines[field];
+    const section = kbSections.data?.find(item => item.slug === slug);
+    return <>
+      <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
+        <ArrowLeft size={18} aria-hidden />{t('К этапам','Aşamalara dön')}
+      </button>
+      <PageHeader title={title} sub={point} />
+      <ActionError error={change.error} />
+      <Card className="launch-detail">
+        {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
+          <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
+        </p>}
+        {text && <p>{text}</p>}
+        {index === 0 && request?.note && <p>{request.note}</p>}
+        {index === 0 && request?.additional && <p>{request.plan?.fee_paid
+          ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
+          : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
+        {slug === 'zakupki' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
+        {!!ids.length && <TaskList ids={ids} completed={completed} disabled={!project || change.isPending}
+          onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
+        {deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
+        {pages.step === 'finish' && project && <PlanDate partner={partner} project={project} />}
+        {field && project && <PlanDate partner={partner} project={project} field={field} title={title} />}
+        <div className="launch-links">
+          {can('kb.read') && <Link className="link-btn" to={section ? `/kb/s/${section.id}` : '/kb?path=start'}>
+            <BookOpen size={16} aria-hidden />{t('Материалы по этапу', 'Aşama içerikleri')}
+          </Link>}
+          {slug === 'zakupki' && can('procurement.order') && <Link className="link-btn" to="/order">
+            <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
+          </Link>}
+        </div>
+      </Card>
+    </>;
+  }
   return <>
     {tabs}
-    <PageHeader title={request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık')} />
+    <PageHeader title={point} />
     {!stage && <p className="launch-intro">{request
       ? t('Заявка у менеджера. Можно заниматься несколькими этапами сразу.', 'Talep yöneticide. Birden fazla aşamada aynı anda çalışabilirsiniz.')
       : t('Если вы уже обсуждали точку, напишите менеджеру. Чтобы подать заявку, нажмите «+».', 'Şubeyi zaten görüştüyseniz yöneticiye yazın. Talep için “+” düğmesine dokunun.')}</p>}
@@ -124,52 +161,19 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
     <ActionError error={change.error} />
     <Card className="launch-path" bodyless>
       <ol aria-label={t('Путь до открытия', 'Açılış planı')}>
-        {path.map(({ title, ids, slug, text }, index) => {
+        {path.map(({ title, ids }, index) => {
           const field = deadlineKeys[index - 1];
           const deadline = field && project?.plan?.deadlines[field];
           const count = ids.filter(id => completed.has(id)).length;
           const done = index === 0 ? !!stage : ids.length > 0 && count === ids.length;
           const current = !done && (count > 0 || (index === 0 && !stage) || (index === 1 && !count && !!stage && stage !== 'opening_preparation'));
-          const section = kbSections.data?.find(item => item.slug === slug);
           const status = count && !done ? t(`${count} из ${ids.length}`, `${count}/${ids.length}`) : '';
-          return <li key={slug + index} data-current={current} data-done={done}>
-            <details open={expanded.has(index)} onToggle={event => {
-              const open = event.currentTarget.open;
-              setExpanded(before => {
-                if (before.has(index) === open) return before;
-                const next = new Set(before);
-                if (open) next.add(index); else next.delete(index);
-                return next;
-              });
-            }}>
-              <summary>
-                <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
-                <span className="launch-label">{title}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
-                <ChevronDown size={17} aria-hidden />
-              </summary>
-              <div className="launch-detail">
-                {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
-                  <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
-                </p>}
-                {text && <p>{text}</p>}
-                {index === 0 && request?.note && <p>{request.note}</p>}
-                {index === 0 && request?.additional && <p>{request.plan?.fee_paid
-                  ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
-                  : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
-                {slug === 'zakupki' && expanded.has(index) && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
-                {!!ids.length && <TaskList ids={ids} completed={completed} disabled={!project || change.isPending}
-                  onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
-                {field && project && <PlanDate partner={partner} project={project} field={field} title={title} />}
-                <div className="launch-links">
-                  {can('kb.read') && <Link className="link-btn" to={section ? `/kb/s/${section.id}` : '/kb?path=start'}>
-                    <BookOpen size={16} aria-hidden />{t('Материалы по этапу', 'Aşama içerikleri')}
-                  </Link>}
-                  {slug === 'zakupki' && can('procurement.order') && <Link className="link-btn" to="/order">
-                    <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
-                  </Link>}
-                </div>
-              </div>
-            </details>
+          return <li key={steps[index]} data-current={current} data-done={done}>
+            <Link className="launch-step" {...pages.stepLink(steps[index])}>
+              <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
+              <span className="launch-label">{title}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
+              <ChevronRight size={17} aria-hidden />
+            </Link>
           </li>;
         })}
       </ol>

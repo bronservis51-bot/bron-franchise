@@ -16,6 +16,8 @@ const item = [product,0,'Товар','2 шт.',links,false];
 let db: TestDb, partner: string;
 beforeAll(async () => {
   db = await createTestDb();
+  // Exercise an initially empty catalogue separately from the supplied shopping list.
+  await db.admin('delete from app_private.opening_product');
   partner = (await db.admin<{id:string}>("select id from partner where code='ALPHA'"))[0].id;
   for (const id of [first,second]) {
     await db.as(owner,'select opening_submit($1,$2,$3,$4,$5)',[partner,'Город','Центр','',id]);
