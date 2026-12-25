@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { command } from '../../platform/backend';
 import { ActionError, Button, Card, DataState, Field, Select } from '../../ui';
 import { PARTNER_PREPARATION } from '../../ui/status';
+import { ManagerPlan, openingActionKey } from '../revenue/OpeningPlan';
 import { OpeningProgress } from '../revenue/LaunchChecklist';
 import { openingKey, useOpenings, type Opening } from '../revenue/openings';
 import { LocationDialog } from './PartnerDialog';
@@ -22,6 +23,7 @@ function OpeningCard({ partner, request, onSaved, focused }: Props & { request: 
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: openingKey(partner) }),
       client.invalidateQueries({ queryKey: ['notifications'] }),
+      client.invalidateQueries({ queryKey: openingActionKey }),
     ]),
   });
   return <div ref={panel}><Card className="opening-details" title={['Открытие', request.city, request.place].filter(Boolean).join(' · ')}>
@@ -34,7 +36,8 @@ function OpeningCard({ partner, request, onSaved, focused }: Props & { request: 
       {stage && stage !== request.stage && <Button variant="primary" loading={update.isPending}
         onClick={() => update.mutate()}>Сохранить этап</Button>}
       <ActionError error={update.error} />
-      {request.stage && <details><summary>План франчайзи</summary><OpeningProgress request={request} /></details>}
+      <ManagerPlan partner={partner} project={request} />
+      <details><summary>План франчайзи</summary><OpeningProgress project={request} /></details>
       <div><Button disabled={update.isPending || stage !== (request.stage ?? '')} onClick={() => setRegister(true)}>
         Подтвердить открытие
       </Button></div>

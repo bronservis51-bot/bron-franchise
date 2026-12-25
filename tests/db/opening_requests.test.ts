@@ -55,15 +55,16 @@ it('2.2, 2.3 — rejects staff, unrelated owner, revoked session, anonymous and 
 
 it('keeps progress separate, rejects stale edits and registers only once on actual opening', async () => {
   const before = await locations();
-  await db.expectError(owner,task,'validation',[partner,request,0,'launch_learning',true]);
+  await db.expectError(owner,task,'validation',[partner,request,0,'unknown',true]);
   await db.as(manager,stage,[partner,request,0,'location_search']);
   expect(await db.as(manager,feed)).toEqual([{items:null}]);
   await db.as(owner,submit,[partner,'Город','Юг','',second]);
-  await db.expectError(owner,task,'validation',[partner,request,1,'island_design',true]);
+  await db.as(owner,task,[partner,second,0,'island_design',true]);
+  await db.as(owner,task,[partner,second,1,'purchase_list',true]);
   await db.as(owner,task,[partner,request,1,'location_options',true]);
   await db.expectError(manager,stage,'version-conflict',[partner,request,1,'opening_preparation']);
   expect(await db.as(manager,list,[partner])).toMatchObject([{data:{requests:[
-    {id:request,completed_task_ids:['location_options']},{id:second,completed_task_ids:[]},
+    {id:request,completed_task_ids:['location_options']},{id:second,completed_task_ids:['island_design','purchase_list']},
   ]}}]);
   await db.expectError(manager,register,'validation',[partner,request,2,'2099-12-25']);
   expect(await locations()).toEqual(before);
@@ -71,4 +72,46 @@ it('keeps progress separate, rejects stale edits and registers only once on actu
   await db.expectError(manager,register,'version-conflict',[partner,request,2,'2026-01-01']);
   expect(await locations()).toHaveLength(before.length+1);
   expect(await db.as(owner,list,[partner])).toMatchObject([{data:{requests:[{id:second}]}}]);
+});
+
+const change = 'select opening_plan_change($1,$2,$3,$4,$5,$6)';
+const queue = 'select manager_opening_actions() as actions';
+it('2.6.1 — owner proposes, manager agrees, a new proposal retains the previous date, fee is separate', async () => {
+  const before = await locations();
+  const project = [partner, second, null];
+  const propose = [...project, 0, 'propose', '2027-01-10'];
+  await db.expectError(other,change,'not-found',propose);
+  await db.expectError(staff,change,'not-found',propose);
+  await db.expectError(manager,change,'forbidden',propose);
+  await db.expectError(owner,queue,'forbidden',[]);
+  await expect(db.as(null,change,propose)).rejects.toThrow(/permission denied/);
+  await expect(db.as(owner,'select * from app_private.opening_plan')).rejects.toThrow(/permission denied/);
+  await db.expectError(owner,change,'validation',[...project,0,'team','2027-02-31']);
+  await db.as(owner,change,propose);
+  await db.expectError(owner,change,'version-conflict',propose);
+  await db.expectError(owner,change,'forbidden',[...project,1,'fee','true']);
+  await db.expectError(owner,change,'forbidden',[...project,1,'agree','2027-01-10']);
+  await db.expectError(manager,change,'version-conflict',[...project,1,'agree','2027-01-11']);
+  expect(await db.as(manager,queue)).toMatchObject([{actions:[{id:second,proposed:'2027-01-10'}]}]);
+  await db.as(manager,change,[...project,1,'agree','2027-01-10']);
+  await db.as(manager,change,[...project,2,'fee','true']);
+  await db.as(owner,change,[...project,3,'team','2027-01-07']);
+  await db.as(owner,change,[...project,4,'propose','2027-01-12']);
+  expect(await db.as(owner,list,[partner])).toMatchObject([{data:{requests:[{additional:true,plan:{
+    revision:5,fee_paid:true,agreed:'2027-01-10',proposed:'2027-01-12',deadlines:{team:'2027-01-07'}
+  }}]}}]);
+  await db.as(owner,change,[...project,5,'propose','']);
+  await db.expectError(owner,change,'forbidden',[...project,6,'brief','Формат островка']);
+  await db.as(manager,change,[...project,6,'brief','Формат островка']);
+  expect(await db.as(owner,list,[partner])).toMatchObject([{data:{requests:[{plan:{site_brief:'Формат островка'}}]}}]);
+  await db.as(manager,stage,[partner,second,2,'location_search']);
+  expect(await db.as(manager,queue)).toEqual([{actions:[]}]);
+  await db.expectError(owner,change,'not-found',[partner,request,null,0,'propose','2027-01-13']);
+  expect(await locations()).toEqual(before);
+  const claims = JSON.stringify({sub:await db.userId(owner),role:'authenticated',session_id:crypto.randomUUID()});
+  await expect(db.db.transaction(async tx => {
+    await tx.query("select set_config('request.jwt.claims',$1,true)",[claims]);
+    await tx.exec('set local role authenticated');
+    await tx.query(change,propose);
+  })).rejects.toThrow('unauthenticated');
 });

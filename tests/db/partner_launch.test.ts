@@ -61,7 +61,8 @@ it('lets the owner and network manager complete and reopen tasks without changin
   await stage('location_search');
   const beforePoints = await db.admin('select id,status,opened_on from public.location where partner_id=$1 order by id', [partner]);
   const cycle = (await get())?.cycle ?? 0;
-  await db.expectError(OWNER, CHECKED, 'validation', [partner,'island_design',true,cycle]);
+  expect((await set('island_design', true)).completed_task_ids).toContain('island_design');
+  await set('island_design', false);
   await db.expectError(OWNER, CHECKED, 'validation', [partner,'invented_task',true,cycle]);
   expect(await set('location_requirements', true)).toMatchObject({ stage: 'location_search', completed_task_ids: ['location_requirements'] });
   await set('location_requirements', true);
@@ -69,8 +70,18 @@ it('lets the owner and network manager complete and reopen tasks without changin
   expect(await get(MANAGER)).toMatchObject({ stage: 'location_search', completed_task_ids: ['location_requirements','location_review'] });
   expect((await set('location_review', false)).completed_task_ids).toEqual(['location_requirements']);
   await set('location_review', false);
-  expect(await db.admin(`select id from public.audit_event where action='partner.launch_task' and entity_id=$1`, [partner])).toHaveLength(3);
+  expect(await db.admin(`select id from public.audit_event where action='partner.launch_task' and entity_id=$1`, [partner])).toHaveLength(5);
   expect(await db.admin('select id,status,opened_on from public.location where partner_id=$1 order by id', [partner])).toEqual(beforePoints);
+});
+
+it('2.6.1 — isolates a legacy plan by cycle and allows no fee on that project', async () => {
+  const change = 'select opening_plan_change($1,null,$2,$3,$4,$5)';
+  const cycle = (await get())?.cycle ?? 0;
+  await db.as(OWNER,change,[partner,cycle,0,'propose','2027-01-21']);
+  await db.as(MANAGER,change,[partner,cycle,1,'agree','2027-01-21']);
+  await db.expectError(MANAGER,change,'validation',[partner,cycle,2,'fee','true']);
+  await db.expectError(OWNER,change,'version-conflict',[partner,cycle+1,2,'team','2027-01-15']);
+  expect(await get()).toMatchObject({plan:{agreed:'2027-01-21',revision:2}});
 });
 
 it('rejects checklist reads and writes from a revoked session', async () => {
@@ -92,7 +103,8 @@ it('rejects checklist reads and writes from a revoked session', async () => {
 
 it('allows a direct start at island design and preserves earlier progress when changing stages', async () => {
   await stage('opening_preparation');
-  await db.expectError(OWNER, CHECKED, 'validation', [partner,'location_options',true,(await get())?.cycle ?? 0]);
+  expect((await set('location_options', true)).completed_task_ids).toContain('location_options');
+  await set('location_options', false);
   expect((await set('island_design', true)).completed_task_ids).toEqual(['island_design','location_requirements']);
   expect((await set('purchase_list', true, MANAGER)).stage).toBe('opening_preparation');
   await stage(null);

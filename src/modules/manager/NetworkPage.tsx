@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX, ChevronRight } from 'lucide-react';
-import { monthStart, plural } from '../../platform/dates';
+import { command } from '../../platform/backend';
+import { openingActionKey } from '../revenue/OpeningPlan';
+import { formatDate, monthStart, plural } from '../../platform/dates';
 import { formatMoneyShort } from '../../platform/money';
 import { useSession } from '../../platform/session';
 import { Button, DataState, EmptyState, Field, Input, PageHeader } from '../../ui';
@@ -13,6 +15,20 @@ import { PartnerDialog } from './PartnerDialog';
 import { PlanSuggestDialog } from './PlanSuggestDialog';
 import { managerPartnerStatus, managerPartnerStatusKey, partners } from './api';
 import { OWNER_ACCESS_LABEL, PartnerStatus } from './PartnerStatus';
+
+type OpeningAction = { partner_id: string; id: string | null; label: string; proposed: string | null; fresh: boolean };
+
+export function missingActions(rows: LocationMonth[]) {
+  return rows.flatMap(r => {
+    if (r.status !== 'active') return [];
+    const missed = r.missing_days.filter(day => day < r.today && (!r.opened_on || day >= r.opened_on) && !r.days_off?.includes(day));
+    return missed.length ? [{
+      partner: r.partner_id, label: r.location_name,
+      reason: 'Проверить выручку · ' + (missed.length === 1 ? 'нет отчёта за ' + formatDate(missed[0]) : 'нет отчётов за ' + missed.length + ' дн.'),
+      to: `/partners/${r.partner_id}?location=${r.location_id}&month=${r.month}`,
+    }] : [];
+  });
+}
 
 function PctBadge({ r }: { r: LocationMonth }) {
   if (r.pct === null) return <span className="faint">нет плана</span>;
@@ -30,6 +46,9 @@ export function NetworkPage() {
   const [suggest, setSuggest] = useState(false);
   const [search, setSearch] = useState('');
   const q = useQuery({ queryKey: ['revenue', 'overview', month], enabled: canReadRevenue, queryFn: () => revenueOverview(month) });
+  const current = month === monthStart();
+  const openings = useQuery({ queryKey: openingActionKey, enabled: current && can('org.manage'),
+    queryFn: () => command<OpeningAction[]>('manager_opening_actions'), refetchInterval: 60_000 });
   const partnerList = useQuery({ queryKey: ['partners'], queryFn: partners });
   const status = useQuery({ queryKey: managerPartnerStatusKey, queryFn: managerPartnerStatus });
   const partnerById = new Map(partnerList.data?.map(p => [p.id, p]));
@@ -37,6 +56,14 @@ export function NetworkPage() {
   const term = search.trim().toLocaleLowerCase('ru');
   const matching = partnerList.data?.filter(p => !term || `${p.name} ${p.code}`.toLocaleLowerCase('ru').includes(term)) ?? [];
   const matchingIds = new Set(matching.map(p => p.id));
+  const actions = current ? [
+    ...(can('org.manage') && openings.isSuccess ? openings.data : []).map(item => ({
+      partner: item.partner_id, label: item.label,
+      reason: [item.fresh && 'Разобрать заявку', item.proposed && 'Согласовать дату · ' + formatDate(item.proposed)].filter(Boolean).join(' · '),
+      to: '/partners/' + item.partner_id + '?section=locations' + (item.id ? '&opening=' + item.id : ''),
+    })),
+    ...missingActions(canReadRevenue && q.isSuccess ? q.data.rows : []),
+  ].filter(a => matchingIds.has(a.partner) && partnerById.get(a.partner)?.status === 'active') : [];
   const monthlyPartnerIds = new Set(q.data?.rows.map(r => r.partner_id));
   const outsideReport = canReadRevenue && q.isPending ? [] : matching.filter(p => !canReadRevenue || !monthlyPartnerIds.has(p.id));
 
@@ -52,6 +79,18 @@ export function NetworkPage() {
         <Input id={id} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Название или код" />
       )}</Field>
       {term && partnerList.isSuccess && !matching.length && <p role="status" className="faint">Франчайзи не найдены.</p>}
+      {current && can('org.manage') && openings.isError && <p role="status">Не удалось обновить заявки на открытие.
+        <Button size="sm" onClick={() => void openings.refetch()}>Повторить</Button></p>}
+      {actions.length > 0 && <details className="network-actions">
+        <summary>Требует действия · {actions.length}</summary>
+        {actions.map(a => <Link className="read-card" key={a.to} to={a.to}>
+          <span className="todo-main">
+            <strong>{a.reason}</strong>
+            <span className="faint">{partnerById.get(a.partner)?.name} · {a.label}</span>
+          </span>
+          <ChevronRight size={18} aria-hidden />
+        </Link>)}
+      </details>}
       {canReadRevenue && <DataState query={q} skeleton={6} empty={(o) => (o.rows.length ? null : <EmptyState title="Пока нет ни одной точки" text="Добавьте франчайзи и его точки." />)}>
         {(o) => {
           const missing = o.rows.filter((r) => r.missing_days.length > 0).length;

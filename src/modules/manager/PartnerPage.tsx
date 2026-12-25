@@ -96,7 +96,7 @@ function AccessCard({ partnerId, ownerAccess }: { partnerId: string; ownerAccess
           </>
         )}
       </DataState>
-      {adding && <AccessDialog partnerId={partnerId} onClose={() => setAdding(false)} />}
+      {adding && <AccessDialog firstAccess={!q.data?.users.length && !q.data?.invites.length} partnerId={partnerId} onClose={() => setAdding(false)} />}
       {pw && <SetPasswordDialog user={pw.user} name={pw.name} login={pw.login} onClose={() => setPw(null)} />}
       {login && <PhoneLoginDialog user={login.user} name={login.name} currentPhone={login.phone} onClose={() => setLogin(null)} />}
     </Card>

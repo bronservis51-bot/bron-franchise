@@ -24,8 +24,12 @@ const launchCycle = lifecycle === 'reopened' ? 1 : 0;
 let launchStage = launchRequest === 'contract_signed' || launchRequest === 'location_search' || launchRequest === 'opening_preparation' ? launchRequest : launchCycle ? 'opening_preparation' : null;
 const launchDone = new Set<string>();
 const firstOpening = launchRequest === 'first' || !!launchStage;
+const qaPlan = () => ({site_brief: qaParams.has('brief') ? 'Островок с открытой витриной. Уточните, разрешает ли ТЦ подвод питания через пол.' : '',
+  proposed: qaParams.has('proposed') ? '2027-01-21' : null as string | null,
+  agreed: null as string | null, revision: 0, fee_paid: false, deadlines: {} as Record<string,string> });
+const legacyPlan = qaPlan();
 const openings = qaParams.has('opening') ? [{
-  id: 'qa-opening', city: 'Казань', place: 'ТЦ «Парк»', note: 'Есть варианты площадок для обсуждения.',
+  id: 'qa-opening', plan:qaPlan(), additional:!firstOpening, city: 'Казань', place: 'ТЦ «Парк»', note: 'Есть варианты площадок для обсуждения.',
   stage: qaParams.get('opening') || null, completed_task_ids: [] as string[], revision: 0,
 }] : [];
 let openingRead = false;
@@ -62,7 +66,7 @@ const detail = { ...location, location_id: location.id, location_name: location.
 const oldMonth = '2026-10-01';
 const historic = { ...detail, month: oldMonth, status: 'closed', days_in_month: 31, missing_days: [], fact_minor: 15000, editable_days: ['2026-10-31'],
   days: [{ day: '2026-10-31', total_minor: 15000, comment: 'Историческая выручка', entries: [] }] };
-const profile = { owner_name: 'Вымышленный владелец', legal_name: 'Индивидуальный предприниматель с длинным наименованием', legal_address: 'Длинный адрес юридического лица для проверки мобильной карточки', notes: 'Текст для проверки. '.repeat(20), updated_at: '2026-11-04T12:00:00Z' };
+const profile = { social_links: '', owner_name: 'Вымышленный владелец', legal_name: 'Индивидуальный предприниматель с длинным наименованием', legal_address: 'Длинный адрес юридического лица для проверки мобильной карточки', notes: 'Текст для проверки. '.repeat(20), updated_at: '2026-11-04T12:00:00Z' };
 const me = { user: { ...user, full_name: 'Тест интерфейса', is_demo: false }, assignments: [{ id: 'qa-role', role: 'franchise_manager', role_name: 'Менеджер по франшизе', scope_type: 'company', scope_id: null as string | null, scope_name: 'Вся сеть', permissions: ['org.manage', 'kb.read', 'kb.edit', 'revenue.read', 'revenue.enter', 'plan.manage', 'royalty.manage', 'staff.manage', 'team.manage', 'rating.read'] }] };
 const leadFixture=createLeadFixture(qaParams);
 const notificationFixture = createNotificationFixture(qaParams);
@@ -120,10 +124,27 @@ window.fetch = async (input, init) => {
   if (knowledgeResponse) return knowledgeResponse;
   if (url.pathname.includes('/rpc/')) {
     if (firstOpening && name === 'staff_list') return Response.json([]);
+    if (name === 'partner_profile_save') {
+      Object.assign(profile, JSON.parse(String(init?.body)).p_data);
+      return Response.json(null);
+    }
+    if (name === 'manager_opening_actions') return Response.json(openings.filter(o=>!o.stage||o.plan.proposed)
+      .map(o=>({partner_id:partner.id,id:o.id,label:o.place,proposed:o.plan.proposed,fresh:!o.stage})));
+    if (name === 'opening_plan_change') {
+      const body = JSON.parse(String(init?.body));
+      const d = body.p_request ? openings.find(o=>o.id===body.p_request)!.plan : legacyPlan;
+      if (body.p_action==='brief') d.site_brief=body.p_value;
+      else if (body.p_action==='propose') d.proposed=body.p_value||null;
+      else if (body.p_action==='agree') { d.agreed=d.proposed; d.proposed=null; }
+      else if (body.p_action==='fee') d.fee_paid=body.p_value==='true';
+      else d.deadlines[body.p_action]=body.p_value;
+      d.revision++;
+      return Response.json(null);
+    }
     if (name === 'opening_list') return Response.json({ working: !firstOpening, requests: openings });
     if (name === 'opening_submit') {
       const body = JSON.parse(String(init?.body));
-      openings.push({ id: body.p_operation, city: body.p_city, place: body.p_place, note: body.p_note,
+      openings.push({ id: body.p_operation, plan:qaPlan(), additional:!firstOpening || openings.length>0, city: body.p_city, place: body.p_place, note: body.p_note,
         stage: null, completed_task_ids: [], revision: 0 });
       return Response.json(body.p_operation);
     }
@@ -142,7 +163,7 @@ window.fetch = async (input, init) => {
         ({...o,partner_id:partner.id,partner_name:partner.name,unread:!openingRead})) });
     const notifications = notificationFixture(name, init?.body ? JSON.parse(String(init.body)) : {});
     if (notifications) return notifications;
-    const launchAnswer = () => ({ stage: launchStage, completed_task_ids: [...launchDone], ...(launchCycle ? { cycle: launchCycle } : {}) });
+    const launchAnswer = () => ({ stage: launchStage, plan:legacyPlan, completed_task_ids: [...launchDone], ...(launchCycle ? { cycle: launchCycle } : {}) });
     if (name === 'partner_launch_get') return Response.json(launchStage ? launchAnswer() : null);
     if (name === 'partner_launch_task_set' || name === 'partner_launch_task_set_checked') {
       const save = qaParams.get('launch-save');

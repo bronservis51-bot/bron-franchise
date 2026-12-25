@@ -4,7 +4,7 @@ import { operationKey } from '../../platform/operation';
 import type { Launch } from './LaunchChecklist';
 
 export type Opening = Omit<Launch, 'stage'> & {
-  id: string; city: string; place: string; note: string; revision: number; stage: Launch['stage'] | null;
+  additional?: boolean; id: string; city: string; place: string; note: string; revision: number; stage: Launch['stage'] | null;
 };
 export const openingKey = (partner?: string) => ['openings', partner] as const;
 export function useOpenings(partner?: string) {

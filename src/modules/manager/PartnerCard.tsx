@@ -12,6 +12,7 @@ import type { Location, Partner } from './api';
 import { MoySkladPurchases } from './MoySkladPurchases';
 
 export interface Profile {
+  social_links?: string | null;
   owner_name: string | null; phone2: string | null; telegram: string | null; whatsapp: string | null; contact_notes: string | null;
   legal_form: string | null; legal_name: string | null; inn: string | null; ogrn: string | null; legal_address: string | null; bank_details: string | null;
   contract_number: string | null; contract_date: string | null; contract_until: string | null; franchise_fee_minor: number | null;
@@ -29,7 +30,7 @@ export const partnerCard = (partner: string) => command<CardData>('partner_card'
 
 const DOC_KIND: Record<string, string> = { contract: 'Договор', addendum: 'Допсоглашение', act: 'Акт', passport: 'Паспорт / документы владельца', other: 'Другое' };
 const LEGAL_FORMS = ['ИП', 'ООО', 'Самозанятый', 'Другое'];
-const contactFields = ['owner_name', 'phone2', 'telegram', 'whatsapp', 'contact_notes', 'notes'] as const;
+const contactFields = ['owner_name', 'phone2', 'telegram', 'whatsapp', 'social_links', 'contact_notes', 'notes'] as const;
 const contractFields = ['legal_form', 'legal_name', 'inn', 'ogrn', 'legal_address', 'bank_details',
   'contract_number', 'contract_date', 'contract_until', 'started_on', 'territory', 'franchise_fee_minor'] as const;
 
@@ -47,6 +48,18 @@ function since(iso: string | null) {
 const daysTo = (iso: string) => Math.round((new Date(`${iso}T12:00:00Z`).getTime() - Date.now()) / 86_400_000);
 const or = (v: ReactNode) => (v === null || v === undefined || v === '' ? <span className="faint">—</span> : v);
 
+function businessLinks(text?: string | null) {
+  return [...new Set((text ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
+}
+
+function validBusinessLink(link: string) {
+  try {
+    const url = new URL(link);
+    return /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(link) &&
+      !url.username && !url.password && url.pathname !== '/';
+  } catch { return false; }
+}
+
 function ProfileDialog({ partnerId, currency, profile, section, onClose }: {
   partnerId: string; currency: string; profile: Profile | null; section: 'contacts' | 'terms'; onClose: () => void;
 }) {
@@ -57,10 +70,15 @@ function ProfileDialog({ partnerId, currency, profile, section, onClose }: {
     (contacts ? contactFields : contractFields).map(key => [key, String(profile?.[key] ?? '')]),
   ));
   const [f, setF] = useState(original);
+  const links = businessLinks(f.social_links);
+  const invalidLinks = links.some(link => !validBusinessLink(link));
   const dirty = Object.keys(original).some(key => original[key] !== f[key]);
   const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const m = useMutation({
-    mutationFn: () => command('partner_profile_save', { partner: partnerId, data: f }),
+    mutationFn: () => {
+      const data = contacts ? { ...f, social_links: links.join('\n') } : f;
+      return command('partner_profile_save', {partner: partnerId, data});
+    },
     onSuccess: () => { toast('Карточка сохранена'); void qc.invalidateQueries({ queryKey: ['partner-card', partnerId] }); onClose(); },
   });
   const text = (k: string, label: string, props: Record<string, unknown> = {}) => (
@@ -71,7 +89,7 @@ function ProfileDialog({ partnerId, currency, profile, section, onClose }: {
   </Field>;
   return (
     <ConfirmDialog open title={contacts ? 'Дополнительные контакты' : 'Договор и реквизиты'} confirmLabel="Сохранить" cancelLabel="Закрыть"
-      busy={m.isPending} error={m.error} dirty={dirty} disabled={!dirty} onClose={onClose} onConfirm={() => m.mutate()}>
+      busy={m.isPending} error={m.error} dirty={dirty} disabled={!dirty || invalidLinks} onClose={onClose} onConfirm={() => m.mutate()}>
       {contacts ? <>
         {text('owner_name', 'Владелец (ФИО)')}
         <div className="grid grid-2" style={{ gap: 12 }}>
@@ -79,6 +97,11 @@ function ProfileDialog({ partnerId, currency, profile, section, onClose }: {
           {text('telegram', 'Telegram', { placeholder: '@имя или телефон' })}
           {text('whatsapp', 'WhatsApp', { type: 'tel' })}
         </div>
+        <Field label="Соцсети бизнеса" hint="Публичные страницы франчайзи, по одной ссылке на строку"
+          error={invalidLinks ? 'Укажите полную ссылку на профиль, начиная с https://' : null}>
+          {id => <Textarea id={id} rows={3} maxLength={2000} value={f.social_links} onChange={set('social_links')}
+            placeholder={'https://vk.com/…\nhttps://t.me/…'} />}
+        </Field>
         {text('contact_notes', 'Как удобнее связаться', { placeholder: 'Например: звонить после 18:00' })}
         <Field label="Заметки менеджера" hint="Видит только менеджер по франшизе">{(id) => <Textarea id={id} rows={4} value={f.notes} onChange={set('notes')} />}</Field>
       </> : <>
@@ -253,7 +276,12 @@ export function PartnerCardPanel({ partner, section, locations = [], showRevenue
             ['Telegram', or(p?.telegram)], ['WhatsApp', or(p?.whatsapp)],
             ...(p?.contact_notes ? [['Связь', p.contact_notes] as [string, ReactNode]] : []),
           ]} />
-          {p?.notes && <><h3 className="section-title">Заметки менеджера</h3><p className="partner-card-note">{p.notes}</p></>}
+          <h3 className="section-title" style={{marginTop:16}}>Соцсети бизнеса</h3>
+          {p?.social_links ? businessLinks(p.social_links).filter(validBusinessLink).map(link =>
+            <a key={link} className="order-url" style={{ overflowWrap: 'anywhere', display: 'block' }}
+              href={link} target="_blank" rel="noopener noreferrer">{link} <ExternalLink size={13} aria-hidden /></a>)
+            : <Button size="sm" onClick={() => setEdit(true)}>Добавить ссылки</Button>}
+          {p?.notes && <><h3 className="section-title" style={{marginTop:16}}>Заметки менеджера</h3><p className="partner-card-note">{p.notes}</p></>}
           {edit && <ProfileDialog partnerId={partner.id} currency={partner.currency} profile={p} section="contacts" onClose={() => setEdit(false)} />}
         </Card>;
         const until = p?.contract_until ? daysTo(p.contract_until) : null;

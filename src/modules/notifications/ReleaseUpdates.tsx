@@ -37,7 +37,9 @@ const updates: ReleaseUpdate[] = [
     description: ['Франчайзи может отправить заявку через «+» на главной и следить за подготовкой рядом с работающими точками.',
       'Franchise işletmecisi ana sayfadaki “+” ile talep gönderebilir ve hazırlığı açık şubelerin yanında takip edebilir.'],
     changes: [
-      ['Укажите город. Если уже выбрали место, добавьте ТЦ или адрес.', 'Şehri girin. Yer seçtiyseniz AVM veya adresi ekleyin.'],
+      ['Укажите город, затем предложите дату открытия. Её согласует менеджер.', 'Şehri girip açılış tarihi önerin. Yönetici tarihi onaylayacak.'],
+      ['Сразу можно готовить несколько этапов. При выборе места проверьте требования к островку и монтажу.',
+        'Birden fazla aşamada hemen çalışabilirsiniz. Yer seçerken stand ve montaj koşullarını kontrol edin.'],
       ['Менеджер получит уведомление. На цветной вкладке сразу виден весь путь до открытия. Нажмите на этап, чтобы посмотреть детали.',
         'Yönetici bildirim alacak. Renkli sekmede tüm aşamaları hemen görebilirsiniz. Ayrıntılar için bir aşamaya dokunun.'],
     ],
