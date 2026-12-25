@@ -1,27 +1,28 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ExternalLink, Minus, Plus } from 'lucide-react';
+import { ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useLocale } from '../../platform/locale';
 import { ActionError, Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import type { Launch } from './LaunchChecklist';
 import { openingKey, type Opening } from './openings';
 import { openingQuantity, positiveInteger, type Unit } from './openingQuantity';
+import { CatalogOrder, groupProducts, catalogKey as key, type Catalog, type Category } from './OpeningCategories';
 import './opening-products.css';
 
 type Product = {
   id: string; revision: number; name: string; description: string; quantity: string; unit: Unit | null; fixed: boolean; links: string[]; archived: boolean;
+  category_id: string | null; sort_order:number;
   state: 'needed' | 'ordered' | 'ready'; state_revision: number;
 };
-type Draft = Omit<Product,'state' | 'state_revision'>;
+type Draft = Omit<Product,'state' | 'state_revision' | 'sort_order'>;
 function hostname(url: string) {
   try { return new URL(url).hostname; } catch { return ''; }
 }
-const key = ['opening-products'];
 function useProducts(partner: string | null, request: string | null, cycle: number | null) {
   return useQuery({
     queryKey: [...key,partner,request,cycle], staleTime: 0, refetchInterval: 60_000, refetchOnWindowFocus: true,
-    queryFn: () => command<Product[]>('opening_products', {partner,request,cycle}),
+    queryFn: () => command<Catalog<Product>>('opening_catalog', {partner,request,cycle}),
   });
 }
 
@@ -135,18 +136,27 @@ export function OpeningProducts({partner,project,preview=false}: {partner: strin
     </div>
     {!valid && <p role="alert">{t('Введите целое число от 1.', '1 veya daha büyük bir tam sayı girin.')}</p>}
     <ActionError error={shift.error} />
-    <DataState query={query}>{items => {
+    <DataState query={query}>{catalog => {
+      const {items} = catalog;
       const ready = items.filter(item => item.state === 'ready').length;
       if (!items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
       return <>
         <div className="kit-progress" role="status">{t(`В наличии · ${ready} из ${items.length}`,`Hazır · ${ready}/${items.length}`)}</div>
-        {items.map(item => <ProductRow key={item.id} item={item} scope={{partner,request,cycle}} size={size} preview={preview} />)}
+        {groupProducts(catalog).map(({category,rows}) =>
+          <section className="kit-group" key={category?.id ?? 'other'}>
+            <h4>{category?.name ?? t('Без категории','Kategorisiz')}
+              <span>{rows.filter(item=>item.state==='ready').length} / {rows.length}</span>
+            </h4>
+            {rows.map(item => <ProductRow key={item.id} item={item} scope={{partner,request,cycle}} size={size} preview={preview} />)}
+          </section>)}
       </>;
     }}</DataState>
   </div>;
 }
 
-function ProductEditor({item,onClose}: {item:Draft;onClose:()=>void}) {
+function ProductEditor({item,categories,onClose}: {item:Draft;categories:Category[];onClose:()=>void}) {
+  const [category,setCategory] = useState(item.category_id);
+  const missing = category!==null && !categories.some(c=>c.id===category);
   const client = useQueryClient();
   const [name,setName] = useState(item.name);
   const [description,setDescription] = useState(item.description);
@@ -157,22 +167,29 @@ function ProductEditor({item,onClose}: {item:Draft;onClose:()=>void}) {
   const [urls,setUrls] = useState(item.links.join('\n'));
   const [archived,setArchived] = useState(item.archived);
   const links = [...new Set(urls.split('\n').map(s=>s.trim()).filter(Boolean))];
-  const dirty = description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
+  const dirty = category !== item.category_id || description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
   const invalid = links.some(url => !hostname(url) || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(url)
     || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048);
   const save = useMutation({
     networkMode: 'always',
-    mutationFn: () => command('opening_product_edit',{
-      id:item.id, revision:item.revision, name,quantity,unit,fixed,links,archived,description,
+    mutationFn: () => command('opening_catalog_save',{
+      id:item.id, revision:item.revision, name,quantity,unit,fixed,links,archived,description,category,
     }),
     onSuccess: onClose,
     onSettled: () => client.invalidateQueries({queryKey:key}),
   });
   return <ConfirmDialog open title={item.revision ? 'Изменить товар' : 'Добавить товар'} confirmLabel="Сохранить"
-    disabled={!dirty || (!archived && !description.trim()) || badQuantity || !name.trim() || invalid || !links.length || links.length>10}
+    disabled={!dirty || missing || (!archived && !description.trim()) || badQuantity || !name.trim() || invalid || !links.length || links.length>10}
     onConfirm={() => save.mutate()} busy={save.isPending} error={save.error} onClose={onClose} dirty={dirty}>
     <div className="stack">
       <Field label="Название товара" required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
+      <Field label="Категория" error={missing ? 'Категория удалена. Выберите другую.' : null}>{id =>
+        <Select id={id} value={category ?? ''} onChange={e=>setCategory(e.target.value || null)}>
+          {missing && <option value={category!} disabled>Категория удалена</option>}
+          {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+          <option value="">Без категории</option>
+        </Select>}
+      </Field>
       <div className="kit-quantity">
         <Field label={fixed ? 'На точку' : 'На сотрудника'} required={!!unit}
           error={badQuantity && quantity ? 'Укажите целое число от 1' : null}>
@@ -205,23 +222,37 @@ export function ProductCatalog() {
   const query = useProducts(null,null,null);
   const [draft,setDraft] = useState<Draft | null>(null);
   const [archive,setArchive] = useState(false);
+  const [ordering,setOrdering] = useState(false);
   return <>
-    <h2>Список закупки</h2>
-    <p className="faint">Общий для всех открытий. Если заменить ссылку, отметки франчайзи сохранятся.</p>
-    <div className="inbox-tools">
-      <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',description:'',quantity:'1',unit:'piece',fixed:false,links:[],archived:false})}>
-        <Plus size={16} aria-hidden />Добавить товар
-      </Button>
-      <Checkbox label="Архив" checked={archive} onChange={setArchive} />
-    </div>
-    <DataState query={query}>{items => {
-      const shown = items.filter(i => i.archived === archive);
-      if (!shown.length) return <p>{archive ? 'Архив пуст.' : 'В списке пока нет товаров.'}</p>;
-      return <div className="kit">{shown.map(item => <div key={item.id} className="kit-row">
-        <ProductInfo item={item} />
-        <Button size="sm" onClick={()=>setDraft(item)}>Изменить</Button>
-      </div>)}</div>;
+    <h2>{ordering ? 'Категории и порядок' : 'Список закупки'}</h2>
+    <p className="faint">{ordering ? 'Стрелки меняют порядок сразу. Чтобы перенести товар, нажмите карандаш и выберите категорию.'
+      : 'Общий для всех открытий. Если заменить ссылку, отметки франчайзи сохранятся.'}</p>
+    <DataState query={query}>{catalog => {
+      const shown = {...catalog,items:catalog.items.filter(i=>i.archived===archive)};
+      return <>
+        {ordering ? <CatalogOrder catalog={shown} onEdit={setDraft} onDone={()=>setOrdering(false)} /> : <>
+          <div className="inbox-tools">
+            <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',description:'',
+              category_id:catalog.categories[0]?.id ?? null,quantity:'1',unit:'piece',fixed:false,links:[],archived:false})}>
+              <Plus size={16} aria-hidden />Добавить товар
+            </Button>
+            <Button onClick={()=>{setArchive(false); setOrdering(true);}}>
+              <ListOrdered size={17} aria-hidden />Категории и порядок
+            </Button>
+            <Checkbox label="Архив" checked={archive} onChange={setArchive} />
+          </div>
+          {!shown.items.length && <p>{archive ? 'Архив пуст.' : 'В списке пока нет товаров.'}</p>}
+          <div className="kit">{groupProducts(shown).map(({category,rows}) =>
+            <section className="kit-group" key={category?.id ?? 'other'}>
+              <h4>{category?.name ?? 'Без категории'}<span>{rows.length}</span></h4>
+              {rows.map(item => <div key={item.id} className="kit-row">
+                <ProductInfo item={item} />
+                <Button size="sm" onClick={()=>setDraft(item)}>Изменить</Button>
+              </div>)}
+            </section>)}</div>
+        </>}
+        {draft && <ProductEditor item={draft} categories={catalog.categories} onClose={()=>setDraft(null)} />}
+      </>;
     }}</DataState>
-    {draft && <ProductEditor item={draft} onClose={()=>setDraft(null)} />}
   </>;
 }
