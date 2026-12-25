@@ -12,6 +12,7 @@ export const deadlineKeys = ['location', 'island', 'purchase', 'team'] as const;
 type Deadline = typeof deadlineKeys[number];
 type PlanAction = Deadline | 'brief' | 'propose' | 'agree' | 'fee';
 export type Plan = {
+  shift_size?: string; shift_revision?: number;
   site_brief?: string | null;
   proposed: string | null; agreed: string | null; revision: number; fee_paid: boolean;
   deadlines: Partial<Record<Deadline, string>>;
