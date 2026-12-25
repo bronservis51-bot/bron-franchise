@@ -20,9 +20,9 @@ function Index() {
   const pages = useOpeningPages(request);
   return <OpeningProducts partner="qa" project={request} pages={pages} />;
 }
-function render(query:string, first=false) {
+function render(query:string, first=false, source:unknown=catalog) {
   const client = new QueryClient();
-  client.setQueryData(['opening-products','qa',first ? null : 'one',first ? 2 : 0],catalog);
+  client.setQueryData(['opening-products','qa',first ? null : 'one',first ? 2 : 0],source);
   return renderToStaticMarkup(<MemoryRouter initialEntries={['/?'+query]}>
     <QueryClientProvider client={client}>
       {query ? <LaunchPath partner="qa" request={first ? undefined : request} launch={first ? launch : undefined}
@@ -58,5 +58,18 @@ describe('Навигация в закупке', () => {
     expect(render('opening=two&category=tools')).toContain('Выбор точки');
     expect(render('opening=legacy&cycle=1&category=other',true)).toContain('Выбор точки');
     expect(render('opening=legacy&cycle=2&category=other',true)).toContain('Салфетки');
+  });
+  it('6.6.3 — у подрядчика показаны материалы, инструкция и контакт, у сети нет подсказки про магазин', () => {
+    const url = 'opening=one&step=purchase&category=tools&product=box';
+    const card = (values:Record<string,unknown>)=>render(url,false,{
+      ...catalog,items:[{...item,quantity:'',unit:null,fixed:true,links:[],...values}],
+    });
+    const network = card({supply_mode:'network'});
+    expect(network).toContain('Подбирает команда франшизы');
+    expect(network).not.toMatch(/магазин|Уточнить количество|Контакты подрядчика/);
+    const contractor = card({supply_mode:'contractor',contractor_contacts:'Студия',links:item.links});
+    expect(contractor).toMatch(/Материалы для подрядчика.*example.invalid.*Как заказать.*Контакты подрядчика.*Студия/);
+    expect(contractor).not.toMatch(/Уточнить количество|Ссылок на магазины/);
+    expect(card({supply_mode:'contractor'})).toContain('запросить у менеджера');
   });
 });

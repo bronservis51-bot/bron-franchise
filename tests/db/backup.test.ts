@@ -50,6 +50,8 @@ describe('резервная копия и восстановление', () => 
       insert into app_private.opening_seen select id,created_by from app_private.opening_request;
       insert into app_private.opening_plan(partner_id,project,proposed,shift_size,shift_revision) select partner_id,id::text,'2027-01-05','123456789012345678901',3 from app_private.opening_request;
       insert into app_private.opening_product(id,name,quantity,unit,fixed,description,links) values(gen_random_uuid(),'Тест','1','pack',false,'Описание',array['https://example.invalid/item']);
+      update app_private.opening_product set contractor_contacts='Студия',links=array['https://studio.example.invalid/files']
+        where supply_mode='contractor';
       update app_private.opening_category set name='Материалы',sort_order=8 where name='Расходники';
       update app_private.opening_product set category_id=(select id from app_private.opening_category where name='Материалы'),sort_order=5;
       insert into app_private.opening_product_state(partner_id,project,product_id,state)

@@ -104,6 +104,7 @@ export const CONTRACT = {
   opening_catalog_move: { args: ['kind', 'category', 'before', 'id', 'step'], returns: 'void' },
   opening_catalog_save: { args: ['id', 'revision', 'name', 'quantity', 'unit', 'fixed', 'links', 'archived', 'description', 'category'], returns: 'void' },
   opening_category_save: { args: ['id', 'revision', 'name', 'remove'], returns: 'void' },
+  opening_contractor_save: { args: ['id', 'revision', 'name', 'links', 'archived', 'description', 'category', 'contacts'], returns: 'void' },
   opening_list: { args: ['partner'], returns: 'scalar' },
   opening_plan_change: { args: ['partner', 'request', 'cycle', 'revision', 'action', 'value'], returns: 'void' },
   opening_product_configure: { args: ['id', 'revision', 'name', 'quantity', 'unit', 'fixed', 'links', 'archived'], returns: 'void' },

@@ -13,7 +13,7 @@ import staffHistory from './assets/staff-shift-history.webp';
 import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
 import openingProducts from './assets/opening-products.png';
-import openingInbox from './assets/opening-inbox.png';
+import openingFurniture from './assets/opening-furniture.png';
 import openingTabs from './assets/opening-tabs.png';
 import openingPlan from './assets/opening-plan.png';
 import approvedManager from './assets/approved-manager.webp';
@@ -39,16 +39,16 @@ const updates: ReleaseUpdate[] = [
     description: ['В плане открытия видно, сколько товаров уже есть на точке. Отмечайте товары прямо в категории или в карточке.',
       'Açılış planında şubede kaç ürünün hazır olduğunu görebilirsiniz. Ürünleri kategoride veya ürün sayfasında işaretleyin.'],
     changes: [
-      ['В начальном списке 34 позиции. Количества указаны на точку и не зависят от размера смены.',
-        'Başlangıç listesinde 34 kalem var. Miktarlar şube başınadır ve vardiyadaki çalışan sayısına göre değişmez.'],
-      ['Выберите категорию. Отмечайте товары галочкой слева. Нажмите на название, чтобы увидеть описание и добавленные менеджером ссылки.',
-        'Bir kategori seçin. Elinizdeki ürünleri soldaki kutudan işaretleyin. Bağlantılar ve açıklama için ürün adına dokunun.'],
+      ['Укажите число сотрудников в смене. Для каждого предусмотрено одно кресло. Плёнки подберёт команда франшизы.',
+        'Vardiyadaki çalışan sayısını girin. Her çalışan için bir sandalye hesaplanır. Filmleri franchise ekibi seçer.'],
+      ['Откройте «Мебель» или «Рекламу», чтобы узнать, как заказать изготовление и где получить материалы.',
+        'Nasıl sipariş vereceğinizi ve dosyaları nereden alacağınızı öğrenmek için “Mobilya” veya “Reklam” sayfasını açın.'],
       ['В «Заявках» → «Открытие точек» → «Список закупки» менеджер выбирает «Категории и порядок» и перемещает категории и товары стрелками.',
         'Yönetici “Başvurular” → “Şube açılışları” → “Alışveriş listesi” altında “Kategoriler ve sıralama” seçeneğini açarak kategorileri ve ürünleri oklarla sıralar.'],
     ],
     images: [
       { url: openingProducts, caption: ['Количество отмеченных товаров в каждой категории', 'Her kategoride işaretlenen ürün sayısı'] },
-      { url: openingInbox, caption: ['Заявки и список закупки у менеджера', 'Yöneticinin talepleri ve alışveriş listesi'] },
+      { url: openingFurniture, caption: ['Как заказать мебель и запросить материалы у менеджера', 'Mobilya siparişi ve yöneticiden dosya isteme'] },
     ],
   },
   {

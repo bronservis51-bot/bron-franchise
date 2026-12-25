@@ -4,6 +4,7 @@ import { Link, type LinkProps } from 'react-router';
 import type { OpeningPages } from './useOpeningPages';
 import { ArrowLeft, ChevronRight, ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
+import { useSession } from '../../platform/session';
 import { useLocale } from '../../platform/locale';
 import { ActionError, Button, Card, PageHeader, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import type { Launch } from './LaunchChecklist';
@@ -15,6 +16,7 @@ import './opening-products.css';
 type Product = {
   id: string; revision: number; name: string; description: string; quantity: string; unit: Unit | null; fixed: boolean; links: string[]; archived: boolean;
   category_id: string | null; sort_order:number;
+  supply_mode: 'purchase' | 'contractor' | 'network'; contractor_contacts: string;
   state: 'needed' | 'ordered' | 'ready'; state_revision: number;
 };
 type Draft = Omit<Product,'state' | 'state_revision' | 'sort_order'>;
@@ -39,6 +41,12 @@ export function usePurchaseProgress(partner:string, project?:Launch | Opening | 
   return progressOf(project && catalog.isSuccess ? catalog.data.items : []);
 }
 
+function ManagerQuestion() {
+  const { can } = useSession();
+  const { t } = useLocale();
+  return can('kb.read') ? <Link className="link-btn" to="/kb/questions">{t('Написать менеджеру','Yöneticiye yaz')}</Link> : null;
+}
+
 function ProductInfo({item, size, checked, onCheck, busy, link}: {
   link?: LinkProps;
   item: Product; size?: string; checked?: boolean; onCheck?: (value:boolean)=>void; busy?:boolean;
@@ -46,9 +54,13 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
   const { t, language } = useLocale();
   const [expanded,setExpanded] = useState(false);
   const panel = useId();
-  const amount = openingQuantity(item, size ?? '1', language);
+  const contractor = item.supply_mode === 'contractor';
+  const network = item.supply_mode === 'network';
+  const label = contractor ? t('Готово','Tamamlandı') : t('В наличии','Hazır');
+  const amount = contractor ? t('Изготовление на заказ','Özel üretim') :
+    network ? t('Подбирает команда франшизы','Franchise ekibi seçer') : openingQuantity(item, size ?? '1', language);
   const title = <span className="kit-title">
-    <strong>{onCheck && !link ? t('В наличии','Hazır') : item.name}</strong>
+    <strong>{onCheck && !link ? label : item.name}</strong>
     {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
     {!amount && <span>{t('Уточнить количество','Miktarı netleştirin')}</span>}
     {item.state === 'ordered' && !checked && <span>{t('Заказано','Sipariş verildi')}</span>}
@@ -58,7 +70,7 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
     <div className="kit-heading">
       {onCheck && <label className="check">
         <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)}
-          aria-label={t('В наличии', 'Hazır') + ' · ' + item.name} />
+          aria-label={label + ' · ' + item.name} />
       </label>}
       {link ? <Link className="kit-toggle" {...link}>{title}<ChevronRight size={18} aria-hidden /></Link> :
         onCheck ? title :
@@ -68,14 +80,23 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
         </button>}
     </div>
     {!link && <div className="kit-details" id={panel} hidden={!onCheck && !expanded}>
-      {!item.links.length && <p>{t('Ссылок на магазины пока нет.', 'Henüz mağaza bağlantısı yok.')}</p>}
+      {contractor && !!item.links.length && <strong>{t('Материалы для подрядчика','Yüklenici için dosyalar')}</strong>}
+      {!contractor && !network && !item.links.length && <p>{t('Ссылок на магазины пока нет.', 'Henüz mağaza bağlantısı yok.')}</p>}
       {!!item.links.length && <div className="kit-links">{item.links.map((link,index) =>
         <a key={index} href={link} target="_blank" rel="noopener noreferrer">
           {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
           <ExternalLink size={14} aria-hidden />
-          <span className="sr-only">{t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
+          <span className="sr-only">{contractor ? t('Открыть материал в новой вкладке','Dosyayı yeni sekmede aç') : t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
         </a>)}</div>}
+      {contractor && <strong>{t('Как заказать','Nasıl sipariş verilir')}</strong>}
       {item.description && <p>{item.description}</p>}
+      {contractor && item.contractor_contacts && <>
+        <strong>{t('Контакты подрядчика','Yüklenici iletişim bilgileri')}</strong>
+        <p>{item.contractor_contacts}</p>
+      </>}
+      {contractor && onCheck && (!item.contractor_contacts || !item.links.length) &&
+        <p>{t('Контакты и материалы можно запросить у менеджера.', 'İletişim bilgilerini ve dosyaları yöneticiden isteyebilirsiniz.')}</p>}
+      {(contractor || network) && onCheck && <ManagerQuestion />}
     </div>}
   </div>;
 }
@@ -101,7 +122,8 @@ function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:P
   return <div className="kit-row">
     <ProductInfo item={item} link={link} size={size} checked={checked} busy={optimistic !== null}
       onCheck={preview ? undefined : value => { setOptimistic(value); mark.mutate(value); }} />
-    {preview && item.state !== 'ordered' && <strong>{checked ? t('Есть','Hazır') : t('Нужно купить','Alınacak')}</strong>}
+    {preview && item.state !== 'ordered' && <strong>{checked ? t('Готово','Hazır') :
+      item.supply_mode === 'purchase' ? t('Нужно купить','Alınacak') : t('Не готово','Hazır değil')}</strong>}
     <ActionError error={mark.error} />
   </div>;
 }
@@ -221,6 +243,9 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
 }
 
 function ProductEditor({item,categories,onClose}: {item:Draft;categories:Category[];onClose:()=>void}) {
+  const contractor = item.supply_mode === 'contractor';
+  const network = item.supply_mode === 'network';
+  const [contacts,setContacts] = useState(item.contractor_contacts);
   const [category,setCategory] = useState(item.category_id);
   const missing = category!==null && !categories.some(c=>c.id===category);
   const client = useQueryClient();
@@ -233,23 +258,25 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
   const [urls,setUrls] = useState(item.links.join('\n'));
   const [archived,setArchived] = useState(item.archived);
   const links = [...new Set(urls.split('\n').map(s=>s.trim()).filter(Boolean))];
-  const dirty = category !== item.category_id || description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
-  const needsLink = !item.revision || item.links.length > 0;
+  const dirty = contacts !== item.contractor_contacts || category !== item.category_id || description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
+  const needsLink = !contractor && !network && (!item.revision || item.links.length > 0);
   const invalid = links.some(url => !hostname(url) || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(url)
     || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048);
   const save = useMutation({
     networkMode: 'always',
-    mutationFn: () => command('opening_catalog_save',{
-      id:item.id, revision:item.revision, name,quantity,unit,fixed,links,archived,description,category,
-    }),
+    mutationFn: () => {
+      const fields = {id:item.id,revision:item.revision,name,links,archived,description,category};
+      return contractor ? command('opening_contractor_save',{...fields,contacts}) :
+        command('opening_catalog_save',{...fields,quantity,unit,fixed});
+    },
     onSuccess: onClose,
     onSettled: () => client.invalidateQueries({queryKey:key}),
   });
-  return <ConfirmDialog open title={item.revision ? 'Изменить товар' : 'Добавить товар'} confirmLabel="Сохранить"
+  return <ConfirmDialog open title={contractor || network ? 'Изменить карточку' : item.revision ? 'Изменить товар' : 'Добавить товар'} confirmLabel="Сохранить"
     disabled={!dirty || missing || (!archived && !description.trim()) || badQuantity || !name.trim() || invalid || (needsLink && !links.length) || links.length>10}
     onConfirm={() => save.mutate()} busy={save.isPending} error={save.error} onClose={onClose} dirty={dirty}>
     <div className="stack">
-      <Field label="Название товара" required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
+      <Field label={contractor || network ? 'Название' : 'Название товара'} required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
       <Field label="Категория" error={missing ? 'Категория удалена. Выберите другую.' : null}>{id =>
         <Select id={id} value={category ?? ''} onChange={e=>setCategory(e.target.value || null)}>
           {missing && <option value={category!} disabled>Категория удалена</option>}
@@ -257,7 +284,7 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
           <option value="">Без категории</option>
         </Select>}
       </Field>
-      <div className="kit-quantity">
+      {!contractor && !network && <div className="kit-quantity">
         <Field label={fixed ? 'На точку' : 'На сотрудника'} required={!!unit}
           error={badQuantity && quantity ? 'Укажите целое число от 1' : null}>
           {id => <Input id={id} inputMode={unit ? 'numeric' : 'text'} maxLength={60} value={quantity} onChange={e=>setQuantity(e.target.value)} />}
@@ -270,14 +297,21 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
           {item.unit === null && <option value="">Как в тексте</option>}
           <option value="piece">Штуки</option><option value="set">Комплекты</option><option value="pack">Упаковки</option>
         </Select>}</Field>
-      </div>
+      </div>}
       {unit && <Checkbox label="Не зависит от количества сотрудников" checked={fixed} onChange={setFixed} />}
-      <Field label="Где купить" required={needsLink} hint="До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку."
-        error={invalid ? 'Укажите полную HTTPS-ссылку на товар. Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
+      {contractor && <Field label="Контакты подрядчика" hint="Укажите рабочие контакты, которые можно показать всем франчайзи.">
+        {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={2} maxLength={500}
+          value={contacts} onChange={event=>setContacts(event.target.value)} />}
+      </Field>}
+      {!network && <Field label={contractor ? 'Ссылки на материалы' : 'Где купить'} required={needsLink}
+        hint={contractor ? 'До 10 ссылок на макеты или стандарты сети, каждая с новой строки. Проверьте доступ для франчайзи.' :
+          'До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку.'}
+        error={invalid ? contractor ? 'Укажите полную HTTPS-ссылку на материал.' :
+          'Укажите полную HTTPS-ссылку на товар. Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
         {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={2} value={urls} onChange={e=>setUrls(e.target.value)} />}
-      </Field>
-      <Field label="Краткое описание" required={!archived}>
-        {id => <Textarea id={id} rows={3} maxLength={500} placeholder="Для чего нужен товар и что проверить при покупке"
+      </Field>}
+      <Field label={contractor || network ? 'Как действовать' : 'Краткое описание'} required={!archived}>
+        {id => <Textarea id={id} rows={3} maxLength={500} placeholder={contractor || network ? 'Что нужно сделать франчайзи' : 'Для чего нужен товар и что проверить при покупке'}
           value={description} onChange={event=>setDescription(event.target.value)} />}
       </Field>
       {!!item.revision && <Checkbox label="Убрать в архив для всех точек" checked={archived} onChange={setArchived} />}
@@ -299,7 +333,7 @@ export function ProductCatalog() {
       return <>
         {ordering ? <CatalogOrder catalog={shown} onEdit={setDraft} onDone={()=>setOrdering(false)} /> : <>
           <div className="inbox-tools">
-            <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',description:'',
+            <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',description:'',supply_mode:'purchase',contractor_contacts:'',
               category_id:catalog.categories[0]?.id ?? null,quantity:'1',unit:'piece',fixed:false,links:[],archived:false})}>
               <Plus size={16} aria-hidden />Добавить товар
             </Button>
@@ -314,7 +348,7 @@ export function ProductCatalog() {
               <h4>{category?.name ?? 'Без категории'}<span>{rows.length}</span></h4>
               {rows.map(item => <div key={item.id} className="kit-row">
                 <ProductInfo item={item} />
-                {!item.links.length && <span className="kit-progress">Нет ссылок</span>}
+                {item.supply_mode === 'purchase' && !item.links.length && <span className="kit-progress">Нет ссылок</span>}
                 <Button size="sm" onClick={()=>setDraft(item)}>Изменить</Button>
               </div>)}
             </section>)}</div>
