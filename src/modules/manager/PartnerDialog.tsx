@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDate, monthLabel } from '../../platform/dates';
-import { ConfirmDialog, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
+import { Checkbox, ConfirmDialog, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
 import { CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import type { Opening } from '../revenue/openings';
@@ -179,9 +179,10 @@ export function PlanDialog({ location, month, currency, onClose }: { location: L
   );
 }
 
-export function AccessDialog({ partnerId, onClose }: { partnerId: string; onClose: () => void }) {
+export function AccessDialog({ partnerId, firstAccess, onClose }: { partnerId: string; firstAccess?: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const [confirmed, setConfirmed] = useState(false);
   const [mode, setMode] = useState<'create' | 'grant'>('create');
   const [phone, setPhone] = useState('');
   const [login, setLogin] = useState('');
@@ -213,7 +214,8 @@ export function AccessDialog({ partnerId, onClose }: { partnerId: string; onClos
   if (made) return <NewAccountCredentials title="Учётная запись создана" {...made} onClose={onClose} />;
   return (
     <ConfirmDialog open title="Доступ для франчайзи" confirmLabel={mode === 'create' ? 'Создать учётную запись' : 'Выдать доступ'} busy={m.isPending} error={m.error}
-      disabled={mode === 'create' ? !digits || !name.trim() || password.length < 6 : !grantValid} onClose={onClose} onConfirm={() => m.mutate()}>
+      disabled={(firstAccess && !confirmed) || (mode === 'create' ? !digits || !name.trim() || password.length < 6 : !grantValid)} onClose={onClose} onConfirm={() => m.mutate()}>
+      {firstAccess && <Checkbox label="Договор подписан, паушальный взнос оплачен" checked={confirmed} onChange={setConfirmed} />}
       <div className="chips" role="group" aria-label="Способ">
         <button type="button" className="chip" aria-pressed={mode === 'create'} onClick={() => setMode('create')}>Новая учётная запись</button>
         <button type="button" className="chip" aria-pressed={mode === 'grant'} onClick={() => setMode('grant')}>Уже есть в системе</button>

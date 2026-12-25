@@ -47,7 +47,8 @@ describe('резервная копия и восстановление', () => 
       where p.code='ALPHA' and u.email='alpha.owner@demo.example.com'`);
     await src.exec(`insert into app_private.opening_request(id,partner_id,created_by,city,place,note,completed)
       select gen_random_uuid(),partner_id,completed_by,'Город','','',array[task] from app_private.partner_launch_task;
-      insert into app_private.opening_seen select id,created_by from app_private.opening_request;`);
+      insert into app_private.opening_seen select id,created_by from app_private.opening_request;
+      insert into app_private.opening_plan(partner_id,project,proposed) select partner_id,id::text,'2027-01-05' from app_private.opening_request;`);
     await src.exec(`insert into app_private.royalty_invoice_pilot(partner_id,starts_month)
       select id,date '2026-11-01' from public.partner where code='ALPHA';
       insert into app_private.royalty_invoice(partner_id,month,amount_minor,status,provider_reference,payment_url,expires_at)
@@ -199,6 +200,8 @@ describe('резервная копия и восстановление', () => 
     expect((await dst.query('select to_jsonb(o) as item from app_private.opening_request o')).rows[0].item)
       .toEqual({ ...dump.private_tables.opening_request[0], created_by: restoredOwner });
     expect((await dst.query('select user_id from app_private.opening_seen')).rows).toEqual([{user_id:restoredOwner}]);
+    expect((await dst.query('select to_jsonb(d) as item from app_private.opening_plan d')).rows[0].item)
+      .toEqual(dump.private_tables.opening_plan[0]);
     expect(restoredLaunchTask).toEqual({ ...dump.private_tables.partner_launch_task[0], completed_by: restoredOwner });
     expect((await dst.query('select to_jsonb(p) as pilot from app_private.royalty_invoice_pilot p')).rows[0].pilot)
       .toEqual(dump.private_tables.royalty_invoice_pilot[0]);

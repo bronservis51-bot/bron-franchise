@@ -35,12 +35,14 @@ describe('Путь до открытия', () => {
     expect(html).toContain('Открытие точки');
     expect(html).toContain('href="/kb/s/supplies"');
     expect(html).toContain('href="/order"');
-    expect(html).not.toContain('type="checkbox"');
+    expect(html.match(/type="checkbox"/g)).toHaveLength(10);
+    expect(html).toContain('условия монтажа');
+    expect(html).toContain('Предложить дату');
     expect(path()).toContain('Договор');
   });
-  it('показывает отметки только для доступных задач, сохраняя обзор всего пути', () => {
+  it('показывает все параллельные работы и сохраняет отметки при смене этапа', () => {
     const html = path({ ...request, stage: 'opening_preparation', completed_task_ids: ['island_brief'] });
-    expect(html.match(/type="checkbox"/g)).toHaveLength(4);
+    expect(html.match(/type="checkbox"/g)).toHaveLength(10);
     expect(html.match(/checked=""/g)).toHaveLength(1);
     expect(html).toContain('Выбор места');
     expect(html).toContain('Составьте список для закупки');

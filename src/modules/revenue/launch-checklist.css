@@ -65,3 +65,25 @@
 .launch-home, .opening-details { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 
 .opening-details .btn { max-width: 100%; height: auto; white-space: normal; min-height: var(--touch); }
+
+.launch-date {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.launch-target {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius, 14px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.launch-date > * { min-width: 0; max-width: 100%; }
+.launch-date .btn { height: auto; min-height: var(--touch); white-space: normal; }
+.launch-date svg { flex: none; }
+.launch-detail .launch-date { justify-content: flex-start; }
+.launch-detail .launch-date > div:empty { display: none; }
+.opening-details .check, .partner-launch-preview .check { overflow-wrap: anywhere; }

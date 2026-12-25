@@ -169,7 +169,7 @@ export function FranchiseeHome() {
         {tabs}
         {openings.isError && <ErrorState error={openings.error} onRetry={() => void openings.refetch()} />}
         <LaunchPath key={request?.id ?? launchCycle} partner={partner} launch={request ? undefined : launch.data}
-          request={request} firstPoint={preparing && !hasHistory && (!request || (!legacy && request.id === requests[0]?.id))} />
+          request={request} firstPoint={request?.additional != null ? !request.additional : preparing && !hasHistory && (!request || (!legacy && request.id === requests[0]?.id))} />
       </div>;
     }
     if ((launch.isLoading || openings.isLoading || (partner && lifecycle.isLoading)) && (!points.length || !!selected || !!launch.data))

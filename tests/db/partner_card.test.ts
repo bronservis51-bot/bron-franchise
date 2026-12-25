@@ -55,3 +55,17 @@ describe('карточка франчайзи', () => {
     expect(await t.as(FM, `select name from storage.objects where name like 'partner/%'`)).toHaveLength(1);
   });
 });
+
+it('2.5 — business profiles are manager-only and independent of personal contacts', async () => {
+  const sql = 'select public.partner_profile_save($1,$2::jsonb)';
+  const social_links = 'https://vk.com/demo_shop\nhttps://t.me/demo_shop';
+  const save = (links: string) => [alpha, JSON.stringify({ social_links: links })];
+  const read = () => one<string | null>(FM, "select public.partner_card($1)->'profile'->>'social_links' j", [alpha]);
+  await t.as(FM,sql,save(social_links));
+  expect(await read()).toBe(social_links);
+  await t.expectError(VIKTOR,sql,'forbidden',save(''));
+  for (const bad of ['javascript:alert(1)','https://example.com@other.example/test','https://vk.com/test\nhttp://test.example/path'])
+    await t.expectError(FM,sql,'validation',save(bad));
+  await t.as(FM,sql,save(''));
+  expect(await read()).toBeNull();
+});

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { NetworkPage } from '../../src/modules/manager/NetworkPage';
+import { missingActions, NetworkPage } from '../../src/modules/manager/NetworkPage';
 import { monthStart } from '../../src/platform/dates';
 
 vi.mock('../../src/platform/session', () => ({
@@ -12,6 +12,7 @@ vi.mock('../../src/platform/session', () => ({
 function renderNetwork() {
   const client = new QueryClient();
   const month = monthStart();
+  client.setQueryData(['manager-opening-actions'], [{partner_id:'planned', id:'opening',label:'Новый ТЦ',proposed:'2027-01-21',fresh:true}]);
   client.setQueryData(['partners'], [
     { id: 'working', code: 'WORK', name: 'Рабочая франшиза', status: 'active', preparation_stage: 'opening_preparation' },
     { id: 'planned', code: 'PLAN', name: 'Новая франшиза', status: 'active', preparation_stage: 'location_search' },
@@ -46,4 +47,16 @@ describe('manager network and archived partners', () => {
     expect(html).toContain('href="/partners/ended"');
     expect(html).toContain('Доступ франчайзи выдан');
   });
+});
+
+it('2.6.1 — keeps opening actions separate from revenue and filters out today, days off and pre-launch dates', () => {
+  const html = renderNetwork();
+  expect(html).toContain('Требует действия · 1');
+  expect(html).toContain('Согласовать дату · 21.01.2027');
+  expect(html).toContain('opening=opening');
+  const point = {partner_id: 'p', location_id: 'l', status:'active', opened_on:'2026-12-03', today:'2026-12-07',
+    month:'2026-12-01', days_off:['2026-12-05'], missing_days:['2026-12-01','2026-12-05','2026-12-06','2026-12-07']};
+  const items = missingActions([point, {...point,status:'closed'}] as Parameters<typeof missingActions>[0]);
+  expect(items).toHaveLength(1);
+  expect(items[0].reason).toContain('06.12.2026');
 });
