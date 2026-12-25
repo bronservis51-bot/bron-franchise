@@ -32,6 +32,11 @@ const openings = qaParams.has('opening') ? [{
   id: 'qa-opening', plan:qaPlan(), additional:!firstOpening, city: 'Казань', place: 'ТЦ «Парк»', note: 'Есть варианты площадок для обсуждения.',
   stage: qaParams.get('opening') || null, completed_task_ids: [] as string[], revision: 0,
 }] : [];
+const kit = qaParams.has('kit') ? [
+  { id: 'tool', name: qaParams.has('long') ? 'ДлинноеНазвание'.repeat(10) : 'Набор инструментов', quantity: '1 комплект',
+    links: ['https://shop.example.invalid/item', 'https://market.example.invalid/item'], revision: 1, archived: false, state:'ordered', state_revision:1 },
+  { id: 'cloth', name:'Салфетки', quantity:'2 упаковки', links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
+] : [];
 let openingRead = false;
 if (!crypto.randomUUID) crypto.randomUUID = () => `00000000-0000-4000-8000-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
 const user = { id: uid, aud: 'authenticated', role: 'authenticated', email: 'qa@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
@@ -126,6 +131,25 @@ window.fetch = async (input, init) => {
     if (firstOpening && name === 'staff_list') return Response.json([]);
     if (name === 'partner_profile_save') {
       Object.assign(profile, JSON.parse(String(init?.body)).p_data);
+      return Response.json(null);
+    }
+    if (name === 'manager_opening_requests') return Response.json(openings.map(o => ({...o,
+      created_at:'2026-12-25T10:00:00Z',partner_id:partner.id,partner_name:qaParams.has('plan-preview') ? 'Партнёр · Казань' : partner.name,
+      location_id:null,proposed:o.plan.proposed,agreed:o.plan.agreed})));
+    if (name === 'opening_products') return Response.json(kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner));
+    if (name === 'opening_product_save') {
+      const b = JSON.parse(String(init?.body));
+      const i = kit.find(i => i.id === b.p_id);
+      const data = {id:b.p_id, name:b.p_name, quantity:b.p_quantity, links:b.p_links, archived:b.p_archived, revision:b.p_revision+1};
+      if (i) Object.assign(i,data);
+      else kit.push({...data,state:'needed',state_revision:0});
+      return Response.json(null);
+    }
+    if (name === 'opening_product_mark') {
+      const b = JSON.parse(String(init?.body));
+      const i = kit.find(i => i.id === b.p_product)!;
+      i.state = b.p_state;
+      i.state_revision++;
       return Response.json(null);
     }
     if (name === 'manager_opening_actions') return Response.json(openings.filter(o=>!o.stage||o.plan.proposed)
@@ -223,7 +247,7 @@ window.fetch = async (input, init) => {
       team_revenue_month:qaParams.get('access')==='empty'?[]:[{location_id:location.id,location_name:location.name,currency:'RUB',total_minor:12500000,days:[{day:'2026-11-15',total_minor:5000000},{day:'2026-11-14',total_minor:7500000}]},{location_id:teamLocation.id,location_name:teamLocation.name,currency:'RUB',total_minor:0,days:[]}],
       staff_access_history:[{id:1,at:'2026-11-15T19:00:00Z',action:'staff.access',actor_name:'Вымышленный франчайзи с длинным именем',user_name:'Вымышленный сотрудник с очень длинным именем и фамилией'},{id:2,at:'2026-11-14T18:00:00Z',action:'user.password',actor_name:'Вымышленный франчайзи',user_name:'Вымышленный сотрудник'}],
       order_link: { url: qaParams.get('order') === 'missing' ? null : 'https://b2b.moysklad.ru/qa-synthetic-not-an-order-link' },
-      me, ping: { ok: true }, lead_list: [], lead_inbox: { new: 0 }, kb_inbox: { unanswered: qaParams.has('access-refresh') ? 2 : 0, new_answers: 0 }, kb_to_read: [], kb_search_misses: [], kb_questions: [],
+      me, ping: { ok: true }, lead_list: [], lead_inbox: 0, lead_pending_recontacts: 0, kb_inbox: { unanswered: qaParams.has('access-refresh') ? 2 : 0, new_answers: 0 }, kb_to_read: [], kb_search_misses: [], kb_questions: [],
       partner_card: { partner, profile, locations: [location], documents: [{ id: 'qa-document', title: 'ОченьДлинноеНазваниеДокументаБезПробелов'.repeat(3), kind: 'contract', path: 'qa', mime: 'application/pdf', size_bytes: 1000 }], stats: { opened_on: null, revenue_12m_minor: 25000000, rate_bp: 700, users: 1, staff: 0 } },
       partner_access: { users: [{ assignment_id: 'qa-access', user_id: 'qa-owner-account', full_name: 'Вымышленный пользователь с длинным именем', email: '79001234567@staff.bron.local', phone:'79001234567',can_manage:true }], invites: [] },
       staff_list: [{user_id:'qa-worker-edit',employee_kind:'trainee',internship_from:'2026-11-09',internship_until:'2026-12-08',internship_floor_minor:50000,learning_enabled:true,full_name:'Вымышленный сотрудник с длинным именем и фамилией',phone:'70000000000',active:true,use_partner_motivation:true,location_ids:[location.id],location_names:[location.name],rate_bp:2000,shift_fee_minor:50000,open_shift:null,month_shifts:20,month_revenue_minor:100000000,month_earned_minor:20000000,shifts:[]}], revenue_month: detail,

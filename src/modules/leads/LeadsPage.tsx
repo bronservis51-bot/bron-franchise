@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useBeforeUnload, useBlocker } from 'react-router';
+import { Link, useSearchParams, useBeforeUnload, useBlocker } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Banknote, Building2, Check, Clock3, GripVertical, AtSign, MessageCircle, Phone, Plus, RefreshCw, Search, Send, Trash2 } from 'lucide-react';
 import { formatDateTime } from '../../platform/dates';
@@ -9,6 +9,7 @@ import { ANSWERS, leadList, leadMove, leadPendingRecontacts, leadSave, leadTrash
 import { COLUMNS, columnFor, groupLeads, readiness, readinessKey, type Readiness } from './pipeline';
 import { canonicalLeadPhone, parseLeadContact } from './contact';
 import { LeadPartnerDialog } from './LeadPartnerDialog';
+import { OpeningInbox, useOpeningInbox } from './OpeningInbox';
 import './leads.css';
 
 const FACTORS = [{ key: 'money', title: 'Деньги', icon: Banknote }, { key: 'place', title: 'Помещение', icon: Building2 }, { key: 'now', title: 'Сейчас', icon: Clock3 }] as const;
@@ -67,12 +68,24 @@ export function LeadsPage() {
     onSuccess: row => { qc.setQueryData<Lead[]>(['leads'], all => all?.map(l => l.id === row.id ? row : l)); toast('Заявка перемещена'); },
   });
   const jump = (id: string) => { const el = document.getElementById(`lead-column-${id}`); if (el && board.current) board.current.scrollTo({ left: el.offsetLeft }); };
+  const [params, setParams] = useSearchParams();
+  const opening = params.get('tab') === 'openings';
+  const inbox = useOpeningInbox();
+  const count = inbox.data?.filter(r => !r.location_id && !r.stage).length;
+  const tabs = <nav className="inbox-tools" aria-label="Виды заявок">
+    <button className="chip" type="button" aria-pressed={!opening} onClick={() => setParams({})}>Кандидаты</button>
+    <button className="chip" type="button" aria-pressed={opening} onClick={() => setParams({tab:'openings'})}>
+      Открытие точек{count ? ' · ' + count : ''}
+    </button>
+  </nav>;
+  if (opening) return <OpeningInbox query={inbox} tabs={tabs} />;
   return <div className="leads-workspace">
     <PageHeader title={trash ? 'Корзина заявок' : 'Заявки'} actions={<>
       <Button onClick={() => { setTrash(v => !v); setRestore(null); restored.reset(); }}>{trash ? 'К заявкам' : <><Trash2 size={17} aria-hidden />Корзина{recontacts > 0 && ` (${recontacts})`}</>}</Button>
       <Button aria-label="Обновить заявки" title="Обновить" onClick={() => { void (trash ? tq : q).refetch(); void rq.refetch(); }} loading={trash ? tq.isFetching : q.isFetching}><RefreshCw size={17} aria-hidden /></Button>
       {!trash && <Button variant="primary" onClick={() => setEditor({ column: '000' })}><Plus size={17} aria-hidden />Добавить</Button>}
     </>} />
+    {!trash && tabs}
     {trash ? <DataState query={tq}>{all => <>
       {!restore && <ActionError error={restored.error} />}
       {!all.length && <p className="faint">В корзине нет заявок.</p>}

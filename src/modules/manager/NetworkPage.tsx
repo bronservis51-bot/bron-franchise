@@ -60,7 +60,7 @@ export function NetworkPage() {
     ...(can('org.manage') && openings.isSuccess ? openings.data : []).map(item => ({
       partner: item.partner_id, label: item.label,
       reason: [item.fresh && 'Разобрать заявку', item.proposed && 'Согласовать дату · ' + formatDate(item.proposed)].filter(Boolean).join(' · '),
-      to: '/partners/' + item.partner_id + '?section=locations' + (item.id ? '&opening=' + item.id : ''),
+      to: item.id ? '/leads?tab=openings&opening=' + item.id : '/partners/' + item.partner_id + '?section=locations',
     })),
     ...missingActions(canReadRevenue && q.isSuccess ? q.data.rows : []),
   ].filter(a => matchingIds.has(a.partner) && partnerById.get(a.partner)?.status === 'active') : [];

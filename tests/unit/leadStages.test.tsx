@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -26,7 +27,7 @@ describe('CRM stage selection', () => {
   it.each(stages)('places %s with override %s in %s and selects %s', (status, pipeline_column, column, option) => {
     const client = new QueryClient();
     client.setQueryData(['leads'], [{ ...questionnaire, status, pipeline_column }]);
-    const html = renderToStaticMarkup(<QueryClientProvider client={client}><LeadsPage /></QueryClientProvider>);
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><MemoryRouter><LeadsPage /></MemoryRouter></QueryClientProvider>);
     const boardColumn = html.match(new RegExp(`<section[^>]+id="lead-column-${column}"[^>]*>[\\s\\S]*?</section>`))?.[0];
     const cardSelector = boardColumn?.match(/<select[^>]+aria-label="Переместить заявку Анна"[^>]*>[\s\S]*?<\/select>/)?.[0];
 

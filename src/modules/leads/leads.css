@@ -15,3 +15,34 @@
 .lead-evidence .lead-factors {
   margin-top: var(--space-1);
 }
+
+.inbox-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.leads-workspace > nav.inbox-tools { margin-bottom: var(--space-3); }
+.opening-inbox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 720px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.opening-inbox > :is(.page-header,nav.inbox-tools) { margin-bottom: 0; }
+.inbox-tools :is(.btn,.chip,.back-link) { max-width: 100%; white-space: normal; overflow-wrap: normal; }
+.inbox-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: var(--space-4);
+  text-decoration: none;
+  color: var(--text);
+}
+.inbox-item:hover { border-color: var(--primary); }
+.inbox-item div { display: grid; gap: 4px; font-size: var(--fs-s); }
+.inbox-item strong { font-size: var(--fs-l); }
+.inbox-item b { margin-top: 6px; color: var(--link); }

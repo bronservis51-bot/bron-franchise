@@ -66,7 +66,7 @@ export function guideSteps(role: FirstRunRole, can: (permission: string) => bool
   if (role === 'manager') {
     if (access.network) steps.push(
       { id: 'network', title: ['Найдите франчайзи', 'Franchise işletmecisini bulun'], text: ['Откройте его карточку из списка.', 'Listeden işletmecinin kartını açın.'], icon: Store, target: 'nav-home', route: '/' },
-      { id: 'leads', title: ['Откройте заявки', 'Başvuruları açın'], text: ['Здесь появляются обращения с сайта.', 'Siteden gelen başvurular burada görünür.'], icon: Inbox, target: 'nav-leads', route: '/leads' },
+      { id: 'leads', title: ['Откройте заявки', 'Başvuruları açın'], text: ['Здесь вы разбираете обращения кандидатов и заявки франчайзи на открытие точек.', 'Burada aday başvurularını ve bayilerin yeni şube taleplerini incelersiniz.'], icon: Inbox, target: 'nav-leads', route: '/leads' },
     );
     if (access.finance) steps.push({
       id: 'finance', title: access.network ? ['Откройте экономику', 'Finans bölümünü açın'] : ['Откройте роялти', 'Royalti bölümünü açın'],

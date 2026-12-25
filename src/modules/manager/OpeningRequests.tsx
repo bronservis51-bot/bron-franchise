@@ -10,7 +10,7 @@ import { LocationDialog } from './PartnerDialog';
 
 type Props = { partner: string; onSaved: (id: string) => void };
 
-function OpeningCard({ partner, request, onSaved, focused }: Props & { request: Opening; focused: boolean }) {
+export function OpeningCard({ partner, request, onSaved, focused }: Props & { request: Opening; focused: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focused) panel.current?.scrollIntoView({ block: 'center' });
@@ -37,7 +37,7 @@ function OpeningCard({ partner, request, onSaved, focused }: Props & { request: 
         onClick={() => update.mutate()}>Сохранить этап</Button>}
       <ActionError error={update.error} />
       <ManagerPlan partner={partner} project={request} />
-      <details><summary>План франчайзи</summary><OpeningProgress project={request} /></details>
+      <OpeningProgress title="План франчайзи" partner={partner} project={request} />
       <div><Button disabled={update.isPending || stage !== (request.stage ?? '')} onClick={() => setRegister(true)}>
         Подтвердить открытие
       </Button></div>

@@ -104,7 +104,13 @@ export function LocationDialog({ partnerId, location, onClose, onSaved, opening 
         if (opening) void qc.invalidateQueries({ queryKey: ['openings', partnerId] });
       }
     },
-    onSuccess: (id) => { void qc.invalidateQueries(); onSaved?.(id); onClose(); },
+    onSuccess: (id) => {
+      // The completed request is no longer a valid procurement scope.
+      void qc.invalidateQueries({ predicate: ({queryKey}) =>
+        !opening || queryKey[0] !== 'opening-products' || queryKey[2] !== opening.id });
+      onSaved?.(id);
+      onClose();
+    },
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
