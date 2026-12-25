@@ -103,6 +103,7 @@ export const CONTRACT = {
   opening_list: { args: ['partner'], returns: 'scalar' },
   opening_plan_change: { args: ['partner', 'request', 'cycle', 'revision', 'action', 'value'], returns: 'void' },
   opening_product_configure: { args: ['id', 'revision', 'name', 'quantity', 'unit', 'fixed', 'links', 'archived'], returns: 'void' },
+  opening_product_edit: { args: ['id', 'revision', 'name', 'quantity', 'unit', 'fixed', 'links', 'archived', 'description'], returns: 'void' },
   opening_product_mark: { args: ['partner', 'request', 'cycle', 'product', 'revision', 'state'], returns: 'void' },
   opening_product_save: { args: ['id', 'revision', 'name', 'quantity', 'links', 'archived'], returns: 'void' },
   opening_products: { args: ['partner', 'request', 'cycle'], returns: 'scalar' },

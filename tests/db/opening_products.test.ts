@@ -7,6 +7,7 @@ const inbox = 'select manager_opening_requests() as items';
 const list = 'select opening_products($1,$2,$3) as items';
 const shift = 'select opening_shift_set($1,$2,$3,$4,$5)';
 const configure = 'select opening_product_configure($1,$2,$3,$4,$5,$6,$7,$8)';
+const editProduct = 'select opening_product_edit($1,$2,$3,$4,$5,$6,$7,$8,$9)';
 const save = 'select opening_product_save($1,$2,$3,$4,$5,$6)';
 const mark = 'select opening_product_mark($1,$2,$3,$4,$5,$6)';
 const product = crypto.randomUUID(), first = crypto.randomUUID(), second = crypto.randomUUID();
@@ -26,8 +27,10 @@ it('2.6.4, 6.6 — manager controls catalog, owner marks only own openings', asy
   const project = [partner,first,null];
   const args = [...project,product,0,'ready'];
   const configArgs = [product,0,'Товар','2','pack',false,links,false];
+  const editArgs = [...configArgs,'Краткое описание'];
   const change = [...project,0,'3'];
   for (const actor of [staff,other,owner]) {
+    await db.expectError(actor,editProduct,'forbidden',editArgs);
     await db.expectError(actor,configure,'forbidden',configArgs);
     await db.expectError(actor,inbox,'forbidden',[]);
     await db.expectError(actor,save,'forbidden',item);
@@ -41,7 +44,7 @@ it('2.6.4, 6.6 — manager controls catalog, owner marks only own openings', asy
   await db.expectError(owner,shift,'not-found',[partner,crypto.randomUUID(),null,0,'3']);
   await db.expectError(owner,list,'not-found',[partner,crypto.randomUUID(),null]);
   await db.expectError(owner,list,'version-conflict',[partner,null,0]);
-  for (const [sql,params] of [[shift,change],[configure,configArgs],[list,project],[mark,args],[inbox,[]],[save,item]] as const) {
+  for (const [sql,params] of [[editProduct,editArgs],[shift,change],[configure,configArgs],[list,project],[mark,args],[inbox,[]],[save,item]] as const) {
     await expect(db.as(null,sql,[...params])).rejects.toThrow(/permission denied/);
     const claims = JSON.stringify({sub:await db.userId(sql === mark || sql === shift ? owner : manager),role:'authenticated',session_id:crypto.randomUUID()});
     await expect(db.db.transaction(async tx => {
@@ -128,4 +131,28 @@ it('6.6.1 — quantity mode, exact shift size per project, independent of checkm
   }
   await db.as(manager,configure,[product,5,'Товар','1','set',true,links,false]);
   expect(await db.as(owner,list,project)).toMatchObject([{items:[{quantity:'1',unit:'set',fixed:true,state:'ready'}]}]);
+});
+
+it('6.6 — manager saves links and description together, preserving marks and legacy quantities', async () => {
+  const id = crypto.randomUUID();
+  const project = [partner,second,null];
+  const base = [id,0,'Дополнение','2','pack',false,links,false];
+  for (const invalid of [null,'  \t\n','я'.repeat(501)]) {
+    await db.expectError(manager,editProduct,'validation',[...base,invalid]);
+  }
+  await db.as(manager,editProduct,[...base,' Первая строка\nВторая строка ']);
+  await db.as(owner,mark,[...project,id,0,'ready']);
+  await db.expectError(manager,editProduct,'version-conflict',[...base,'Старая версия']);
+  const check = (description:string, urls:string[]) => expect.arrayContaining([
+    expect.objectContaining({id,description,links:urls,state:'ready',quantity:'2',unit:'pack'}),
+  ]);
+  expect(await db.as(owner,list,project)).toEqual([{items:check('Первая строка\nВторая строка',links)}]);
+  await db.as(manager,editProduct,[id,1,'Дополнение','2','pack',false,[links[1]],false,'Новое описание']);
+  expect(await db.as(owner,list,project)).toEqual([{items:check('Новое описание',[links[1]])}]);
+  const legacy = crypto.randomUUID();
+  await db.as(manager,save,[legacy,0,'Текст','1 набор',links,false]);
+  await db.as(manager,editProduct,[legacy,1,'Текст','1 набор',null,true,links,false,'Для точки']);
+  expect(await db.as(owner,list,project)).toEqual([{items:expect.arrayContaining([
+    expect.objectContaining({id:legacy,quantity:'1 набор',unit:null,description:'Для точки'}),
+  ])}]);
 });

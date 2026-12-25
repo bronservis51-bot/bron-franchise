@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Minus, Plus } from 'lucide-react';
+import { ChevronDown, ExternalLink, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useLocale } from '../../platform/locale';
 import { ActionError, Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
@@ -10,7 +10,7 @@ import { openingQuantity, positiveInteger, type Unit } from './openingQuantity';
 import './opening-products.css';
 
 type Product = {
-  id: string; revision: number; name: string; quantity: string; unit: Unit | null; fixed: boolean; links: string[]; archived: boolean;
+  id: string; revision: number; name: string; description: string; quantity: string; unit: Unit | null; fixed: boolean; links: string[]; archived: boolean;
   state: 'needed' | 'ordered' | 'ready'; state_revision: number;
 };
 type Draft = Omit<Product,'state' | 'state_revision'>;
@@ -29,6 +29,8 @@ function ProductInfo({item, size, checked, onCheck, busy}: {
   item: Product; size?: string; checked?: boolean; onCheck?: (value:boolean)=>void; busy?:boolean;
 }) {
   const { t, language } = useLocale();
+  const [expanded,setExpanded] = useState(false);
+  const panel = useId();
   const amount = openingQuantity(item, size ?? '1', language);
   const title = <span className="kit-title">
     <strong>{item.name}</strong>
@@ -37,16 +39,25 @@ function ProductInfo({item, size, checked, onCheck, busy}: {
   </span>;
   const hosts = item.links.map(link => hostname(link).replace(/^www\./,''));
   return <div className="kit-info">
-    {onCheck ? <label className="check">
-      <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)} />
-      {title}
-    </label> : title}
-    <div>{item.links.map((link,index) =>
-      <a key={index} href={link} target="_blank" rel="noopener noreferrer">
-        {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
-        <ExternalLink size={14} aria-hidden />
-        <span className="sr-only">{t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
-      </a>)}</div>
+    <div className="kit-heading">
+      {onCheck && <label className="check">
+        <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)}
+          aria-label={t('В наличии', 'Hazır') + ' · ' + item.name} />
+      </label>}
+      <button type="button" className="kit-toggle" aria-expanded={expanded} aria-controls={panel}
+        onClick={() => setExpanded(open => !open)}>
+        {title}<ChevronDown size={18} aria-hidden />
+      </button>
+    </div>
+    <div className="kit-details" id={panel} hidden={!expanded}>
+      <div className="kit-links">{item.links.map((link,index) =>
+        <a key={index} href={link} target="_blank" rel="noopener noreferrer">
+          {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
+          <ExternalLink size={14} aria-hidden />
+          <span className="sr-only">{t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
+        </a>)}</div>
+      {item.description && <p>{item.description}</p>}
+    </div>
   </div>;
 }
 
@@ -138,6 +149,7 @@ export function OpeningProducts({partner,project,preview=false}: {partner: strin
 function ProductEditor({item,onClose}: {item:Draft;onClose:()=>void}) {
   const client = useQueryClient();
   const [name,setName] = useState(item.name);
+  const [description,setDescription] = useState(item.description);
   const [quantity,setQuantity] = useState(item.quantity);
   const [unit,setUnit] = useState(item.unit);
   const [fixed,setFixed] = useState(item.fixed);
@@ -145,19 +157,19 @@ function ProductEditor({item,onClose}: {item:Draft;onClose:()=>void}) {
   const [urls,setUrls] = useState(item.links.join('\n'));
   const [archived,setArchived] = useState(item.archived);
   const links = [...new Set(urls.split('\n').map(s=>s.trim()).filter(Boolean))];
-  const dirty = unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
+  const dirty = description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
   const invalid = links.some(url => !hostname(url) || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(url)
     || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048);
   const save = useMutation({
     networkMode: 'always',
-    mutationFn: () => unit === null
-      ? command('opening_product_save',{id:item.id,revision:item.revision,name,quantity,links,archived})
-      : command('opening_product_configure',{id:item.id,revision:item.revision,name,quantity,unit,fixed,links,archived}),
+    mutationFn: () => command('opening_product_edit',{
+      id:item.id, revision:item.revision, name,quantity,unit,fixed,links,archived,description,
+    }),
     onSuccess: onClose,
     onSettled: () => client.invalidateQueries({queryKey:key}),
   });
   return <ConfirmDialog open title={item.revision ? 'Изменить товар' : 'Добавить товар'} confirmLabel="Сохранить"
-    disabled={!dirty || badQuantity || !name.trim() || invalid || !links.length || links.length>10}
+    disabled={!dirty || (!archived && !description.trim()) || badQuantity || !name.trim() || invalid || !links.length || links.length>10}
     onConfirm={() => save.mutate()} busy={save.isPending} error={save.error} onClose={onClose} dirty={dirty}>
     <div className="stack">
       <Field label="Название товара" required>{id => <Input id={id} maxLength={150} value={name} onChange={e=>setName(e.target.value)} />}</Field>
@@ -178,7 +190,11 @@ function ProductEditor({item,onClose}: {item:Draft;onClose:()=>void}) {
       {unit && <Checkbox label="Не зависит от количества сотрудников" checked={fixed} onChange={setFixed} />}
       <Field label="Где купить" required hint="До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку."
         error={invalid ? 'Укажите полную HTTPS-ссылку на товар. Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
-        {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={4} value={urls} onChange={e=>setUrls(e.target.value)} />}
+        {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={2} value={urls} onChange={e=>setUrls(e.target.value)} />}
+      </Field>
+      <Field label="Краткое описание" required={!archived}>
+        {id => <Textarea id={id} rows={3} maxLength={500} placeholder="Для чего нужен товар и что проверить при покупке"
+          value={description} onChange={event=>setDescription(event.target.value)} />}
       </Field>
       {!!item.revision && <Checkbox label="Убрать в архив для всех точек" checked={archived} onChange={setArchived} />}
     </div>
@@ -193,7 +209,7 @@ export function ProductCatalog() {
     <h2>Список закупки</h2>
     <p className="faint">Общий для всех открытий. Если заменить ссылку, отметки франчайзи сохранятся.</p>
     <div className="inbox-tools">
-      <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',quantity:'1',unit:'piece',fixed:false,links:[],archived:false})}>
+      <Button variant="primary" onClick={()=>setDraft({id:crypto.randomUUID(),revision:0,name:'',description:'',quantity:'1',unit:'piece',fixed:false,links:[],archived:false})}>
         <Plus size={16} aria-hidden />Добавить товар
       </Button>
       <Checkbox label="Архив" checked={archive} onChange={setArchive} />
