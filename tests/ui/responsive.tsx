@@ -47,6 +47,13 @@ if (qaParams.has('groups') && kit.length) kit.push(
   {...kit[0],id:'measure',sort_order:2,unit:'piece',name:'Рулетка',description:'Для замеров.',state:'ready'},
   {...kit[1],id:'lamp',category_id:'equipment',name:'Настольная лампа',unit:'piece',quantity:'1',description:'Для освещения рабочего места.',state:'needed'},
 );
+if (qaParams.has('many') && kit.length) {
+  for (let n=1; n<=30; n++) {
+    kitGroups.push({id:'group-'+n,name:'Категория '+n,revision:1});
+    kit.push({...kit[0],id:'item-'+n,category_id:'group-'+n,name:'Товар '+n});
+    kit.push({...kit[0],id:'extra-'+n,sort_order:n+2,name:'Инструмент '+n});
+  }
+}
 let openingRead = false;
 if (!crypto.randomUUID) crypto.randomUUID = () => `00000000-0000-4000-8000-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
 const user = { id: uid, aud: 'authenticated', role: 'authenticated', email: 'qa@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };

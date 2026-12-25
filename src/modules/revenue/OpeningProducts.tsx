@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
+import { Link, type LinkProps } from 'react-router';
+import type { PurchasePages } from './usePurchasePages';
+import { ArrowLeft, ChevronRight, ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useLocale } from '../../platform/locale';
-import { ActionError, Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
+import { ActionError, Button, Card, PageHeader, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import type { Launch } from './LaunchChecklist';
 import { openingKey, type Opening } from './openings';
 import { openingQuantity, positiveInteger, type Unit } from './openingQuantity';
@@ -26,7 +28,8 @@ function useProducts(partner: string | null, request: string | null, cycle: numb
   });
 }
 
-function ProductInfo({item, size, checked, onCheck, busy}: {
+function ProductInfo({item, size, checked, onCheck, busy, link}: {
+  link?: LinkProps;
   item: Product; size?: string; checked?: boolean; onCheck?: (value:boolean)=>void; busy?:boolean;
 }) {
   const { t, language } = useLocale();
@@ -34,7 +37,7 @@ function ProductInfo({item, size, checked, onCheck, busy}: {
   const panel = useId();
   const amount = openingQuantity(item, size ?? '1', language);
   const title = <span className="kit-title">
-    <strong>{item.name}</strong>
+    <strong>{onCheck && !link ? t('В наличии','Hazır') : item.name}</strong>
     {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
     {item.state === 'ordered' && !checked && <span>{t('Заказано','Sipariş verildi')}</span>}
   </span>;
@@ -45,12 +48,14 @@ function ProductInfo({item, size, checked, onCheck, busy}: {
         <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)}
           aria-label={t('В наличии', 'Hazır') + ' · ' + item.name} />
       </label>}
-      <button type="button" className="kit-toggle" aria-expanded={expanded} aria-controls={panel}
+      {link ? <Link className="kit-toggle" {...link}>{title}<ChevronRight size={18} aria-hidden /></Link> :
+        onCheck ? title :
+        <button type="button" className="kit-toggle" aria-expanded={expanded} aria-controls={panel}
         onClick={() => setExpanded(open => !open)}>
-        {title}<ChevronDown size={18} aria-hidden />
-      </button>
+          {title}<ChevronDown size={18} aria-hidden />
+        </button>}
     </div>
-    <div className="kit-details" id={panel} hidden={!expanded}>
+    {!link && <div className="kit-details" id={panel} hidden={!onCheck && !expanded}>
       <div className="kit-links">{item.links.map((link,index) =>
         <a key={index} href={link} target="_blank" rel="noopener noreferrer">
           {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
@@ -58,13 +63,13 @@ function ProductInfo({item, size, checked, onCheck, busy}: {
           <span className="sr-only">{t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
         </a>)}</div>
       {item.description && <p>{item.description}</p>}
-    </div>
+    </div>}
   </div>;
 }
 
 type Scope = { partner:string; request:string | null; cycle:number };
 
-function ProductRow({item, size, scope, preview}: {item:Product; size:string; scope:Scope; preview:boolean}) {
+function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:Product; size:string; scope:Scope; preview:boolean}) {
   const { t } = useLocale();
   const client = useQueryClient();
   const {partner,request,cycle} = scope;
@@ -81,14 +86,17 @@ function ProductRow({item, size, scope, preview}: {item:Product; size:string; sc
   });
   const checked = optimistic ?? (item.state === 'ready');
   return <div className="kit-row">
-    <ProductInfo item={item} size={size} checked={checked} busy={optimistic !== null}
+    <ProductInfo item={item} link={link} size={size} checked={checked} busy={optimistic !== null}
       onCheck={preview ? undefined : value => { setOptimistic(value); mark.mutate(value); }} />
     {preview && item.state !== 'ordered' && <strong>{checked ? t('Есть','Hazır') : t('Нужно купить','Alınacak')}</strong>}
     <ActionError error={mark.error} />
   </div>;
 }
 
-export function OpeningProducts({partner,project,preview=false}: {partner: string; project: Launch | Opening; preview?: boolean}) {
+type ProductsProps = {partner: string; project: Launch | Opening} &
+  ({preview:true; pages?:never} | {pages:PurchasePages; preview?:false});
+
+export function OpeningProducts({partner,project,preview=false,pages}: ProductsProps) {
   const { t } = useLocale();
   const client = useQueryClient();
   const request = 'id' in project ? project.id : null;
@@ -117,7 +125,7 @@ export function OpeningProducts({partner,project,preview=false}: {partner: strin
     shift.mutate({size:value,revision:original});
   };
   const label = t('Сотрудников в смене','Vardiyadaki çalışan sayısı');
-  return <div className="kit">
+  const staff = <>
     <div className="kit-staff">
       <strong>{label}</strong>
       {preview ? <strong>{size}</strong> :
@@ -136,19 +144,64 @@ export function OpeningProducts({partner,project,preview=false}: {partner: strin
     </div>
     {!valid && <p role="alert">{t('Введите целое число от 1.', '1 veya daha büyük bir tam sayı girin.')}</p>}
     <ActionError error={shift.error} />
+  </>;
+  const other = t('Без категории','Kategorisiz');
+  const scope = {partner,request,cycle};
+  const progress = (rows:Product[]) => {
+    const ready = rows.filter(item => item.state === 'ready').length;
+    return <div className="kit-progress" role="status">{t(`В наличии · ${ready} из ${rows.length}`,`Hazır · ${ready}/${rows.length}`)}</div>;
+  };
+
+  if (pages?.category) return <div className="kit kit-page">
+    <button type="button" className="link-btn" id="purchase-back" onClick={pages.back}>
+      <ArrowLeft size={18} aria-hidden />
+      {pages.product ? t('К товарам','Ürünlere dön') : t('К категориям','Kategorilere dön')}
+    </button>
     <DataState query={query}>{catalog => {
-      const {items} = catalog;
-      const ready = items.filter(item => item.state === 'ready').length;
-      if (!items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
+      const group = groupProducts(catalog).find(g => (g.category?.id ?? 'other') === pages.category);
+      if (!group) return <p role="status">{t('В этой категории больше нет товаров.', 'Bu kategoride artık ürün yok.')}</p>;
+      const name = group.category?.name ?? other;
+      const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : t('Подготовка к открытию','Açılışa hazırlık');
+      if (pages.product) {
+        const item = group.rows.find(row => row.id === pages.product);
+        if (!item) return <p role="status">{t('Товара больше нет в этой категории.', 'Ürün artık bu kategoride değil.')}</p>;
+        return <>
+          <PageHeader title={item.name} sub={name + ' · ' + point} />
+          <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} size={size} preview={false} /></Card>
+        </>;
+      }
       return <>
-        <div className="kit-progress" role="status">{t(`В наличии · ${ready} из ${items.length}`,`Hazır · ${ready}/${items.length}`)}</div>
-        {groupProducts(catalog).map(({category,rows}) =>
-          <section className="kit-group" key={category?.id ?? 'other'}>
-            <h4>{category?.name ?? t('Без категории','Kategorisiz')}
-              <span>{rows.filter(item=>item.state==='ready').length} / {rows.length}</span>
-            </h4>
-            {rows.map(item => <ProductRow key={item.id} item={item} scope={{partner,request,cycle}} size={size} preview={preview} />)}
-          </section>)}
+        <PageHeader title={name} sub={point} />
+        <Card>
+          {staff}
+          {progress(group.rows)}
+          {group.rows.map(item => <ProductRow key={item.id} item={item} scope={scope} size={size}
+            preview={false} link={pages.link(item.id)} />)}
+        </Card>
+      </>;
+    }}</DataState>
+  </div>;
+
+  return <div className="kit" id={pages && 'purchase-categories'}>
+    {staff}
+    <DataState query={query}>{catalog => {
+      if (!catalog.items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
+      return <>
+        {progress(catalog.items)}
+        {groupProducts(catalog).map(({category,rows}) => {
+          const id = category?.id ?? 'other';
+          const name = category?.name ?? other;
+          const ready = rows.filter(item=>item.state==='ready').length;
+          if (pages) return <Link key={id} className="kit-category" {...pages.link(id)}>
+            <strong>{name}</strong>
+            <span data-complete={ready === rows.length}>{ready} / {rows.length}</span>
+            <ChevronRight size={18} aria-hidden />
+          </Link>;
+          return <section className="kit-group" key={id}>
+            <h4>{name}<span>{ready} / {rows.length}</span></h4>
+            {rows.map(item => <ProductRow key={item.id} item={item} scope={scope} size={size} preview={preview} />)}
+          </section>;
+        })}
       </>;
     }}</DataState>
   </div>;

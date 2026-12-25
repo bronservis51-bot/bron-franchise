@@ -94,7 +94,6 @@
 .kit-heading .check { align-items: center; justify-content: center; padding: 0; width: 44px; margin-inline-start: -10px; flex: none; }
 .kit-heading .check input { margin: 0; }
 .kit-heading:has(:checked) strong { color: var(--success); }
-.kit-heading:has(.check) + .kit-details { padding-inline-start: 34px; }
 .kit-quantity { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr)); gap: 12px; }
 .kit-quantity > * { min-width: 0; }
 .kit-group { min-width: 0; margin-block: 18px; }
@@ -132,3 +131,24 @@
 .kit-controls { display: flex; gap: 4px; flex-wrap: wrap; margin-inline-start: auto; }
 .kit-controls .btn { width: 44px; min-height: 44px; padding: 0; }
 .kit-warning { overflow-wrap: anywhere; }
+
+.kit-category {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.kit-category, a.kit-toggle { color: inherit; text-decoration: none; }
+.kit-category span, .kit-category svg { color: var(--text-2); font-size: var(--fs-s); }
+.kit-category [data-complete=true] { color: var(--success); }
+.kit-category:hover strong, a.kit-toggle:hover strong { color: var(--link); }
+.kit-page { display: grid; gap: var(--space-3); margin-top: 0; }
+.kit-page > * { min-width: 0; }
+.kit-page .link-btn { justify-self: start; min-height: var(--touch); }
+.kit-page .kit-row:last-child { border-bottom: 0; }
+.kit-page .kit-info { font-size: var(--fs); }
+.kit-item .kit-row { padding-block: 0; }
+.kit-item .kit-links { border-top: 1px solid var(--border); margin-top: 8px; }
