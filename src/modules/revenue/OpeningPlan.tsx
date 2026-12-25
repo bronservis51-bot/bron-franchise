@@ -8,14 +8,13 @@ import { ActionError, Button, Checkbox, ConfirmDialog, DateInput, Field, Textare
 import { openingKey, type Opening } from './openings';
 import type { Launch } from './LaunchChecklist';
 
-export const deadlineKeys = ['location', 'island', 'purchase', 'team'] as const;
-type Deadline = typeof deadlineKeys[number];
-type PlanAction = Deadline | 'brief' | 'propose' | 'agree' | 'fee';
+// Stage deadlines use stable IDs, including manager-created UUIDs.
+type PlanAction = string;
 export type Plan = {
   shift_size?: string; shift_revision?: number;
   site_brief?: string | null;
   proposed: string | null; agreed: string | null; revision: number; fee_paid: boolean;
-  deadlines: Partial<Record<Deadline, string>>;
+  deadlines: Partial<Record<string, string>>;
 };
 export const openingActionKey = ['manager-opening-actions'] as const;
 
@@ -35,7 +34,7 @@ function usePlanChange({ partner, project }: Props) {
   });
 }
 
-export function PlanDate({partner, project, field = 'propose', title}: Props & {field?: Deadline | 'propose'; title?: string}) {
+export function PlanDate({partner, project, field = 'propose', title}: Props & {field?: string; title?: string}) {
   const { t, locale } = useLocale();
   const plan = project.plan;
   const main = field === 'propose';

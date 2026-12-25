@@ -132,7 +132,7 @@ function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:P
 type ProductsProps = {partner: string; project: Launch | Opening} &
   ({preview:true; pages?:never} | {pages:OpeningPages; preview?:false});
 
-export function ProjectContractors({partner,project,preview=false,pages}: ProductsProps) {
+export function ProjectContractors({partner,project,preview=false,pages,stageTitle}: ProductsProps & {stageTitle?:string}) {
   const { t } = useLocale();
   const request = 'id' in project ? project.id : null;
   const cycle = project.cycle ?? 0;
@@ -140,14 +140,14 @@ export function ProjectContractors({partner,project,preview=false,pages}: Produc
   const scope = {partner,request,cycle};
   if (pages?.product) return <div className="kit kit-page">
     <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
-      <ArrowLeft size={18} aria-hidden />{t('К проекту и монтажу','Proje ve montaja dön')}
+      <ArrowLeft size={18} aria-hidden />{!stageTitle || stageTitle==='Проект и монтаж' ? t('К проекту и монтажу','Proje ve montaja dön') : t('К этапу','Aşamaya dön')}
     </button>
     <DataState query={query}>{({contractors}) => {
       const item = contractors.find(row => row.id === pages.product);
       if (!item) return <p role="status">{t('Карточка недоступна.', 'Kart kullanılamıyor.')}</p>;
       const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : '';
       return <>
-        <PageHeader title={item.name} sub={[t('Проект и монтаж','Proje ve montaj'),point].filter(Boolean).join(' · ')} />
+        <PageHeader title={item.name} sub={[stageTitle ?? t('Проект и монтаж','Proje ve montaj'),point].filter(Boolean).join(' · ')} />
         <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} preview={false} /></Card>
       </>;
     }}</DataState>

@@ -9,6 +9,7 @@ import { PARTNER_PREPARATION } from '../../ui/status';
 import { OpeningCard } from '../manager/OpeningRequests';
 import { useOpenings } from '../revenue/openings';
 import { openingActionKey } from '../revenue/OpeningPlan';
+import { OutlineButton } from '../revenue/OutlineEditor';
 import { ProductCatalog, ProjectCatalog } from '../revenue/OpeningProducts';
 
 type Row = {
@@ -57,8 +58,9 @@ export function OpeningInbox({query, tabs}: {query: ReturnType<typeof useOpening
     {tabs}
     <div className="inbox-tools">
       {(selected || catalog) && <Link className="back-link" to={base}><ArrowLeft size={16} aria-hidden />К списку заявок</Link>}
-      {!catalog && <Link className="btn" to={base + '&contractors=1'}><Hammer size={17} aria-hidden />Проект и монтаж</Link>}
-      {!catalog && <Link className="btn" to={base + '&products=1'}><Package size={17} aria-hidden />Список закупки</Link>}
+      {!catalog && !selected && <OutlineButton />}
+      {!catalog && !selected && <Link className="btn" to={base + '&contractors=1'}><Hammer size={17} aria-hidden />Проект и монтаж</Link>}
+      {!catalog && !selected && <Link className="btn" to={base + '&products=1'}><Package size={17} aria-hidden />Список закупки</Link>}
     </div>
     {project ? <ProjectCatalog /> : catalog ? <ProductCatalog /> : <DataState query={query}>{rows => {
       const row = rows.find(r => r.id === selected);

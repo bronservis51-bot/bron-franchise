@@ -23,6 +23,7 @@ function Index() {
 }
 function render(query:string, first=false, source:unknown=catalog) {
   const client = new QueryClient();
+  client.setQueryData(['opening-outline','qa',first ? null : 'one',first ? 2 : null],{revision:'0',steps:null});
   client.setQueryData(['opening-products','qa',first ? null : 'one',first ? 2 : 0],source);
   return renderToStaticMarkup(<MemoryRouter initialEntries={['/?'+query]}>
     <QueryClientProvider client={client}>

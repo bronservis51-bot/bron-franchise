@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { LaunchPath, OpeningProgress } from '../../src/modules/revenue/LaunchChecklist';
+import { LaunchPath } from '../../src/modules/revenue/LaunchChecklist';
 import { OpeningTabs } from '../../src/modules/revenue/OpeningTabs';
+import { initialSteps, visibleSteps, type Step } from '../../src/modules/revenue/openingOutline';
 import type { Opening } from '../../src/modules/revenue/openings';
 
 vi.mock('../../src/platform/session', () => ({
@@ -12,8 +13,9 @@ vi.mock('../../src/platform/session', () => ({
 
 const request: Opening = { id: 'one', city: 'Город', place: 'ТЦ «Парк»', note: '', stage: null, revision: 0, completed_task_ids: [] };
 
-function path(item?: Opening, step?:string, states?:string[]) {
+function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=null) {
   const client = new QueryClient();
+  client.setQueryData(['opening-outline','qa',item?.id ?? null,null],{revision:'0',steps});
   client.setQueryData(['kb', 'sections'], [{ id: 'supplies', slug: 'zakupki' }]);
   if (states) client.setQueryData(['opening-products','qa','one',0],{
     categories:[],contractors:[],items:states.map((state,n)=>({id:String(n),state,category_id:null,sort_order:n})),
@@ -79,8 +81,19 @@ describe('Путь до открытия', () => {
     expect(path(item,undefined,['ready'])).toContain('Подготовка отмечена');
     expect(path(item,undefined,[])).not.toContain('Подготовка отмечена');
     expect(path({...item,id:'two'},undefined,['ready'])).not.toContain('Подготовка отмечена');
-    const preview = renderToStaticMarkup(<OpeningProgress partner="qa" project={legacy} title="План" />);
-    expect(preview).not.toMatch(/Сверьте список|Проверьте комплектность/);
-    expect(preview.match(/type="checkbox"/g)).toHaveLength(8);
+    const preview = visibleSteps({revision:'0',steps:null},false,true,ru=>ru);
+    expect(JSON.stringify(preview)).not.toMatch(/Сверьте список|Проверьте комплектность/);
+    expect(preview.flatMap(step=>step.tasks)).toHaveLength(8);
+  });
+  it('2.6.5 — custom order, material, independent tasks, hidden stage and stale deep links',()=>{
+    const extra = {id:'extra',tasks:[{id:'one',title:'Принять заказ'},{id:'two',title:'Уточнить адрес',hidden:true}],
+      title:'Подготовка заказа',links:['https://example.invalid/order'],slug:'',text:'Заранее согласуйте доставку'};
+    const steps = [initialSteps[0],extra,{...initialSteps[3],hidden:true},initialSteps[2],initialSteps[5]];
+    const render = (step?:string)=>path({...request,completed_task_ids:['one']},step,['needed'],steps);
+    expect(render()).toMatch(/Подготовка заказа.*Проект и монтаж/);
+    expect(render()).not.toContain('Закупка');
+    expect(render('extra')).toMatch(/Заранее согласуйте доставку.*example.invalid.*checked="".*Принять заказ/);
+    expect(render('extra')).not.toMatch(/Уточнить адрес|Материалы по этапу/);
+    expect(render('purchase&category=tools')).toContain('launch-path');
   });
 });

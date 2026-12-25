@@ -12,6 +12,8 @@ import staffShiftHome from './assets/staff-shift-home.webp';
 import staffHistory from './assets/staff-shift-history.webp';
 import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
+import outlineShared from './assets/outline-shared.png';
+import outlinePoint from './assets/outline-point.png';
 import openingProducts from './assets/opening-products.png';
 import openingFurniture from './assets/opening-furniture.png';
 import openingTabs from './assets/opening-tabs.png';
@@ -32,6 +34,23 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'opening-outline',
+    emoji: '🗂️',
+    title: ['Редактор плана открытия', 'Açılış planı düzenleyicisi'],
+    description: ['Менеджер по франшизе может менять этапы и задачи для будущих открытий или для одной точки.',
+      'Franchise yöneticisi gelecek açılışların veya tek bir şubenin aşamalarını ve görevlerini düzenleyebilir.'],
+    changes: [
+      ['В «Заявках» → «Открытие точек» выберите «Общий план открытия». Изменения получат только новые точки.',
+        '“Başvurular” → “Şube açılışları” altında “Genel açılış planı”nı seçin. Değişiklikler yalnızca yeni şubelere uygulanır.'],
+      ['В карточке открытия нажмите «Изменить план точки», чтобы изменить только её этапы, материалы и задачи.',
+        'Sadece bir şubenin aşamalarını, kaynaklarını ve görevlerini değiştirmek için açılış kartında “Şube planını düzenle”ye dokunun.'],
+    ],
+    images: [
+      { url: outlineShared, caption: ['Стрелки меняют порядок этапов', 'Oklarla aşamaların sırasını değiştirin'] },
+      { url: outlinePoint, caption: ['Название точки видно над полями этапа', 'Şube adı aşama alanlarının üstünde görünür'] },
+    ],
+  },
   {
     id: 'opening-products',
     emoji: '📦',

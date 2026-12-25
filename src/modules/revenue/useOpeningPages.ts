@@ -2,12 +2,11 @@ import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams, type LinkProps } from 'react-router';
 import type { Launch } from './LaunchChecklist';
 import type { Opening } from './openings';
-import { deadlineKeys } from './OpeningPlan';
+import { initialSteps } from './openingOutline';
 
-export const steps = ['start', ...deadlineKeys, 'finish'] as const;
-type Step = typeof steps[number];
+const defaults = initialSteps.map(s=>s.id);
 
-export function useOpeningPages(project?: Launch | Opening | null) {
+export function useOpeningPages(project?: Launch | Opening | null, steps=defaults) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -78,7 +77,7 @@ export function useOpeningPages(project?: Launch | Opening | null) {
     setParams(parent,{replace:true});
   }
   return {step,category,product,back,
-    stepLink:(id:Step) => child('step',id),
+    stepLink:(id:string) => child('step',id),
     link:(id:string) => child(category || step === 'island' ? 'product' : 'category',id),
   };
 }

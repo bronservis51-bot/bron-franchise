@@ -47,6 +47,7 @@ describe('резервная копия и восстановление', () => 
       where p.code='ALPHA' and u.email='alpha.owner@demo.example.com'`);
     await src.exec(`insert into app_private.opening_request(id,partner_id,created_by,city,place,note,completed)
       select gen_random_uuid(),partner_id,completed_by,'Город','','',array[task] from app_private.partner_launch_task;
+      update app_private.opening_outline set steps='[{"id":"location","title":"Тест","tasks":[]}]' where scope like '%/%';
       insert into app_private.opening_seen select id,created_by from app_private.opening_request;
       insert into app_private.opening_plan(partner_id,project,proposed,shift_size,shift_revision) select partner_id,id::text,'2027-01-05','123456789012345678901',3 from app_private.opening_request;
       insert into app_private.opening_product(id,name,quantity,unit,fixed,description,links) values(gen_random_uuid(),'Тест','1','pack',false,'Описание',array['https://example.invalid/item']);
@@ -209,6 +210,9 @@ describe('резервная копия и восстановление', () => 
     expect((await dst.query('select user_id from app_private.opening_seen')).rows).toEqual([{user_id:restoredOwner}]);
     expect((await dst.query('select to_jsonb(d) as item from app_private.opening_plan d')).rows[0].item)
       .toEqual(dump.private_tables.opening_plan[0]);
+    expect((await dst.query('select to_jsonb(o) as item from app_private.opening_outline o')).rows.map((row:{item:unknown})=>row.item))
+      .toEqual(expect.arrayContaining(dump.private_tables.opening_outline));
+    expect(dump.private_tables.opening_outline.length).toBeGreaterThan(0);
     expect((await dst.query('select to_jsonb(c) as item from app_private.opening_category c')).rows.map((row:{item:unknown})=>row.item))
       .toEqual(expect.arrayContaining(dump.private_tables.opening_category));
     for (const key of ['opening_product','opening_product_state'] as const) {
