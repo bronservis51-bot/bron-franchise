@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { ArrowLeft, BookOpen, Check, ChevronRight, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
 import { steps, useOpeningPages } from './useOpeningPages';
-import { OpeningProducts } from './OpeningProducts';
+import { OpeningProducts, usePurchaseProgress } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
 import { ActionError, Card, Checkbox, DataState, PageHeader } from '../../ui';
@@ -21,8 +21,6 @@ const tasks = {
   island_brief: ['Передайте подрядчику данные площадки', 'Yer bilgilerini yükleniciye iletin'],
   island_design: ['Согласуйте проект островка', 'Stand projesini onaylayın'],
   island_installed: ['Примите готовый островок после монтажа', 'Montajdan sonra standı teslim alın'],
-  purchase_list: ['Сверьте список с тем, что уже есть', 'Listeyi elinizdekilerle karşılaştırın'],
-  kit_received: ['Проверьте комплектность поставки', 'Teslimatı kontrol edin'],
   launch_learning: ['Изучите материалы по открытию', 'Açılış içeriklerini inceleyin'],
   team_ready: ['Определите, кто выйдет в первую смену', 'İlk vardiyada kimin çalışacağını belirleyin'],
 } as const;
@@ -35,7 +33,7 @@ const groups = [
     text: ['До аренды сверьте эскиз с планом места. Уточните у ТЦ допустимые размеры, подключение электричества и условия монтажа.',
       'Kiralamadan önce taslağı yer planıyla karşılaştırın. AVM ile izin verilen ölçüleri, elektrik bağlantısını ve montaj koşullarını görüşün.'] },
   { title: ['Проект и монтаж', 'Proje ve montaj'], slug: 'zapusk-podgotovka', ids: ['island_brief', 'island_design', 'island_installed'] },
-  { title: ['Закупка материалов и инструментов', 'Malzeme ve alet alımı'], slug: 'zakupki', ids: ['purchase_list', 'kit_received'] },
+  { title: ['Закупка материалов и инструментов', 'Malzeme ve alet alımı'], slug: 'zakupki', ids: [] },
   { title: ['Команда и обучение', 'Ekip ve eğitim'], slug: 'komanda', ids: ['launch_learning', 'team_ready'] },
 ] as const;
 const launchQueryKey = (partner?: string | null) => ['partner-launch', partner] as const;
@@ -67,7 +65,8 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
   const stage = project?.stage;
   const available = groups.flatMap(group => [...group.ids]);
   const completed = new Set(project?.completed_task_ids);
-  const allDone = available.every(id => completed.has(id));
+  const purchase = usePurchaseProgress(partner,pages.step ? null : project);
+  const allDone = purchase.total > 0 && purchase.ready === purchase.total && available.every(id => completed.has(id));
   const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: !!pages.step && can('kb.read') });
   const path: { title: string; slug: string; ids: readonly TaskId[]; text?: string }[] = [
     {
@@ -164,10 +163,12 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
         {path.map(({ title, ids }, index) => {
           const field = deadlineKeys[index - 1];
           const deadline = field && project?.plan?.deadlines[field];
-          const count = ids.filter(id => completed.has(id)).length;
-          const done = index === 0 ? !!stage : ids.length > 0 && count === ids.length;
+          const isPurchase = field === 'purchase';
+          const total = isPurchase ? purchase.total : ids.length;
+          const count = isPurchase ? purchase.ready : ids.filter(id => completed.has(id)).length;
+          const done = index === 0 ? !!stage : total > 0 && count === total;
           const current = !done && (count > 0 || (index === 0 && !stage) || (index === 1 && !count && !!stage && stage !== 'opening_preparation'));
-          const status = count && !done ? t(`${count} из ${ids.length}`, `${count}/${ids.length}`) : '';
+          const status = (isPurchase ? total > 0 : count > 0 && !done) ? t(`${count} из ${total}`, `${count}/${total}`) : '';
           return <li key={steps[index]} data-current={current} data-done={done}>
             <Link className="launch-step" {...pages.stepLink(steps[index])}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
@@ -195,7 +196,7 @@ export function OpeningProgress({ partner, project, title }: { partner:string; p
       return <div key={index}>
         <strong>{t(title[0], title[1])}{deadline && ' · ' + formatDate(deadline)}</strong>
         {deadlineKeys[index] === 'purchase' && open && <OpeningProducts partner={partner} project={project} preview />}
-        <TaskList ids={ids} completed={completed} />
+        {!!ids.length && <TaskList ids={ids} completed={completed} />}
       </div>;
     })}
   </details>;
