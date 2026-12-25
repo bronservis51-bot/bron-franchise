@@ -32,12 +32,21 @@ const openings = qaParams.has('opening') ? [{
   id: 'qa-opening', plan:qaPlan(), additional:!firstOpening, city: 'Казань', place: 'ТЦ «Парк»', note: 'Есть варианты площадок для обсуждения.',
   stage: qaParams.get('opening') || null, completed_task_ids: [] as string[], revision: 0,
 }] : [];
+const kitGroups = [
+  {id:'tools',name:qaParams.has('long') ? 'ОченьДлинноеНазвание'.repeat(4) : 'Инструменты',revision:1},
+  {id:'supplies',name:'Расходники',revision:1},
+  {id:'equipment',name:'Оборудование',revision:1},
+];
 const kit = qaParams.has('kit') ? [
-  { id: 'tool', name: qaParams.has('long') ? 'ДлинноеНазвание'.repeat(10) : 'Набор инструментов', quantity: '1', unit:'set', fixed:false,
+  { id: 'tool', category_id:'tools' as string|null, sort_order:1, name: qaParams.has('long') ? 'ДлинноеНазвание'.repeat(10) : 'Набор инструментов', quantity: '1', unit:'set', fixed:false,
     description: qaParams.has('long') ? 'ДлинноеОписание'.repeat(33) : 'Для рабочего места сотрудника. Перед заказом сверьте состав набора и проверьте, какие инструменты уже есть.',
     links: ['https://shop.example.invalid/item', 'https://market.example.invalid/item'], revision: 1, archived: false, state:'needed', state_revision:0 },
-  { id: 'cloth', name:'Салфетки', description:'Для ухода за рабочей поверхностью.', quantity:'2', unit:'pack', fixed:true, links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
+  { id: 'cloth', category_id:'supplies' as string|null, sort_order:1, name:'Салфетки', description:'Для ухода за рабочей поверхностью.', quantity:'2', unit:'pack', fixed:true, links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
 ] : [];
+if (qaParams.has('groups') && kit.length) kit.push(
+  {...kit[0],id:'measure',sort_order:2,unit:'piece',name:'Рулетка',description:'Для замеров.',state:'ready'},
+  {...kit[1],id:'lamp',category_id:'equipment',name:'Настольная лампа',unit:'piece',quantity:'1',description:'Для освещения рабочего места.',state:'needed'},
+);
 let openingRead = false;
 if (!crypto.randomUUID) crypto.randomUUID = () => `00000000-0000-4000-8000-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
 const user = { id: uid, aud: 'authenticated', role: 'authenticated', email: 'qa@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
@@ -137,7 +146,29 @@ window.fetch = async (input, init) => {
     if (name === 'manager_opening_requests') return Response.json(openings.map(o => ({...o,
       created_at:'2026-12-25T10:00:00Z',partner_id:partner.id,partner_name:qaParams.has('plan-preview') ? 'Партнёр · Казань' : partner.name,
       location_id:null,proposed:o.plan.proposed,agreed:o.plan.agreed})));
-    if (name === 'opening_products') return Response.json(kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner));
+    if (name === 'opening_catalog') return Response.json({
+      items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner),categories:kitGroups,
+    });
+    if (name === 'opening_category_save') {
+      const b = JSON.parse(String(init?.body));
+      const index = kitGroups.findIndex(c=>c.id===b.p_id);
+      if (b.p_remove) {
+        kitGroups.splice(index,1);
+        for (const i of kit) if (i.category_id===b.p_id) i.category_id=null;
+      } else if (index<0) kitGroups.push({id:b.p_id,name:b.p_name,revision:1});
+      else Object.assign(kitGroups[index],{name:b.p_name,revision:b.p_revision+1});
+      return Response.json(null);
+    }
+    if (name === 'opening_catalog_move') {
+      const b = JSON.parse(String(init?.body));
+      const from = b.p_before.indexOf(b.p_id), to = from+b.p_step;
+      if (b.p_kind==='category') kitGroups.splice(to,0,kitGroups.splice(from,1)[0]);
+      else {
+        const a = kit.find(i=>i.id===b.p_id)!, other = kit.find(i=>i.id===b.p_before[to])!;
+        [a.sort_order,other.sort_order]=[other.sort_order,a.sort_order];
+      }
+      return Response.json(null);
+    }
     if (name === 'opening_shift_set') {
       const b = JSON.parse(String(init?.body));
       const d = b.p_request ? openings.find(o=>o.id===b.p_request)!.plan : legacyPlan;
@@ -145,10 +176,11 @@ window.fetch = async (input, init) => {
       d.shift_revision++;
       return Response.json(null);
     }
-    if (name === 'opening_product_edit') {
+    if (name === 'opening_catalog_save') {
       const b = JSON.parse(String(init?.body));
       const i = kit.find(i => i.id === b.p_id);
-      const data = {id:b.p_id, name:b.p_name, description:b.p_description, quantity:b.p_quantity, unit:b.p_unit, fixed:b.p_fixed, links:b.p_links, archived:b.p_archived, revision:b.p_revision+1};
+      const data = {id:b.p_id,category_id:b.p_category,sort_order:i && i.category_id===b.p_category ? i.sort_order : kit.length+1,
+        name:b.p_name, description:b.p_description, quantity:b.p_quantity, unit:b.p_unit, fixed:b.p_fixed, links:b.p_links, archived:b.p_archived, revision:b.p_revision+1};
       if (i) Object.assign(i,data);
       else kit.push({...data,state:'needed',state_revision:0});
       return Response.json(null);
