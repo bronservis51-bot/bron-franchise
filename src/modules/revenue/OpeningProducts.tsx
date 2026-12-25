@@ -352,7 +352,6 @@ export function ProjectCatalog() {
   const query = useProducts(null,null,null);
   const [draft,setDraft] = useState<Draft | null>(null);
   return <>
-    <h2>Проект и монтаж</h2>
     <p className="faint">Инструкции, контакты и материалы для всех открывающихся точек.</p>
     <DataState query={query}>{({contractors}) => <>
       <div className="kit">{contractors.map(item => <div key={item.id} className="kit-row">
@@ -371,7 +370,7 @@ export function ProductCatalog() {
   const [archive,setArchive] = useState(false);
   const [ordering,setOrdering] = useState(false);
   return <>
-    <h2>{ordering ? 'Категории и порядок' : 'Список закупки'}</h2>
+    {ordering && <h3>Категории и порядок</h3>}
     <p className="faint">{ordering ? 'Стрелки меняют порядок сразу. Чтобы перенести товар, нажмите карандаш и выберите категорию.'
       : 'Общий для всех открытий. Если заменить ссылку, отметки франчайзи сохранятся.'}</p>
     <DataState query={query}>{catalog => {

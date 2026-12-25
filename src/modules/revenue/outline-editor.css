@@ -45,3 +45,16 @@
 .outline-preview { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; overflow-wrap: anywhere; }
 .outline-preview p { white-space: pre-line; color: var(--text-2); }
 .outline-preview > a, .outline-links a { display: block; padding-block: 8px; overflow-wrap: anywhere; }
+
+.outline-resource {
+  color: var(--link);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 12px;
+  border-radius: 12px;
+  gap: 12px;
+}
+.outline-resource span { flex: 1; }
+.outline-resource:hover { border-color: var(--link); }
+.outline-catalog { overflow-wrap: anywhere; min-width: 0; }
+.outline-catalog > p { margin-top: 0; }
