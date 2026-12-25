@@ -1,26 +1,27 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ChevronRight, ListOrdered, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Hammer, ListOrdered, Package, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { sections } from '../knowledge/api';
 import { initialSteps, outlineKey, outlineScope, useOutline, type Scope, type Content, type Outline, type Step } from './openingOutline';
+import { ProductCatalog, ProjectCatalog } from './OpeningProducts';
 import './outline-editor.css';
 
 const variants = {first:'Первая точка',additional:'Новая заявка',repeat:'Повторный запуск'};
 type Variant = keyof typeof variants;
-type Props = {scope:Scope; point?:string; variant?:Variant};
+type Props = {scope:Scope; point?:string; variant?:Variant; initialCatalog?:'island'|'purchase'};
 
-export function OutlineButton({scope=outlineScope(null),point,variant}:Partial<Props>) {
-  const [open,setOpen] = useState(false);
+export function OutlineButton({scope=outlineScope(null),point,variant,initialCatalog,onDismiss}:Partial<Props> & {onDismiss?:()=>void}) {
+  const [open,setOpen] = useState(!!initialCatalog);
   const query = useOutline(scope,open);
   return <div>
     <Button onClick={()=>setOpen(true)}><ListOrdered size={17} aria-hidden />
-      {scope.partner ? 'Изменить план точки' : 'Общий план открытия'}
+      {scope.partner ? 'Изменить план точки' : 'План открытия'}
     </Button>
     {open && <DataState query={query}>{outline=><OutlineEditor scope={scope} point={point} variant={variant}
-      original={outline} close={()=>setOpen(false)} />}</DataState>}
+      original={outline} initialCatalog={initialCatalog} close={()=>{ setOpen(false); onDismiss?.(); }} />}</DataState>}
   </div>;
 }
 
@@ -37,12 +38,13 @@ function move<T>(rows:T[],index:number,delta:number) {
   return next;
 }
 
-function OutlineEditor({scope,point,variant,original,close}:Props & {original:Outline;close:()=>void}) {
+function OutlineEditor({scope,point,variant,original,close,initialCatalog}:Props & {original:Outline;close:()=>void}) {
   // Background refresh must not replace the draft or its expected revision.
   const [base] = useState(original);
   const source = base.steps ?? initialSteps;
   const [steps,setSteps] = useState(source);
-  const [selected,select] = useState('');
+  const [selected,select] = useState<string>(initialCatalog ?? '');
+  const [catalog,showCatalog] = useState(!!initialCatalog);
   const [start,setStart] = useState<Variant>(variant ?? 'first');
   const root = useRef<HTMLFieldSetElement>(null);
   const step = steps.find(s=>s.id===selected);
@@ -74,9 +76,18 @@ function OutlineEditor({scope,point,variant,original,close}:Props & {original:Ou
     const panel = root.current?.closest('.dialog-body');
     if (panel) panel.scrollTop=0;
     root.current?.focus({preventScroll:true});
-  },[selected]);
+  },[selected,catalog]);
 
-  return <ConfirmDialog open className="outline-dialog" title={step ? 'Этап плана' : shared ? 'Общий план открытия' : 'План точки'}
+  if (shared && catalog && (selected==='island' || selected==='purchase')) {
+    return <ConfirmDialog open className="outline-dialog" title={selected==='island' ? 'Подрядчики' : 'Список закупки'}
+      cancelLabel="К этапу" onClose={()=>showCatalog(false)}>
+      <div className="outline-catalog">
+        {selected==='island' ? <ProjectCatalog /> : <ProductCatalog />}
+      </div>
+    </ConfirmDialog>;
+  }
+
+  return <ConfirmDialog key={selected || 'plan'} open className="outline-dialog" title={step ? 'Этап плана' : shared ? 'Общий план открытия' : 'План точки'}
     busy={save.isPending} error={save.error} dirty={dirty} onClose={close}
     confirmLabel="Сохранить план" disabled={!dirty || !!invalid} onConfirm={()=>save.mutate()}
     onBack={step ? ()=>select('') : undefined}>
@@ -101,6 +112,12 @@ function OutlineEditor({scope,point,variant,original,close}:Props & {original:Ou
           select(id);
         }}><Plus size={17} aria-hidden />Добавить этап</Button>
       </> : <>
+        {shared && (step.id==='island' || step.id==='purchase') &&
+          <button type="button" className="outline-open outline-resource" onClick={()=>showCatalog(true)}>
+            {step.id==='island' ? <><Hammer size={18} aria-hidden /><span>Подрядчики</span></> :
+              <><Package size={18} aria-hidden /><span>Список закупки</span></>}
+            <ChevronRight size={17} aria-hidden />
+          </button>}
         {step.id==='start' && shared && <Field label="Начало плана">{id=>
           <Select id={id} value={start} onChange={event=>setStart(event.target.value as Variant)}>
             {Object.entries(variants).map(([key,title])=><option key={key} value={key}>{title}</option>)}
@@ -117,9 +134,6 @@ function OutlineEditor({scope,point,variant,original,close}:Props & {original:Ou
         <Field label="Ссылки на материалы" hint="Публичные HTTPS-ссылки, каждая с новой строки.">{id=>
           <Textarea id={id} key={step.id} rows={2} defaultValue={step.links.join('\n')}
             onChange={e=>update({links:e.target.value.split('\n').map(s=>s.trim()).filter(Boolean)})} />}</Field>
-        {(step.id==='island'||step.id==='purchase') && <div className="faint">{step.id==='island'
-          ? 'Карточки подрядчиков редактируются в разделе «Проект и монтаж».'
-          : 'Товары и категории редактируются в разделе «Список закупки».'} Они общие для всех точек.</div>}
         <strong>Задачи{step.id==='start' && shared ? ' для всех вариантов начала' : ''}</strong>
         {step.tasks.map((task,i)=>{
           const change = (patch:Partial<typeof task>)=>update({tasks:step.tasks.map(t=>t===task ? {...t,...patch} : t)});

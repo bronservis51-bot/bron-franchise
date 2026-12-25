@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, Hammer, Package } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { formatDate, formatDateTime } from '../../platform/dates';
 import { DataState, Input, PageHeader } from '../../ui';
@@ -10,7 +10,6 @@ import { OpeningCard } from '../manager/OpeningRequests';
 import { useOpenings } from '../revenue/openings';
 import { openingActionKey } from '../revenue/OpeningPlan';
 import { OutlineButton } from '../revenue/OutlineEditor';
-import { ProductCatalog, ProjectCatalog } from '../revenue/OpeningProducts';
 
 type Row = {
   id: string; partner_id: string; partner_name: string; city: string; place: string;
@@ -47,8 +46,8 @@ export function OpeningInbox({query, tabs}: {query: ReturnType<typeof useOpening
   const [params, setParams] = useSearchParams();
   const [search,setSearch] = useState('');
   const selected = params.get('opening');
-  const project = params.has('contractors');
-  const catalog = project || params.has('products');
+  // Keep old bookmarks, but open them inside their stage.
+  const catalog = params.has('contractors') ? 'island' : params.has('products') ? 'purchase' : undefined;
   const filter = params.get('filter') || 'active';
   const base = root + (filter === 'active' ? '' : '&filter=' + filter);
   const matches = (query.data ?? []).filter(r => [r.city,r.place,r.partner_name].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
@@ -57,12 +56,11 @@ export function OpeningInbox({query, tabs}: {query: ReturnType<typeof useOpening
     <PageHeader title="Заявки" />
     {tabs}
     <div className="inbox-tools">
-      {(selected || catalog) && <Link className="back-link" to={base}><ArrowLeft size={16} aria-hidden />К списку заявок</Link>}
-      {!catalog && !selected && <OutlineButton />}
-      {!catalog && !selected && <Link className="btn" to={base + '&contractors=1'}><Hammer size={17} aria-hidden />Проект и монтаж</Link>}
-      {!catalog && !selected && <Link className="btn" to={base + '&products=1'}><Package size={17} aria-hidden />Список закупки</Link>}
+      {selected ? <Link className="back-link" to={base}><ArrowLeft size={16} aria-hidden />К списку заявок</Link> :
+        <OutlineButton key={catalog ?? 'plan'} initialCatalog={catalog}
+          onDismiss={catalog ? ()=>setParams({tab:'openings',filter},{replace:true}) : undefined} />}
     </div>
-    {project ? <ProjectCatalog /> : catalog ? <ProductCatalog /> : <DataState query={query}>{rows => {
+    {<DataState query={query}>{rows => {
       const row = rows.find(r => r.id === selected);
       if (selected) return row ? <Detail row={row} /> : <p>Заявка недоступна.</p>;
       return <>

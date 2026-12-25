@@ -12,6 +12,8 @@ import staffShiftHome from './assets/staff-shift-home.webp';
 import staffHistory from './assets/staff-shift-history.webp';
 import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
+import singleInbox from './assets/single-inbox.png';
+import singlePurchase from './assets/single-purchase.png';
 import outlineShared from './assets/outline-shared.png';
 import outlinePoint from './assets/outline-point.png';
 import openingProducts from './assets/opening-products.png';
@@ -35,14 +37,31 @@ export interface ReleaseUpdate {
 
 const updates: ReleaseUpdate[] = [
   {
+    id: 'opening-single-editor',
+    emoji: '📋',
+    title: ['Единый план открытия', 'Tek açılış planı'],
+    description: ['В «Заявках» менеджер открывает «План открытия» и управляет закупкой и подрядчиками внутри этапов.',
+      'Yönetici, “Başvurular” altında “Açılış planı”nı açarak satın alma ve yüklenicileri ilgili aşamalarda yönetir.'],
+    changes: [
+      ['В «Проекте и монтаже» выберите «Подрядчики», чтобы обновить инструкции по мебели и рекламе.',
+        'Mobilya ve reklam talimatlarını güncellemek için “Proje ve montaj” altında “Yükleniciler”i seçin.'],
+      ['В «Закупке материалов и инструментов» откройте «Список закупки». Кнопка «К этапу» вернёт вас к черновику.',
+        '“Malzeme ve alet alımı” altında “Alışveriş listesi”ni açın. “Aşamaya dön” düğmesiyle taslağa dönün.'],
+    ],
+    images: [
+      { url: singleInbox, caption: ['План открытия над поиском заявок', 'Başvuru aramasının üstündeki açılış planı'] },
+      { url: singlePurchase, caption: ['Список закупки внутри этапа', 'Aşamadaki alışveriş listesi'] },
+    ],
+  },
+  {
     id: 'opening-outline',
     emoji: '🗂️',
     title: ['Редактор плана открытия', 'Açılış planı düzenleyicisi'],
     description: ['Менеджер по франшизе может менять этапы и задачи для будущих открытий или для одной точки.',
       'Franchise yöneticisi gelecek açılışların veya tek bir şubenin aşamalarını ve görevlerini düzenleyebilir.'],
     changes: [
-      ['В «Заявках» → «Открытие точек» выберите «Общий план открытия». Изменения получат только новые точки.',
-        '“Başvurular” → “Şube açılışları” altında “Genel açılış planı”nı seçin. Değişiklikler yalnızca yeni şubelere uygulanır.'],
+      ['В «Заявках» → «Открытие точек» выберите «План открытия». Изменения получат только новые точки.',
+        '“Başvurular” → “Şube açılışları” altında “Açılış planı”nı seçin. Değişiklikler yalnızca yeni şubelere uygulanır.'],
       ['В карточке открытия нажмите «Изменить план точки», чтобы изменить только её этапы, материалы и задачи.',
         'Sadece bir şubenin aşamalarını, kaynaklarını ve görevlerini değiştirmek için açılış kartında “Şube planını düzenle”ye dokunun.'],
     ],
@@ -62,8 +81,8 @@ const updates: ReleaseUpdate[] = [
         'Vardiyadaki çalışan sayısını girin. Her çalışan için bir sandalye hesaplanır. Filmleri franchise ekibi seçer.'],
       ['На этапе «Проект и монтаж» откройте «Мебель» или «Рекламу». Там вы найдёте инструкции для заказа у подрядчиков.',
         'Yüklenicilere nasıl sipariş vereceğinizi öğrenmek için “Proje ve montaj” aşamasında “Mobilya” veya “Reklam” sayfasını açın.'],
-      ['В «Заявках» → «Открытие точек» → «Список закупки» менеджер выбирает «Категории и порядок» и перемещает категории и товары стрелками.',
-        'Yönetici “Başvurular” → “Şube açılışları” → “Alışveriş listesi” altında “Kategoriler ve sıralama” seçeneğini açarak kategorileri ve ürünleri oklarla sıralar.'],
+      ['На этапе закупки в «Плане открытия» менеджер открывает «Список закупки», выбирает «Категории и порядок» и перемещает категории и товары стрелками.',
+        'Yönetici “Açılış planı”ndaki satın alma aşamasında “Alışveriş listesi” altında “Kategoriler ve sıralama” seçeneğini açarak kategorileri ve ürünleri oklarla sıralar.'],
     ],
     images: [
       { url: openingProducts, caption: ['Количество отмеченных товаров в каждой категории', 'Her kategoride işaretlenen ürün sayısı'] },
