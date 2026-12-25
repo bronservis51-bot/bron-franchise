@@ -41,13 +41,13 @@ const updates: ReleaseUpdate[] = [
     changes: [
       ['В разделе «Закупка материалов и инструментов» укажите, сколько человек работают одновременно.',
         '“Malzeme ve alet alımı” aşamasında aynı anda kaç kişinin çalışacağını girin.'],
-      ['Откройте магазин по ссылке. Отметьте, что товар уже есть, нажав на его название.',
-        'Bağlantıyla mağazayı açın. Elinizdeki ürünleri adlarına dokunarak işaretleyin.'],
+      ['Нажмите на название товара. Ссылки на магазины появятся над описанием. Отметьте наличие галочкой слева.',
+        'Ürünün adına dokunun. Mağaza bağlantıları açıklamanın üstünde görünür. Elinizdeki ürünleri soldaki kutudan işaretleyin.'],
       ['В «Заявках» → «Открытие точек» менеджер задаёт количество на сотрудника или сразу на точку.',
         'Yönetici “Başvurular” → “Şube açılışları” bölümünde çalışan veya şube başına miktarı belirler.'],
     ],
     images: [
-      { url: openingProducts, caption: ['Размер смены и отметки о наличии', 'Vardiya büyüklüğü ve hazır ürünler'] },
+      { url: openingProducts, caption: ['Ссылки на магазины над описанием товара', 'Ürün açıklamasının üstündeki mağaza bağlantıları'] },
       { url: openingInbox, caption: ['Заявки и список закупки у менеджера', 'Yöneticinin talepleri ve alışveriş listesi'] },
     ],
   },

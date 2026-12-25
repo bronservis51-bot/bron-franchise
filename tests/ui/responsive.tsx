@@ -34,8 +34,9 @@ const openings = qaParams.has('opening') ? [{
 }] : [];
 const kit = qaParams.has('kit') ? [
   { id: 'tool', name: qaParams.has('long') ? 'ДлинноеНазвание'.repeat(10) : 'Набор инструментов', quantity: '1', unit:'set', fixed:false,
+    description: qaParams.has('long') ? 'ДлинноеОписание'.repeat(33) : 'Для рабочего места сотрудника. Перед заказом сверьте состав набора и проверьте, какие инструменты уже есть.',
     links: ['https://shop.example.invalid/item', 'https://market.example.invalid/item'], revision: 1, archived: false, state:'needed', state_revision:0 },
-  { id: 'cloth', name:'Салфетки', quantity:'2', unit:'pack', fixed:true, links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
+  { id: 'cloth', name:'Салфетки', description:'Для ухода за рабочей поверхностью.', quantity:'2', unit:'pack', fixed:true, links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
 ] : [];
 let openingRead = false;
 if (!crypto.randomUUID) crypto.randomUUID = () => `00000000-0000-4000-8000-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
@@ -144,10 +145,10 @@ window.fetch = async (input, init) => {
       d.shift_revision++;
       return Response.json(null);
     }
-    if (name === 'opening_product_save' || name === 'opening_product_configure') {
+    if (name === 'opening_product_edit') {
       const b = JSON.parse(String(init?.body));
       const i = kit.find(i => i.id === b.p_id);
-      const data = {id:b.p_id, name:b.p_name, quantity:b.p_quantity, unit:b.p_unit, fixed:b.p_fixed, links:b.p_links, archived:b.p_archived, revision:b.p_revision+1};
+      const data = {id:b.p_id, name:b.p_name, description:b.p_description, quantity:b.p_quantity, unit:b.p_unit, fixed:b.p_fixed, links:b.p_links, archived:b.p_archived, revision:b.p_revision+1};
       if (i) Object.assign(i,data);
       else kit.push({...data,state:'needed',state_revision:0});
       return Response.json(null);
