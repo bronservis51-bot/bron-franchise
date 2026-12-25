@@ -230,7 +230,7 @@ function PartnerWorkspace({ id }: { id: string }) {
             {section.id === 'locations' && <>
               {mayManage && partner.status === 'active' && <OpeningRequests partner={partner.id} selected={params.get('opening')}
                 onSaved={location => setParams(changeParams(params, { opening: null, location }), { replace: true })} />}
-              {partner.preparation_stage && <PartnerLaunchPreview partner={partner.id} />}
+              {partner.preparation_stage && <PartnerLaunchPreview partner={partner.id} partnerName={partner.name} />}
               <DataState query={locs} skeleton={3} empty={rows => !rows.length && <EmptyState title="Точек пока нет" action={mayManage && addPoint} />}>
                 {rows => <>
                   <div className="row between partner-point-actions">

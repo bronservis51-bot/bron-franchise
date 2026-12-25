@@ -1,19 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ChevronRight, Hammer, ListOrdered, Package, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Hammer, ListOrdered, Package, Plus, RefreshCw } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { sections } from '../knowledge/api';
 import { initialSteps, outlineKey, outlineScope, useOutline, type Scope, type Content, type Outline, type Step } from './openingOutline';
 import { ProductCatalog, ProjectCatalog } from './OpeningProducts';
+import { OutlineUpdate, type Variant } from './OutlineUpdate';
 import './outline-editor.css';
 
 const variants = {first:'Первая точка',additional:'Новая заявка',repeat:'Повторный запуск'};
-type Variant = keyof typeof variants;
-type Props = {scope:Scope; point?:string; variant?:Variant; initialCatalog?:'island'|'purchase'};
+type Props = {scope:Scope; completed?:readonly string[]; point?:string; variant?:Variant; initialCatalog?:'island'|'purchase'};
 
-export function OutlineButton({scope=outlineScope(null),point,variant,initialCatalog,onDismiss}:Partial<Props> & {onDismiss?:()=>void}) {
+export function OutlineButton({scope=outlineScope(null),point,variant,initialCatalog,completed,onDismiss}:Partial<Props> & {onDismiss?:()=>void}) {
   const [open,setOpen] = useState(!!initialCatalog);
   const query = useOutline(scope,open);
   return <div>
@@ -21,7 +21,7 @@ export function OutlineButton({scope=outlineScope(null),point,variant,initialCat
       {scope.partner ? 'Изменить план точки' : 'План открытия'}
     </Button>
     {open && <DataState query={query}>{outline=><OutlineEditor scope={scope} point={point} variant={variant}
-      original={outline} initialCatalog={initialCatalog} close={()=>{ setOpen(false); onDismiss?.(); }} />}</DataState>}
+      original={outline} completed={completed} initialCatalog={initialCatalog} close={()=>{ setOpen(false); onDismiss?.(); }} />}</DataState>}
   </div>;
 }
 
@@ -38,7 +38,7 @@ function move<T>(rows:T[],index:number,delta:number) {
   return next;
 }
 
-function OutlineEditor({scope,point,variant,original,close,initialCatalog}:Props & {original:Outline;close:()=>void}) {
+function OutlineEditor({scope,point,variant,original,close,initialCatalog,completed}:Props & {original:Outline;close:()=>void}) {
   // Background refresh must not replace the draft or its expected revision.
   const [base] = useState(original);
   const source = base.steps ?? initialSteps;
@@ -62,6 +62,13 @@ function OutlineEditor({scope,point,variant,original,close,initialCatalog}:Props
     },
     onSettled:()=>client.invalidateQueries({queryKey:outlineKey(scope)}),
   });
+  const compare = useMutation({
+    networkMode:'always',
+    mutationFn:()=>Promise.all([
+      command<Outline>('opening_outline',scope),
+      command<Outline>('opening_outline',outlineScope(null)),
+    ]),
+  });
   const dirty = JSON.stringify(source)!==JSON.stringify(steps);
   const titleOf = (s:Step)=>s.id==='start' && variant && variant!=='first' ? s[variant]!.title : s.title;
   const invalid = steps.find(s=>!s.title.trim() || s.tasks.some(task=>!task.title.trim()) ||
@@ -78,6 +85,11 @@ function OutlineEditor({scope,point,variant,original,close,initialCatalog}:Props
     root.current?.focus({preventScroll:true});
   },[selected,catalog]);
 
+  if (!shared && point && variant && completed && compare.data) {
+    return <OutlineUpdate scope={scope} point={point} variant={variant} completed={completed}
+      current={compare.data[0]} shared={compare.data[1]} cancel={compare.reset} close={close} />;
+  }
+
   if (shared && catalog && (selected==='island' || selected==='purchase')) {
     return <ConfirmDialog open className="outline-dialog" title={selected==='island' ? 'Подрядчики' : 'Список закупки'}
       cancelLabel="К этапу" onClose={()=>showCatalog(false)}>
@@ -88,13 +100,18 @@ function OutlineEditor({scope,point,variant,original,close,initialCatalog}:Props
   }
 
   return <ConfirmDialog key={selected || 'plan'} open className="outline-dialog" title={step ? 'Этап плана' : shared ? 'Общий план открытия' : 'План точки'}
-    busy={save.isPending} error={save.error} dirty={dirty} onClose={close}
+    busy={save.isPending || compare.isPending} error={save.error ?? compare.error} dirty={dirty} onClose={close}
     confirmLabel="Сохранить план" disabled={!dirty || !!invalid} onConfirm={()=>save.mutate()}
     onBack={step ? ()=>select('') : undefined}>
-    <fieldset ref={root} tabIndex={-1} className="outline-body stack" disabled={save.isPending}>
-      <div className="outline-note">{shared ? 'Этот план получат только новые точки. У тех, кто уже готовится к открытию, ничего не изменится.'
+    <fieldset ref={root} tabIndex={-1} className="outline-body stack" disabled={save.isPending || compare.isPending}>
+      <div className="outline-note">{shared ? 'Новые точки получат этот план автоматически. Для уже начатых открытий его можно применить вручную.'
         : <>Изменения только для этой точки · <strong>{point}</strong></>}</div>
       {!step || !content ? <>
+        {!shared && point && variant && completed && (dirty ?
+          <span className="faint">Чтобы сравнить с общим планом, сначала сохраните или отмените правки.</span> :
+          <Button loading={compare.isPending} onClick={()=>compare.mutate()}>
+            <RefreshCw size={17} aria-hidden />Обновить по общему плану
+          </Button>)}
         <div className="outline-list">
           {steps.map((s,i)=><div className="outline-line" key={s.id}>
             <button type="button" className="outline-open" onClick={()=>select(s.id)}>

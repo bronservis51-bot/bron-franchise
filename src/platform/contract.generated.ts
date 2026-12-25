@@ -107,6 +107,7 @@ export const CONTRACT = {
   opening_contractor_save: { args: ['id', 'revision', 'name', 'links', 'archived', 'description', 'category', 'contacts'], returns: 'void' },
   opening_list: { args: ['partner'], returns: 'scalar' },
   opening_outline: { args: ['partner', 'request', 'cycle'], returns: 'scalar' },
+  opening_outline_apply: { args: ['partner', 'request', 'cycle', 'revision', 'shared_revision'], returns: 'void' },
   opening_outline_save: { args: ['partner', 'request', 'cycle', 'revision', 'steps'], returns: 'void' },
   opening_plan_change: { args: ['partner', 'request', 'cycle', 'revision', 'action', 'value'], returns: 'void' },
   opening_product_configure: { args: ['id', 'revision', 'name', 'quantity', 'unit', 'fixed', 'links', 'archived'], returns: 'void' },
