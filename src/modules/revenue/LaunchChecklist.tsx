@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { ArrowLeft, BookOpen, Check, ChevronRight, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
 import { steps, useOpeningPages } from './useOpeningPages';
-import { OpeningProducts, usePurchaseProgress } from './OpeningProducts';
+import { OpeningProducts, ProjectContractors, useCatalogProgress } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
 import { ActionError, Card, Checkbox, DataState, PageHeader } from '../../ui';
@@ -65,8 +65,9 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
   const stage = project?.stage;
   const available = groups.flatMap(group => [...group.ids]);
   const completed = new Set(project?.completed_task_ids);
-  const purchase = usePurchaseProgress(partner,pages.step ? null : project);
-  const allDone = purchase.total > 0 && purchase.ready === purchase.total && available.every(id => completed.has(id));
+  const {purchase,contractors,loaded} = useCatalogProgress(partner,pages.step ? null : project);
+  const allDone = purchase.total > 0 && purchase.ready === purchase.total &&
+    contractors.ready === contractors.total && available.every(id => completed.has(id));
   const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: !!pages.step && can('kb.read') });
   const path: { title: string; slug: string; ids: readonly TaskId[]; text?: string }[] = [
     {
@@ -110,6 +111,8 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
     },
   });
   const point = request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık');
+  if (pages.step === 'island' && pages.product && project)
+    return <ProjectContractors partner={partner} project={project} pages={pages} />;
   if (pages.category && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
   if (pages.step) {
     const index = steps.indexOf(pages.step);
@@ -135,6 +138,7 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
         {slug === 'zakupki' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
         {!!ids.length && <TaskList ids={ids} completed={completed} disabled={!project || change.isPending}
           onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
+        {field === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
         {deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
         {pages.step === 'finish' && project && <PlanDate partner={partner} project={project} />}
         {field && project && <PlanDate partner={partner} project={project} field={field} title={title} />}
@@ -164,11 +168,13 @@ export function LaunchPath({ partner, launch, request, firstPoint, tabs }: {
           const field = deadlineKeys[index - 1];
           const deadline = field && project?.plan?.deadlines[field];
           const isPurchase = field === 'purchase';
-          const total = isPurchase ? purchase.total : ids.length;
-          const count = isPurchase ? purchase.ready : ids.filter(id => completed.has(id)).length;
-          const done = index === 0 ? !!stage : total > 0 && count === total;
+          const isProject = field === 'island';
+          const total = isPurchase ? purchase.total : ids.length + (isProject ? contractors.total : 0);
+          const count = isPurchase ? purchase.ready :
+            ids.filter(id => completed.has(id)).length + (isProject ? contractors.ready : 0);
+          const done = index === 0 ? !!stage : total > 0 && count === total && (!isProject || loaded);
           const current = !done && (count > 0 || (index === 0 && !stage) || (index === 1 && !count && !!stage && stage !== 'opening_preparation'));
-          const status = (isPurchase ? total > 0 : count > 0 && !done) ? t(`${count} из ${total}`, `${count}/${total}`) : '';
+          const status = (isPurchase ? total > 0 : count > 0 && !done && (!isProject || loaded)) ? t(`${count} из ${total}`, `${count}/${total}`) : '';
           return <li key={steps[index]} data-current={current} data-done={done}>
             <Link className="launch-step" {...pages.stepLink(steps[index])}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
@@ -197,6 +203,7 @@ export function OpeningProgress({ partner, project, title }: { partner:string; p
         <strong>{t(title[0], title[1])}{deadline && ' · ' + formatDate(deadline)}</strong>
         {deadlineKeys[index] === 'purchase' && open && <OpeningProducts partner={partner} project={project} preview />}
         {!!ids.length && <TaskList ids={ids} completed={completed} />}
+        {deadlineKeys[index] === 'island' && open && <ProjectContractors partner={partner} project={project} preview />}
       </div>;
     })}
   </details>;

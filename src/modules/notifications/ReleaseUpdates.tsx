@@ -41,14 +41,14 @@ const updates: ReleaseUpdate[] = [
     changes: [
       ['Укажите число сотрудников в смене. Для каждого предусмотрено одно кресло. Плёнки подберёт команда франшизы.',
         'Vardiyadaki çalışan sayısını girin. Her çalışan için bir sandalye hesaplanır. Filmleri franchise ekibi seçer.'],
-      ['Откройте «Мебель» или «Рекламу», чтобы узнать, как заказать изготовление и где получить материалы.',
-        'Nasıl sipariş vereceğinizi ve dosyaları nereden alacağınızı öğrenmek için “Mobilya” veya “Reklam” sayfasını açın.'],
+      ['На этапе «Проект и монтаж» откройте «Мебель» или «Рекламу». Там вы найдёте инструкции для заказа у подрядчиков.',
+        'Yüklenicilere nasıl sipariş vereceğinizi öğrenmek için “Proje ve montaj” aşamasında “Mobilya” veya “Reklam” sayfasını açın.'],
       ['В «Заявках» → «Открытие точек» → «Список закупки» менеджер выбирает «Категории и порядок» и перемещает категории и товары стрелками.',
         'Yönetici “Başvurular” → “Şube açılışları” → “Alışveriş listesi” altında “Kategoriler ve sıralama” seçeneğini açarak kategorileri ve ürünleri oklarla sıralar.'],
     ],
     images: [
       { url: openingProducts, caption: ['Количество отмеченных товаров в каждой категории', 'Her kategoride işaretlenen ürün sayısı'] },
-      { url: openingFurniture, caption: ['Как заказать мебель и запросить материалы у менеджера', 'Mobilya siparişi ve yöneticiden dosya isteme'] },
+      { url: openingFurniture, caption: ['Мебель и реклама в разделе «Подрядчики»', '“Yükleniciler” bölümünde mobilya ve reklam'] },
     ],
   },
   {

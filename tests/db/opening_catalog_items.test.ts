@@ -4,9 +4,9 @@ import { createTestDb } from './harness';
 
 const owner = 'alpha.owner@demo.example.com', manager = 'fm@demo.example.com';
 const save = 'select opening_catalog_save($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)';
-type Item = {supply_mode:string; contractor_contacts:string; revision:number; id:string; name:string; category_id:string; quantity:string; fixed:boolean; unit:string|null;
+type Item = {supply_mode:string; contractor_contacts:string; revision:number; id:string; name:string; category_id:string|null; quantity:string; fixed:boolean; unit:string|null;
   state:string; description:string; links:string[]; sort_order:number};
-type Catalog = {items:Item[];categories:{id:string;name:string}[]};
+type Catalog = {items:Item[];contractors:Item[];categories:{id:string;name:string}[]};
 
 it('6.6–6.6.2 — общий список, независимое наличие, добавление ссылок и сохранность изменений', async () => {
   const db = await createTestDb();
@@ -15,15 +15,17 @@ it('6.6–6.6.2 — общий список, независимое наличи
     const request = crypto.randomUUID();
     await db.as(owner,'select opening_submit($1,$2,$3,$4,$5)',[partner,'Город','Центр','',request]);
     const catalog = async () => (await db.as<{data:Catalog}>(owner,'select opening_catalog($1,$2,null) as data',[partner,request]))[0].data;
-    const {items,categories} = await catalog();
-    expect(categories.map(c=>c.name)).toEqual(['Инструменты','Расходники','Оборудование','Рабочее место','Витрина и реклама','Хозяйственные товары']);
-    expect(items).toHaveLength(34);
-    expect(new Set(items.map(i=>i.name)).size).toBe(34);
+    const {items,contractors,categories} = await catalog();
+    expect(categories.map(c=>c.name)).toEqual(['Инструменты','Расходники','Оборудование','Рабочее место','Витрина','Хозяйственные товары']);
+    expect(items).toHaveLength(32);
+    expect(items.every(i=>i.supply_mode!=='contractor')).toBe(true);
+    expect(contractors.map(i=>i.name)).toEqual(['Мебель','Реклама']);
+    expect(new Set([...items,...contractors].map(i=>i.name)).size).toBe(34);
     for (const c of categories) {
       const positions = items.filter(i=>i.category_id===c.id).map(i=>i.sort_order).sort((a,b)=>a-b);
       expect(positions).toEqual(positions.map((_,n)=>n+1));
     }
-    for (const i of items) {
+    for (const i of [...items,...contractors]) {
       if (i.name!=='Видеонаблюдение') expect(i.links).toEqual([]);
       expect(i.fixed).toBe(i.name!=='Кресло для работы');
       if (i.supply_mode==='purchase') expect(i.quantity.length).toBeGreaterThan(0);
@@ -46,7 +48,7 @@ it('6.6–6.6.2 — общий список, независимое наличи
     expect(find('Мусорные пакеты').quantity).toBe('2 рулона');
     expect(find('Кресло для работы')).toMatchObject({quantity:'1',unit:'piece',fixed:false});
     for (const name of ['Мебель','Реклама']) {
-      expect(find(name)).toMatchObject({supply_mode:'contractor',quantity:'',unit:null,links:[]});
+      expect(contractors.find(i=>i.name===name)).toMatchObject({category_id:null,supply_mode:'contractor',quantity:'',unit:null,links:[]});
     }
     await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,tool.id,'ready']);
     const edit = (revision:number,links:string[]) => [tool.id,revision,tool.name,'3','piece',false,links,false,'Описание',tool.category_id];
@@ -59,6 +61,7 @@ it('6.6–6.6.2 — общий список, независимое наличи
     await db.db.exec(readFileSync('supabase/migrations/20261225220000_opening_catalog_items.sql','utf8'));
     const after = await catalog();
     expect(after.items).toHaveLength(items.length);
+    expect(after.contractors).toEqual(contractors);
     expect(after.items.find(i=>i.id===tool.id)).toMatchObject({state:'ready',links:urls,quantity:'3',fixed:false});
   } finally { await db.db.close(); }
 },180000);
@@ -69,12 +72,14 @@ it('6.6 — контакты и материалы подрядчика може
     const partner = (await db.admin<{id:string}>("select id from partner where code='ALPHA'"))[0].id;
     const request = crypto.randomUUID();
     await db.as(owner,'select opening_submit($1,$2,$3,$4,$5)',[partner,'Город','Центр','',request]);
-    const read = async () => (await db.as<{data:Catalog}>(owner,'select opening_catalog($1,$2,null) as data',[partner,request]))[0].data.items;
-    const items = await read();
-    const card = items.find(i=>i.name==='Реклама')!;
+    const read = async () => (await db.as<{data:Catalog}>(owner,'select opening_catalog($1,$2,null) as data',[partner,request]))[0].data;
+    const {items,contractors} = await read();
+    const card = contractors.find(i=>i.name==='Реклама')!;
     const cmd = 'select opening_contractor_save($1,$2,$3,$4,$5,$6,$7,$8)';
     const materials = ['https://design.example.invalid/mockup'];
     const args = [card.id,card.revision,card.name,materials,false,card.description,card.category_id,'Студия · тест'];
+    const managerData = async () => (await db.as<{data:Catalog}>(manager,'select opening_catalog(null,null,null) as data'))[0].data;
+    expect((await managerData()).contractors.map(i=>i.id)).toEqual(contractors.map(i=>i.id));
     await db.expectError(owner,cmd,'forbidden',args);
     await expect(db.as(null,cmd,args)).rejects.toThrow(/permission denied/);
     const claims = JSON.stringify({sub:await db.userId(manager),role:'authenticated',session_id:crypto.randomUUID()});
@@ -89,10 +94,20 @@ it('6.6 — контакты и материалы подрядчика може
     await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,card.id,'ready']);
     await db.as(manager,cmd,args);
     await db.expectError(manager,cmd,'version-conflict',args);
-    expect((await read()).find(i=>i.id===card.id)).toMatchObject({
+    expect((await read()).contractors.find(i=>i.id===card.id)).toMatchObject({
       state:'ready',links:materials,contractor_contacts:'Студия · тест',revision:card.revision+1,
     });
     await db.as(manager,cmd,[card.id,card.revision+1,card.name,[],false,card.description,card.category_id,'']);
-    expect((await read()).find(i=>i.id===card.id)).toMatchObject({state:'ready',links:[],contractor_contacts:''});
+    expect((await read()).contractors.find(i=>i.id===card.id)).toMatchObject({state:'ready',links:[],contractor_contacts:''});
+    await db.as(manager,cmd,[card.id,card.revision+2,card.name,[],true,card.description,null,'']);
+    expect((await read()).contractors.map(i=>i.name)).toEqual(['Мебель']);
+    expect((await managerData()).contractors).toHaveLength(2);
+    await db.as(manager,cmd,[card.id,card.revision+3,card.name,[],false,card.description,null,'']);
+    expect((await read()).contractors.find(i=>i.id===card.id)?.state).toBe('ready');
+    const ids = [crypto.randomUUID(),crypto.randomUUID()];
+    for (const id of ids) await db.as(manager,save,[id,0,id,'1','piece',true,materials,false,'Товар',null]);
+    await db.as(manager,'select opening_catalog_move($1,null,$2,$3,-1)',['product',ids,ids[1]]);
+    const ungrouped = (await read()).items.filter(i=>!i.category_id).sort((a,b)=>a.sort_order-b.sort_order);
+    expect(ungrouped.map(i=>i.id)).toEqual([ids[1],ids[0]]);
   } finally { await db.db.close(); }
 },180000);

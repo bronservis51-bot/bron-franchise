@@ -37,7 +37,7 @@
 .launch-path [data-current=true] .launch-number { color: var(--primary-text); background: var(--primary); border-color: var(--primary); }
 .launch-path [data-done=true] .launch-number { color: var(--success); background: var(--success-weak); border-color: transparent; }
 .launch-detail { min-width: 0; }
-.launch-detail .kit { margin-top: 0; }
+.launch-detail .kit:not(.kit-contractors) { margin-top: 0; }
 .launch-detail p { color: var(--text-2); margin: 0 0 8px; }
 .launch-detail .check input { flex: none; }
 .launch-links { display: flex; flex-wrap: wrap; gap: 0 16px; }

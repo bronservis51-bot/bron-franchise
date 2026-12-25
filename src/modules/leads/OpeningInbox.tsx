@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, Package } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Hammer, Package } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { formatDate, formatDateTime } from '../../platform/dates';
 import { DataState, Input, PageHeader } from '../../ui';
@@ -9,7 +9,7 @@ import { PARTNER_PREPARATION } from '../../ui/status';
 import { OpeningCard } from '../manager/OpeningRequests';
 import { useOpenings } from '../revenue/openings';
 import { openingActionKey } from '../revenue/OpeningPlan';
-import { ProductCatalog } from '../revenue/OpeningProducts';
+import { ProductCatalog, ProjectCatalog } from '../revenue/OpeningProducts';
 
 type Row = {
   id: string; partner_id: string; partner_name: string; city: string; place: string;
@@ -46,7 +46,8 @@ export function OpeningInbox({query, tabs}: {query: ReturnType<typeof useOpening
   const [params, setParams] = useSearchParams();
   const [search,setSearch] = useState('');
   const selected = params.get('opening');
-  const catalog = params.has('products');
+  const project = params.has('contractors');
+  const catalog = project || params.has('products');
   const filter = params.get('filter') || 'active';
   const base = root + (filter === 'active' ? '' : '&filter=' + filter);
   const matches = (query.data ?? []).filter(r => [r.city,r.place,r.partner_name].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
@@ -56,9 +57,10 @@ export function OpeningInbox({query, tabs}: {query: ReturnType<typeof useOpening
     {tabs}
     <div className="inbox-tools">
       {(selected || catalog) && <Link className="back-link" to={base}><ArrowLeft size={16} aria-hidden />К списку заявок</Link>}
+      {!catalog && <Link className="btn" to={base + '&contractors=1'}><Hammer size={17} aria-hidden />Проект и монтаж</Link>}
       {!catalog && <Link className="btn" to={base + '&products=1'}><Package size={17} aria-hidden />Список закупки</Link>}
     </div>
-    {catalog ? <ProductCatalog /> : <DataState query={query}>{rows => {
+    {project ? <ProjectCatalog /> : catalog ? <ProductCatalog /> : <DataState query={query}>{rows => {
       const row = rows.find(r => r.id === selected);
       if (selected) return row ? <Detail row={row} /> : <p>Заявка недоступна.</p>;
       return <>
