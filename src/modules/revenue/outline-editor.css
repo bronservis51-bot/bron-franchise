@@ -58,3 +58,12 @@
 .outline-resource:hover { border-color: var(--link); }
 .outline-catalog { overflow-wrap: anywhere; min-width: 0; }
 .outline-catalog > p { margin-top: 0; }
+
+.outline-update { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.outline-update :is(p, ul) { margin: 0; }
+.outline-update ul { padding-inline-start: 1.3em; }
+.outline-update li + li { margin-top: 6px; }
+.outline-update details { border-top: 1px solid var(--border); padding-top: 10px; }
+.outline-update summary { cursor: pointer; font-weight: 600; }
+.outline-update details[open] summary, .outline-update details ul { margin-bottom: 8px; }
+.outline-update details p { color: var(--text-2); font-size: var(--fs-s); }

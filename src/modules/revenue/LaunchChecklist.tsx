@@ -171,7 +171,7 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
   </>;
 }
 
-export function OpeningProgress({ partner, project, title }: { partner:string; project: Opening | Launch; title:string }) {
+export function OpeningProgress({ partner, project, title, partnerName }: { partner:string; project: Opening | Launch; title:string; partnerName?:string }) {
   const [open,setOpen] = useState(false);
   const { t } = useLocale();
   const completed = new Set(project.completed_task_ids);
@@ -180,8 +180,9 @@ export function OpeningProgress({ partner, project, title }: { partner:string; p
   const request = 'id' in project;
   const first = request ? !project.additional : !project.cycle;
   return <>
-    <OutlineButton scope={scope} variant={first ? 'first' : request ? 'additional' : 'repeat'}
-      point={request ? [project.city,project.place].filter(Boolean).join(' · ') : title} />
+    <OutlineButton key={JSON.stringify(scope)} scope={scope} completed={project.completed_task_ids}
+      variant={first ? 'first' : request ? 'additional' : 'repeat'}
+      point={request ? [project.city,project.place].filter(Boolean).join(' · ') : partnerName ?? title} />
     <details onToggle={event=>setOpen(event.currentTarget.open)}>
       <summary>{title}</summary>
       {open && <DataState query={query}>{outline=>visibleSteps(outline,first,request,t).map(({id,tasks,title,text,links}) => {
@@ -200,14 +201,14 @@ export function OpeningProgress({ partner, project, title }: { partner:string; p
   </>;
 }
 
-export function PartnerLaunchPreview({ partner }: { partner: string }) {
+export function PartnerLaunchPreview({ partner, partnerName }: { partner: string; partnerName:string }) {
   const { t } = useLocale();
   const query = usePartnerLaunch(partner);
   if (query.isLoading || query.data === null) return null;
   return <Card className="partner-launch-preview">
     <DataState query={query}>{launch => launch && <>
       <ManagerPlan partner={partner} project={launch} />
-      <OpeningProgress title={t('План подготовки', 'Hazırlık planı')} partner={partner} project={launch} />
+      <OpeningProgress title={t('План подготовки', 'Hazırlık planı')} partner={partner} partnerName={partnerName} project={launch} />
     </>}</DataState>
   </Card>;
 }

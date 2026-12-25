@@ -29,6 +29,18 @@ async function submit():Promise<Scope> {
 }
 const write=(scope:Scope,revision:string,steps:Step[])=>[...scope,revision,JSON.stringify(steps)];
 
+const apply='select public.opening_outline_apply($1,$2,$3,$4,$5)';
+async function comparison(scope:Scope) {
+  return [...scope,(await read(scope)).revision,(await read(shared)).revision];
+}
+
+it('2.6.5 — вручную вернуть исходный общий план до первой правки шаблона',async()=>{
+  const point=await submit();
+  await db.as(manager,save,write(point,(await read(point)).revision,template));
+  await db.as(manager,apply,await comparison(point));
+  expect((await read(point,owner)).steps).toBeNull();
+});
+
 it('2.6.5 — шаблон только для будущих заявок, отдельное редактирование с сохранением отметок и сроков',async()=>{
   const existing=await submit();
   const original=await read(existing,owner);
@@ -99,4 +111,70 @@ it('2.6.5 — доступ, отозванная сессия, проверка 
       {...extra,tasks:[...extra.tasks,...extra.tasks]},{...extra,tasks:[{id:'unknown',title:'Тест'}]}]){
     await db.expectError(manager,save,'validation',write(point,(await read(point)).revision,[...initialSteps.slice(0,-1),bad,initialSteps.at(-1)!]));
   }
+});
+
+it('2.6.5, 6.6 — ручное обновление одной заявки сохраняет отметки, закупку и сроки',async()=>{
+  await db.as(manager,save,write(shared,(await read(shared)).revision,template));
+  const point=await submit(), sibling=await submit();
+  const original=await read(point), untouched=await read(sibling);
+  const old=await comparison(point);
+  const task=extra.tasks[0];
+  const catalog=async()=>(await db.as<{data:{items:{id:string;state:string}[]}}>(owner,
+    'select opening_catalog($1,$2,$3) as data',point))[0].data.items;
+  const product=(await catalog())[0].id;
+  await db.as(owner,"select opening_product_mark($1,$2,null,$3,0,'ready')",[partner,point[1],product]);
+  await db.as(manager,date,[...point,0,extra.id,'2027-01-03']);
+  const next=structuredClone(template);
+  next.find(s=>s.id===extra.id)!.tasks=[{...task,id:crypto.randomUUID()}];
+  next.find(s=>s.id==='team')!.tasks.push({...task,title:'Осмотрите место'});
+  await db.as(manager,save,write(shared,old[4] as string,next));
+  await db.expectError(manager,apply,'version-conflict',old);
+  expect(await read(point)).toEqual(original);
+  const args=await comparison(point);
+  // A check made after the preview must also survive.
+  await db.as(owner,mark,[partner,point[1],0,task.id]);
+  await db.as(manager,apply,args);
+  const updated=await read(point,owner);
+  expect(updated.steps).toEqual(next);
+  expect(updated.revision).not.toBe(original.revision);
+  await db.expectError(manager,apply,'version-conflict',args);
+  await db.as(manager,apply,await comparison(point));
+  expect(await read(point)).toEqual(updated);
+  expect((await read(shared)).revision).toBe(args[4]);
+  const [{data}]=await db.as<{data:{requests:{id:string}[]}}>(owner,'select opening_list($1) as data',[partner]);
+  expect(data.requests.find(r=>r.id===point[1])).toMatchObject({completed_task_ids:[task.id],plan:{deadlines:{[extra.id]:'2027-01-03'}}});
+  expect((await catalog()).find(i=>i.id===product)?.state).toBe('ready');
+  await db.as(manager,save,write(shared,(await read(shared)).revision,initialSteps));
+  expect(await read(point)).toEqual(updated);
+  expect(await read(sibling)).toEqual(untouched);
+});
+
+it('2.6.5 — ручное обновление первой подготовки и защита сменившегося цикла',async()=>{
+  const [{id}]=await db.as<{id:string}>(manager,
+    "select partner_save_preparation(null,'Тест подготовки','RU',null,null,null,'active','contract_signed') as id");
+  const cycle:Scope=[id,null,0];
+  await db.as(manager,'select partner_launch_task_set_checked($1,$2,true,0)',[id,'location_options']);
+  await db.as(manager,save,write(cycle,(await read(cycle)).revision,template));
+  await db.as(manager,apply,await comparison(cycle));
+  expect((await read(cycle)).steps).toEqual((await read(shared)).steps);
+  expect(await db.as(manager,'select partner_launch_get($1) as data',[id])).toMatchObject([{data:{completed_task_ids:['location_options']}}]);
+  const args=await comparison(cycle);
+  await db.admin('update public.partner set launch_cycle=launch_cycle+1 where id=$1',[id]);
+  await db.expectError(manager,apply,'version-conflict',args);
+});
+
+it('2.6.5 — обновление требует сессии менеджера и ровно одной своей цели',async()=>{
+  const point=await submit();
+  const args=await comparison(point);
+  for(const actor of [owner,other]) await db.expectError(actor,apply,'forbidden',args);
+  await expect(db.as(null,apply,args)).rejects.toThrow(/permission denied/);
+  await db.expectError(manager,apply,'validation',[...shared,...args.slice(3)]);
+  await db.expectError(manager,apply,'validation',[partner,point[1],0,...args.slice(3)]);
+  await db.expectError(manager,apply,'not-found',[crypto.randomUUID(),...args.slice(1)]);
+  const claims=JSON.stringify({sub:await db.userId(manager),role:'authenticated',session_id:crypto.randomUUID()});
+  await expect(db.db.transaction(async tx=>{
+    await tx.query("select set_config('request.jwt.claims',$1,true)",[claims]);
+    await tx.exec('set local role authenticated');
+    await tx.query(apply,args);
+  })).rejects.toThrow('unauthenticated');
 });
