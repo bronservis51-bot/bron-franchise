@@ -21,11 +21,22 @@ type Draft = Omit<Product,'state' | 'state_revision' | 'sort_order'>;
 function hostname(url: string) {
   try { return new URL(url).hostname; } catch { return ''; }
 }
-function useProducts(partner: string | null, request: string | null, cycle: number | null) {
+function useProducts(partner: string | null, request: string | null, cycle: number | null, enabled=true) {
   return useQuery({
+    enabled,
     queryKey: [...key,partner,request,cycle], staleTime: 0, refetchInterval: 60_000, refetchOnWindowFocus: true,
     queryFn: () => command<Catalog<Product>>('opening_catalog', {partner,request,cycle}),
   });
+}
+
+function progressOf(items:Product[]) {
+  return {ready:items.filter(item => item.state === 'ready').length, total:items.length};
+}
+
+export function usePurchaseProgress(partner:string, project?:Launch | Opening | null) {
+  const request = project && 'id' in project ? project.id : null;
+  const catalog = useProducts(partner,request,project?.cycle ?? 0,!!project);
+  return progressOf(project && catalog.isSuccess ? catalog.data.items : []);
 }
 
 function ProductInfo({item, size, checked, onCheck, busy, link}: {
@@ -150,7 +161,7 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
   const other = t('Без категории','Kategorisiz');
   const scope = {partner,request,cycle};
   const progress = (rows:Product[]) => {
-    const ready = rows.filter(item => item.state === 'ready').length;
+    const {ready} = progressOf(rows);
     return <div className="kit-progress" role="status">{t(`В наличии · ${ready} из ${rows.length}`,`Hazır · ${ready}/${rows.length}`)}</div>;
   };
 
@@ -193,7 +204,7 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
         {groupProducts(catalog).map(({category,rows}) => {
           const id = category?.id ?? 'other';
           const name = category?.name ?? other;
-          const ready = rows.filter(item=>item.state==='ready').length;
+          const {ready} = progressOf(rows);
           if (pages) return <Link key={id} className="kit-category" {...pages.link(id)}>
             <strong>{name}</strong>
             <span data-complete={ready === rows.length}>{ready} / {rows.length}</span>

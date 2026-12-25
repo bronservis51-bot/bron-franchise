@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { LaunchPath } from '../../src/modules/revenue/LaunchChecklist';
+import { LaunchPath, OpeningProgress } from '../../src/modules/revenue/LaunchChecklist';
 import { OpeningTabs } from '../../src/modules/revenue/OpeningTabs';
 import type { Opening } from '../../src/modules/revenue/openings';
 
@@ -12,9 +12,12 @@ vi.mock('../../src/platform/session', () => ({
 
 const request: Opening = { id: 'one', city: 'Город', place: 'ТЦ «Парк»', note: '', stage: null, revision: 0, completed_task_ids: [] };
 
-function path(item?: Opening, step?:string) {
+function path(item?: Opening, step?:string, states?:string[]) {
   const client = new QueryClient();
   client.setQueryData(['kb', 'sections'], [{ id: 'supplies', slug: 'zakupki' }]);
+  if (states) client.setQueryData(['opening-products','qa','one',0],{
+    categories:[],items:states.map((state,n)=>({id:String(n),state,category_id:null,sort_order:n})),
+  });
   const search = step ? '/?opening='+(item?.id ?? 'legacy&cycle=0')+'&step='+step : '/';
   return renderToStaticMarkup(<MemoryRouter initialEntries={[search]}><QueryClientProvider client={client}>
     <LaunchPath partner="qa" request={item} firstPoint={!item} />
@@ -45,7 +48,8 @@ describe('Путь до открытия', () => {
     const purchase = path(request,'purchase');
     expect(purchase).toContain('href="/kb/s/supplies"');
     expect(purchase).toContain('href="/order"');
-    expect(purchase).toContain('Сверьте список с тем, что уже есть');
+    expect(purchase).not.toMatch(/Сверьте список|Проверьте комплектность|type="checkbox"|<fieldset/);
+    expect(purchase).toContain('Указать срок');
     expect(purchase).not.toContain('условия монтажа');
     expect(path(request,'location')).toContain('условия монтажа');
     expect(path(undefined,'location')).toContain('disabled=""');
@@ -61,6 +65,22 @@ describe('Путь до открытия', () => {
     expect(path(item,'island').match(/checked=""/g)).toHaveLength(1);
     expect(path(item,'team')).not.toContain('checked=""');
     expect(['location','island','purchase','team'].map(step =>
-      path(item,step).match(/type="checkbox"/g)?.length)).toEqual([3,3,2,2]);
+      path(item,step).match(/type="checkbox"/g)?.length ?? 0)).toEqual([3,3,0,2]);
+  });
+  it('6.6 — считает наличие по товарам этой заявки и игнорирует прежние общие отметки', () => {
+    const item:Opening = {...request,completed_task_ids:[
+      'location_requirements','location_options','location_review','island_brief','island_design',
+      'island_installed','launch_learning','team_ready',
+    ]};
+    const legacy = {...item,completed_task_ids:[...item.completed_task_ids,'purchase_list','kit_received']} as Opening;
+    const partial = path(legacy,undefined,['ready','ordered','needed']);
+    expect(partial).toContain('1 из 3');
+    expect(partial).not.toContain('Подготовка отмечена');
+    expect(path(item,undefined,['ready'])).toContain('Подготовка отмечена');
+    expect(path(item,undefined,[])).not.toContain('Подготовка отмечена');
+    expect(path({...item,id:'two'},undefined,['ready'])).not.toContain('Подготовка отмечена');
+    const preview = renderToStaticMarkup(<OpeningProgress partner="qa" project={legacy} title="План" />);
+    expect(preview).not.toMatch(/Сверьте список|Проверьте комплектность/);
+    expect(preview.match(/type="checkbox"/g)).toHaveLength(8);
   });
 });

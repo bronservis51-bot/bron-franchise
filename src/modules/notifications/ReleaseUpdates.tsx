@@ -36,8 +36,8 @@ const updates: ReleaseUpdate[] = [
     id: 'opening-products',
     emoji: '📦',
     title: ['Закупка к открытию', 'Açılış için alışveriş'],
-    description: ['Сначала видны категории и количество готовых позиций. У каждой категории и каждого товара своя страница.',
-      'Önce kategorileri ve hazır ürün sayılarını görürsünüz. Her kategori ve ürün ayrı bir sayfada açılır.'],
+    description: ['В плане открытия видно, сколько товаров уже есть на точке. Отмечайте товары прямо в категории или в карточке.',
+      'Açılış planında şubede kaç ürünün hazır olduğunu görebilirsiniz. Ürünleri kategoride veya ürün sayfasında işaretleyin.'],
     changes: [
       ['В начальном списке 34 позиции. Количества указаны на точку и не зависят от размера смены.',
         'Başlangıç listesinde 34 kalem var. Miktarlar şube başınadır ve vardiyadaki çalışan sayısına göre değişmez.'],
