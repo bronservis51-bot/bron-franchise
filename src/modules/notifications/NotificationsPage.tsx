@@ -334,7 +334,7 @@ export function NotificationsPage() {
       <div className="notification-section-heading"><h2>{t('Открытие точек', 'Şube açılışları')}</h2></div>
       <div className="notification-list">
         {openings.map(item => <Link key={item.id} className="notification-card notification-event"
-          to={`/partners/${item.partner_id}?section=locations&opening=${item.id}`}
+          to={`/leads?tab=openings&opening=${item.id}`}
           onClick={() => { if (item.unread && userId) markOpening.mutate({ account: userId, id: item.id }); }}>
           <EventCardContents emoji="🏪" title={t('Заявка на открытие точки', 'Şube açılış talebi')} unread={item.unread}
             description={[item.partner_name, item.city, item.place].filter(Boolean).join(' · ')} />

@@ -12,6 +12,8 @@ import staffShiftHome from './assets/staff-shift-home.webp';
 import staffHistory from './assets/staff-shift-history.webp';
 import savedShiftRevenue from './assets/staff-saved-shift-revenue.webp';
 
+import openingProducts from './assets/opening-products.png';
+import openingInbox from './assets/opening-inbox.png';
 import openingTabs from './assets/opening-tabs.png';
 import openingPlan from './assets/opening-plan.png';
 import approvedManager from './assets/approved-manager.webp';
@@ -30,6 +32,25 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'opening-products',
+    emoji: '📦',
+    title: ['Закупка к открытию', 'Açılış için alışveriş'],
+    description: ['В плане точки можно выбрать магазин и отметить, какие товары уже есть.',
+      'Şube planında mağaza seçebilir ve hazır ürünleri işaretleyebilirsiniz.'],
+    changes: [
+      ['Раскройте «Закупка материалов и инструментов». Под товаром выберите ссылку на магазин.',
+        '“Malzeme ve alet alımı” aşamasını açıp ürünün altından bir mağaza seçin.'],
+      ['У каждой точки свои отметки «Нужно купить», «Заказано» и «Есть».',
+        'Her şubede “Alınacak”, “Sipariş verildi” ve “Hazır” durumları ayrı tutulur.'],
+      ['Менеджер ведёт заявки и обновляет ссылки в разделе «Заявки» → «Открытие точек».',
+        'Yönetici “Başvurular” → “Şube açılışları” bölümünde talepleri yönetir ve bağlantıları günceller.'],
+    ],
+    images: [
+      { url: openingProducts, caption: ['Магазины и статус каждого товара', 'Her ürün için mağazalar ve durum'] },
+      { url: openingInbox, caption: ['Заявки и список закупки у менеджера', 'Yöneticinin talepleri ve alışveriş listesi'] },
+    ],
+  },
   {
     id: 'opening-requests',
     emoji: '🏪',

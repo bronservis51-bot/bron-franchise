@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { BookOpen, Check, ChevronDown, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
+import { OpeningProducts } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
 import { ActionError, Card, Checkbox, DataState, PageHeader } from '../../ui';
@@ -18,7 +20,7 @@ const tasks = {
   island_brief: ['Передайте подрядчику данные площадки', 'Yer bilgilerini yükleniciye iletin'],
   island_design: ['Согласуйте проект островка', 'Stand projesini onaylayın'],
   island_installed: ['Примите готовый островок после монтажа', 'Montajdan sonra standı teslim alın'],
-  purchase_list: ['Составьте список для закупки', 'Alışveriş listesi hazırlayın'],
+  purchase_list: ['Сверьте список с тем, что уже есть', 'Listeyi elinizdekilerle karşılaştırın'],
   kit_received: ['Проверьте комплектность поставки', 'Teslimatı kontrol edin'],
   launch_learning: ['Изучите материалы по открытию', 'Açılış içeriklerini inceleyin'],
   team_ready: ['Определите, кто выйдет в первую смену', 'İlk vardiyada kimin çalışacağını belirleyin'],
@@ -58,6 +60,7 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
   const { t, locale } = useLocale();
   const { can } = useSession();
   const client = useQueryClient();
+  const [showProducts,setShowProducts] = useState(false);
   const project = request ?? launch;
   const stage = project?.stage;
   const available = groups.flatMap(group => [...group.ids]);
@@ -124,7 +127,7 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
           const section = kbSections.data?.find(item => item.slug === slug);
           const status = count && !done ? t(`${count} из ${ids.length}`, `${count}/${ids.length}`) : '';
           return <li key={slug + index} data-current={current} data-done={done}>
-            <details>
+            <details onToggle={slug === 'zakupki' ? event => setShowProducts(event.currentTarget.open) : undefined}>
               <summary>
                 <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
                 <span className="launch-label">{title}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
@@ -139,6 +142,7 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
                 {index === 0 && request?.additional && <p>{request.plan?.fee_paid
                   ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
                   : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
+                {slug === 'zakupki' && showProducts && project && <OpeningProducts key={request?.id ?? project.cycle} partner={partner} project={project} />}
                 {!!ids.length && <TaskList ids={ids} completed={completed} disabled={!project || change.isPending}
                   onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
                 {field && project && <PlanDate partner={partner} project={project} field={field} title={title} />}
@@ -162,16 +166,21 @@ export function LaunchPath({ partner, launch, request, firstPoint }: {
   </>;
 }
 
-export function OpeningProgress({ project }: { project: Opening | Launch }) {
+export function OpeningProgress({ partner, project, title }: { partner:string; project: Opening | Launch; title:string }) {
+  const [open,setOpen] = useState(false);
   const { t } = useLocale();
   const completed = new Set(project.completed_task_ids);
-  return <>{groups.map(({ids,title}, index) => {
-    const deadline = project.plan?.deadlines[deadlineKeys[index]];
-    return <div key={index}>
-      <strong>{t(title[0], title[1])}{deadline && ' · ' + formatDate(deadline)}</strong>
-      <TaskList ids={ids} completed={completed} />
-    </div>;
-  })}</>;
+  return <details onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>{title}</summary>
+    {groups.map(({ids,title}, index) => {
+      const deadline = project.plan?.deadlines[deadlineKeys[index]];
+      return <div key={index}>
+        <strong>{t(title[0], title[1])}{deadline && ' · ' + formatDate(deadline)}</strong>
+        {deadlineKeys[index] === 'purchase' && open && <OpeningProducts partner={partner} project={project} preview />}
+        <TaskList ids={ids} completed={completed} />
+      </div>;
+    })}
+  </details>;
 }
 
 export function PartnerLaunchPreview({ partner }: { partner: string }) {
@@ -181,10 +190,7 @@ export function PartnerLaunchPreview({ partner }: { partner: string }) {
   return <Card className="partner-launch-preview">
     <DataState query={query}>{launch => launch && <>
       <ManagerPlan partner={partner} project={launch} />
-      <details>
-        <summary>{t('План подготовки', 'Hazırlık planı')}</summary>
-        <OpeningProgress project={launch} />
-      </details>
+      <OpeningProgress title={t('План подготовки', 'Hazırlık planı')} partner={partner} project={launch} />
     </>}</DataState>
   </Card>;
 }

@@ -1,3 +1,4 @@
+import { useNotificationFeed } from '../modules/notifications/api';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -264,7 +265,8 @@ export function Shell() {
   const kbCount = can('kb.edit') ? inbox.data?.unanswered ?? 0 : inbox.data?.new_answers ?? 0;
   const leads = useQuery({ queryKey: ['leads', 'inbox'], enabled: access.network && loc.pathname !== '/leads', staleTime: 120_000, refetchInterval: 120_000, queryFn: () => command<number>('lead_inbox') });
   const learning = useQuery({queryKey:['learning','notice',scopeRevision],enabled:access.learning,queryFn:()=>command<{new_day:boolean}>('learning_notice'),staleTime:60_000,refetchInterval:60_000});
-  const leadCount = leads.data ?? 0;
+  const { feed } = useNotificationFeed();
+  const leadCount = (leads.data ?? 0) + (access.network ? feed.data?.opening_notices?.length ?? 0 : 0);
   // Фокус на основное содержимое при смене экрана — для экранных дикторов
   useEffect(() => {
     const main = mainRef.current;

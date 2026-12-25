@@ -45,6 +45,6 @@ describe('Путь до открытия', () => {
     expect(html.match(/type="checkbox"/g)).toHaveLength(10);
     expect(html.match(/checked=""/g)).toHaveLength(1);
     expect(html).toContain('Выбор места');
-    expect(html).toContain('Составьте список для закупки');
+    expect(html).toContain('Сверьте список с тем, что уже есть');
   });
 });
