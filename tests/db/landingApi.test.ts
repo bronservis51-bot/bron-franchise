@@ -136,6 +136,54 @@ it('1.7: bounded pages with tied timestamps and stable cursors, invalid payloads
   expect((await call('/'+l.id,'PATCH',{note:'x'.repeat(17000)},l.updated_at)).code).toBe(413);
 });
 
+it('1.7: webhook leases, retry, no contact data, revoke and continued intake',async()=>{
+  const worker=randomBytes(32).toString('hex');
+  const hash=createHash('sha256').update(worker).digest('hex');
+  const api=async(sql:string,params:unknown[],auth=token,delivery=worker)=>t.db.transaction(async tx=>{
+    await tx.query("select set_config('request.headers',$1,true)",[JSON.stringify({'x-bron-leads-key':auth,'x-bron-delivery':delivery})]);
+    await tx.exec('set local role anon');
+    return (await tx.query<{r:any}>('select public.'+sql+' r',params)).rows[0].r;
+  });
+  const hook=(action:string,auth=token)=>api('lead_hook_v1($1,$2,$3)',[action,'https://example.org/hook',hash],auth);
+  const poll=(lease:string|null=null,success:boolean|null=null,key=worker)=>api('lead_delivery_v1($1,$2)',[lease,success],'',key);
+  await expect(hook('set','')).rejects.toThrow('unauthenticated');
+  expect((await hook('set')).enabled).toBe(true);
+  await submit(form.phone);
+  expect(await poll(null,null,token)).toBeNull();
+  const first=await poll();
+  expect(first.event.type).toBe('lead.created');
+  expect(Object.keys(first.event).sort()).toEqual(['id','lead_id','occurred_at','type']);
+  expect(await poll()).toBeNull();
+  await poll(first.lease,false);
+  expect(await poll()).toBeNull();
+  await t.admin("update app_private.candidate_delivery set available_at=now()");
+  const retry=await poll();
+  expect(retry.event.id).toBe(first.event.id);
+  await poll(first.lease,true);
+  expect((await hook('status')).pending).toBe(1);
+  await poll(retry.lease,true);
+  const id=randomUUID();
+  const manual=await direct({action:'create',id,patch:{name:'Тест'}}) as Card;
+  const created=await poll();
+  expect(created.event).toMatchObject({lead_id:id,type:'lead.created'});
+  await poll(created.lease,true);
+  expect(await poll()).toBeNull();
+  const updated=await direct({action:'edit',id,expected:manual.updated_at,patch:{status:'meeting'}}) as Card;
+  expect((await poll()).event.type).toBe('lead.updated');
+  const trashed=await direct({action:'trash',id,expected:updated.updated_at}) as Card;
+  expect((await poll()).event.type).toBe('lead.trashed');
+  await direct({action:'restore',id,expected:trashed.updated_at});
+  expect((await poll()).event.type).toBe('lead.restored');
+  await hook('delete');
+  expect(await poll()).toBeNull();
+  await hook('set');
+  await submit('+00000000678');
+  await manage('revoke',null,(await manage('status'))[0].r.id);
+  expect(await poll()).toBeNull();
+  expect((await t.admin('select * from app_private.candidate_delivery')).length).toBe(0);
+  expect(await submit('+00000000999')).toEqual([{result:{ok:true}}]);
+});
+
 it('1.7: checks the actual API credential, manager authority, expiry and immediate revocation',async()=>{
   for(const key of [null,'','0'.repeat(64),digest]) await expect(direct({action:'list'},key)).rejects.toThrow('unauthenticated');
   const status=(await manage('status'))[0].r;

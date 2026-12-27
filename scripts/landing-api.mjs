@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/;
 const ERRORS = new Map([
+  ['body-too-large',413],
   ['unauthenticated',401], ['rate-limited',429], ['idempotency-conflict',409], ['validation', 400], ['not-found', 404], ['version-conflict', 409], ['transition-not-allowed', 409],
 ]);
 const ROOT = '/v1/leads';
@@ -15,13 +16,13 @@ function validKey(header, key) {
   return timingSafeEqual(createHash('sha256').update(header.slice(7)).digest(), Buffer.from(key.sha256,'hex'));
 }
 
-async function body(req) {
+export async function body(req) {
   if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) return;
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BYTES) return;
+    if (size > MAX_BYTES) throw Object.assign(Error('body-too-large'),{code:'P0001'});
     chunks.push(chunk);
   }
   try {
@@ -32,19 +33,36 @@ async function body(req) {
 
 export function landingServer(repo, readKey, {perMinute=120}={}) {
   let start = Date.now(), used = 0;
-  const server = createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192}, async (req, res) => {
+  const server = createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192}, leadHandler(req=>{
+    if (!validKey(req.headers.authorization, readKey())) return null;
+    if (Date.now()-start >= 60000) { start=Date.now(); used=0; }
+    if (++used > perMinute) throw Object.assign(Error('rate-limited'),{code:'P0001'});
+    return repo;
+  }));
+  server.maxConnections = 32;
+  return server;
+}
+
+export function leadHandler(resolve) {
+  return async (req, res) => {
     const send = (status, data) => {
+      if (status===429) res.setHeader('Retry-After','60');
+      if (status===401) res.setHeader('WWW-Authenticate','Bearer');
+      if (status===200 && data?.updated_at) res.setHeader('ETag','"'+data.updated_at+'"');
       res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
         'X-Content-Type-Options':'nosniff'});
       res.end(JSON.stringify(data));
     };
     const error = (code, message) => send(code,{error:message});
     try {
-      if (!validKey(req.headers.authorization, readKey())) return error(401,'unauthorized');
-      if (Date.now()-start >= 60000) { start=Date.now(); used=0; }
-      if (++used > perMinute) return error(429,'rate-limited');
+      const repo=resolve(req);
+      if (!repo) return error(401,'unauthorized');
       if (Number(req.headers['content-length']) > MAX_BYTES) return error(413,'body-too-large');
       const [path, ...query] = req.url.split('?');
+      if (path==='/v1/webhook' && repo.webhook && !query.length) {
+        if (!['GET','DELETE','PUT'].includes(req.method)) return error(405,'method-not-allowed');
+        return send(200,await repo.webhook(req.method,req.method==='PUT'?await body(req):undefined));
+      }
       if (req.method==='POST' && path===ROOT && !query.length) {
         const id=req.headers['idempotency-key'];
         const patch=await body(req);
@@ -90,7 +108,5 @@ export function landingServer(repo, readKey, {perMinute=120}={}) {
       if (['22007','22008','22021','22P05','22P02'].includes(e.code)) return error(400,'validation');
       return error(503,'unavailable');
     }
-  });
-  server.maxConnections = 32;
-  return server;
+  };
 }

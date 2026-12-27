@@ -5,6 +5,8 @@ import { Button } from './index';
 import './credentials.css';
 
 const copyLabels = {
+  signature: {action:['Скопировать секрет','Sırrı kopyala'] as const, success:['Секрет скопирован','Sır kopyalandı'] as const},
+  docs: {action:['Скопировать ссылку','Bağlantıyı kopyala'] as const, success:['Ссылка скопирована','Bağlantı kopyalandı'] as const},
   apiKey: { action: ['Скопировать ключ', 'Anahtarı kopyala'] as const, success: ['Ключ скопирован', 'Anahtar kopyalandı'] as const },
   login: { action: ['Скопировать логин', 'Giriş numarasını kopyala'] as const, success: ['Логин скопирован', 'Giriş numarası kopyalandı'] as const },
   password: { action: ['Скопировать пароль', 'Parolayı kopyala'] as const, success: ['Пароль скопирован', 'Parola kopyalandı'] as const },

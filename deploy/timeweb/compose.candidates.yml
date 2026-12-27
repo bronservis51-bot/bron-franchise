@@ -1,0 +1,27 @@
+# Separate project, no host ports, no database network, no application secrets.
+services:
+  candidates:
+    image: bron-candidates:${BRON_RELEASE_SHA:?Use the verified release SHA}
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    init: true
+    cpus: 0.35
+    mem_limit: 192m
+    pids_limit: 48
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - /etc/bron-candidates:/run/bron:ro
+    networks:
+      edge:
+        aliases: [bron-candidates]
+    logging:
+      driver: local
+      options:
+        max-size: "2m"
+        max-file: "2"
+networks:
+  edge:
+    external: true
+    name: ${BRON_EDGE_NETWORK:?Verify the network shared with Caddy}

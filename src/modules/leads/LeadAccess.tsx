@@ -5,16 +5,26 @@ import {formatDateTime} from '../../platform/dates';
 import {Button, Checkbox, ConfirmDialog, Field, Input} from '../../ui';
 import {CopyCredential} from '../../ui/CredentialFields';
 import {useToast} from '../../ui/toast';
+import {LeadWebhook} from './LeadWebhook';
 import {createLeadKey} from './leadKey';
 
 type Access = {id:string|null; enabled:boolean; expires_at:string|null};
 const manage = (action:'status'|'enable'|'revoke',code:string|null=null,expected:string|null=null) =>
   command<Access>('lead_api_manage',{action,code,expected_id:expected});
 
-function Kit() {
-  return <div>
-    <a href={import.meta.env.BASE_URL+'BronService-Candidates-API-1.2.zip'} download>Скачать комплект API (ZIP)</a>
-    <p className="account-issued-hint">Инструкция, примеры и тренажёр с вымышленными заявками. В архиве нет ключа.</p>
+function ApiLinks() {
+  const docs='https://api.bronservis.ru/docs/';
+  return <div style={{overflowWrap:'anywhere'}}>
+    <strong>Адрес API</strong>
+    <div className="mono">https://api.bronservis.ru/v1</div>
+    <div className="row"><a href={docs} target="_blank" rel="noreferrer">Документация</a>
+      <CopyCredential kind="docs" value={docs} compact /></div>
+    <a href={docs+'#sandbox'} target="_blank" rel="noreferrer">Открыть песочницу</a>
+    <p className="account-issued-hint">Для проверки на вымышленных заявках рабочий ключ не нужен.</p>
+    <details><summary>Для разработчика</summary>
+      <p><a href="https://api.bronservis.ru/openapi.json" target="_blank" rel="noreferrer">OpenAPI</a></p>
+      <a href={import.meta.env.BASE_URL+'BronService-Candidates-API-1.2.zip'} download>Локальные примеры (ZIP)</a>
+    </details>
   </div>;
 }
 
@@ -61,7 +71,8 @@ export function LeadAccess({close}:{close:()=>void}) {
         <Button size="sm" variant="ghost" onClick={()=>setVisible(!visible)}>{visible?'Скрыть':'Показать'}</Button>
       </div>
       <div>Ключ действует до {formatDateTime(issued.until)}. Сохраните его в хранилище секретов вашей системы. Не отправляйте в чат или ИИ.</div>
-      <Kit />
+      <ApiLinks />
+      <LeadWebhook issuedKey={issued.secret} />
     </div>
   </ConfirmDialog>;
 
@@ -71,8 +82,9 @@ export function LeadAccess({close}:{close:()=>void}) {
     busy={save.isPending} error={state.error??save.error} onConfirm={()=>save.mutate()}>
     {state.isLoading && <p>Проверяем подключение…</p>}
     {current && <div className="account-issued-content">
-      <Kit />
+      <ApiLinks />
       {active ? <>
+        <LeadWebhook />
         <strong>Ключ действует до {formatDateTime(current.expires_at!)}.</strong>
         <div>Для замены отзовите ключ и создайте новый. После отзыва система продаж потеряет доступ. Внесённые изменения сохранятся.</div>
       </> : <>

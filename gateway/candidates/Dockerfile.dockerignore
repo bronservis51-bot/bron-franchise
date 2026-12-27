@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!scripts/landing-api.mjs
+!docs/landing-api/client.mjs
+!docs/landing-api/synthetic.mjs
+!docs/landing-api/openapi.json
+!gateway/candidates/*.mjs
+!gateway/candidates/docs.js
+!gateway/candidates/index.html

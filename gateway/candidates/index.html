@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API кандидатов · Бронь Сервис</title>
+<link rel="stylesheet" href="/docs/swagger-ui.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7fb;color:#192034;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header{background:#152445;color:white}header>div,main,#swagger-ui{width:min(100%,1080px);padding:22px;margin:auto}
+header>div,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.15;letter-spacing:-.03em}h2{font-size:21px}
+header a{color:white}a{color:#284db2}button{font:inherit;cursor:pointer}
+nav{justify-content:flex-start}nav button{background:#2652c2;color:white;border:0;border-radius:10px;padding:12px 16px}
+section{margin:18px 0;padding:16px 22px;background:#fff;border:1px solid #dfe4f1;border-radius:16px}
+section p:first-child{margin-top:0}section p:last-child{margin-bottom:0}
+code,pre{font:14px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere}pre{background:#edf1fc;padding:14px;border-radius:8px}
+summary{cursor:pointer;font-weight:650}#swagger-ui{padding:0 6px 40px;overflow-x:auto}
+.swagger-ui .info,.swagger-ui .scheme-container,.swagger-ui .auth-wrapper{display:none}
+.swagger-ui .opblock .opblock-summary{flex-wrap:wrap}.swagger-ui .opblock .opblock-summary-path{min-width:0;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:620px){.swagger-ui .opblock .opblock-summary-description{width:100%;flex-basis:100%}.swagger-ui .opblock .opblock-summary-path{font-size:12px}.swagger-ui .wrapper{padding:0 8px}main{padding:14px}section{padding:14px}}
+</style></head>
+<body><header><div><strong>Бронь Сервис · API v1</strong><a href="/openapi.json">Спецификация OpenAPI</a></div></header>
+<main><h1>Заявки кандидатов</h1>
+<p>Для работы с оригиналами создайте ключ в кабинете менеджера в разделе «Заявки» → «Кандидаты» → «Доступ к API». Передавайте его только со своего сервера. Здесь рабочий ключ не нужен.</p>
+<pre>GET https://api.bronservis.ru/v1/leads?view=all
+Authorization: Bearer &lt;ключ&gt;</pre>
+<section id="sandbox"><h2>Песочница</h2>
+<p>Данные вымышлены. Каждый запуск создаёт отдельную сессию на 30 минут. Для проверки своего кода скопируйте тестовый ключ или вызовите <code>POST /sandbox/session</code>. Не вводите реальные контакты.</p>
+<nav><button id="start">Запустить песочницу</button><button id="copy" hidden>Скопировать тестовый ключ</button></nav>
+<p role="status" id="status"></p><code id="value" hidden></code>
+<p>Адрес для тестов — <code>https://api.bronservis.ru/sandbox/v1</code>. После запуска выберите метод ниже и нажмите Try it out → Execute. Сначала получите список через GET /v1/leads.</p>
+</section>
+<section><details><summary>Как синхронизировать заявки и менять статусы</summary>
+<p>Читайте <code>GET /v1/leads?view=all&amp;limit=50</code>. Сохраняйте курсор после обработки страницы. Передайте его в параметре cursor со следующим запросом. Пустая страница означает, что новых изменений пока нет. Периодически перечитывайте список и корзину с начала, в том числе для повторных обращений.</p>
+<p>Для создания укажите новый UUID в Idempotency-Key. При повторе отправьте тот же UUID и тело. Для изменения, удаления в корзину и восстановления передавайте строку updated_at в двойных кавычках в If-Match. При 409 перечитайте запись. Нельзя удалить карточку навсегда.</p>
+<pre>PATCH /v1/leads/{id}
+If-Match: "2026-12-27T09:00:00.123456+00:00"
+Content-Type: application/json
+
+{"status":"call_back","note":"Перезвонить завтра"}</pre>
+<p>Можно выполнять до 120 запросов в минуту с одного IP. При 429 подождите минуту. При 503 проверьте состояние последней записи перед повтором.</p></details></section>
+<section><details><summary>Вебхуки и проверка подписи</summary>
+<p>Отправьте PUT /v1/webhook с адресом вашего обработчика на публичном HTTPS-домене с IPv4, без порта, параметров и паролей. Сохраните signing_secret сразу. Замена адреса очищает очередь и меняет секрет. DELETE /v1/webhook отключает отправку. В песочнице события видны в GET /v1/webhook и никуда не отправляются.</p>
+<pre>{"url":"https://example.org/candidates"}</pre>
+<p>Наш POST содержит id события, lead_id, occurred_at и type. Возможны lead.created, lead.updated, lead.trashed, lead.restored и lead.recontacted. Получите актуальную карточку через GET /v1/leads/{id}. Порядок событий может меняться.</p>
+<p>Проверьте X-Bron-Timestamp в секундах с допустимым отклонением 5 минут. X-Bron-Signature должен совпасть с префиксом sha256= и HMAC-SHA256 в hex. Ключ — signing_secret как строка UTF-8. Сообщение — текст времени из заголовка, точка и исходные байты тела. Сравнивайте подписи за постоянное время. Исключайте дубли по id.</p>
+<p>Ответьте кодом 2xx за 5 секунд. После ошибки повторы идут с растущей задержкой до 10 попыток. Состояние очереди доступно через GET /v1/webhook. При отзыве ключа оформите подписку заново.</p></details></section>
+<h2>Методы API</h2><p>Интерактивные запросы доступны только в песочнице.</p></main>
+<div id="swagger-ui"></div><script src="/docs/swagger-ui-bundle.js"></script><script src="/docs/docs.js"></script></body></html>
