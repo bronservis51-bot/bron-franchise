@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
+import { landingKitPlugin } from './scripts/landing-kit.ts';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import type { Plugin } from 'vite';
@@ -44,6 +45,7 @@ export default defineConfig(({ mode }) => {
     server: { allowedHosts: ['terminal.local'] }, // exact internal browser QA host; production build is unaffected
     plugins: [
       react(),
+      landingKitPlugin(env),
       { name: 'bron-release-version', generateBundle() { this.emitFile({ type: 'asset', fileName: 'app-version.json', source: JSON.stringify({ build: buildTime }) }); } },
       cspPlugin(env.VITE_SUPABASE_URL ?? '', Boolean(googleDriveClientId(env.VITE_GOOGLE_DRIVE_CLIENT_ID))),
       VitePWA({
