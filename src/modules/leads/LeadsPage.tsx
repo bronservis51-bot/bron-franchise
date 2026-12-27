@@ -10,6 +10,7 @@ import { COLUMNS, columnFor, groupLeads, readiness, readinessKey, type Readiness
 import { canonicalLeadPhone, parseLeadContact } from './contact';
 import { LeadPartnerDialog } from './LeadPartnerDialog';
 import { OpeningInbox, useOpeningInbox } from './OpeningInbox';
+import { LeadAccess } from './LeadAccess';
 import './leads.css';
 
 const FACTORS = [{ key: 'money', title: 'Деньги', icon: Banknote }, { key: 'place', title: 'Помещение', icon: Building2 }, { key: 'now', title: 'Сейчас', icon: Clock3 }] as const;
@@ -41,6 +42,7 @@ function Recontact({ lead }: { lead: Lead }) {
 
 export function LeadsPage() {
   const qc = useQueryClient(); const toast = useToast();
+  const [accessOpen,setAccessOpen] = useState(false);
   const [search, setSearch] = useState(''); const [onlyNew, setOnlyNew] = useState(false);
   const [mobileStage, setMobileStage] = useState('all');
   const [editor, setEditor] = useState<{ lead?: Lead; column: string } | null>(null);
@@ -77,6 +79,7 @@ export function LeadsPage() {
     <button className="chip" type="button" aria-pressed={opening} onClick={() => setParams({tab:'openings'})}>
       Открытие точек{count ? ' · ' + count : ''}
     </button>
+    {!opening && <button className="chip" type="button" onClick={()=>setAccessOpen(true)}>Доступ к API</button>}
   </nav>;
   if (opening) return <OpeningInbox query={inbox} tabs={tabs} />;
   return <div className="leads-workspace">
@@ -85,6 +88,7 @@ export function LeadsPage() {
       <Button aria-label="Обновить заявки" title="Обновить" onClick={() => { void (trash ? tq : q).refetch(); void rq.refetch(); }} loading={trash ? tq.isFetching : q.isFetching}><RefreshCw size={17} aria-hidden /></Button>
       {!trash && <Button variant="primary" onClick={() => setEditor({ column: '000' })}><Plus size={17} aria-hidden />Добавить</Button>}
     </>} />
+    {accessOpen && <LeadAccess close={()=>setAccessOpen(false)} />}
     {!trash && tabs}
     {trash ? <DataState query={tq}>{all => <>
       {!restore && <ActionError error={restored.error} />}

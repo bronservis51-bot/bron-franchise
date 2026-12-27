@@ -14,3 +14,9 @@ local-backend.log
 supabase/bundle*.sql
 
 supabase/.temp/
+
+# Private ephemeral key of the standalone leads API sandbox
+.sandbox-key
+.bron-sales-key
+pairing.txt
+gateway.txt

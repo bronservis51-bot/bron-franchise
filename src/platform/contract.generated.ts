@@ -41,6 +41,7 @@ export const CONTRACT = {
   kb_section_page: { args: ['section'], returns: 'scalar' },
   kb_section_save: { args: ['id', 'parent', 'title', 'description', 'sort', 'icon'], returns: 'scalar' },
   kb_to_read: { args: [], returns: 'set' },
+  lead_api_manage: { args: ['action', 'code', 'expected_id'], returns: 'scalar' },
   lead_inbox: { args: [], returns: 'scalar' },
   lead_link_partner: { args: ['id', 'partner', 'create', 'expected_updated_at', 'operation'], returns: 'scalar' },
   lead_list: { args: [], returns: 'scalar' },
