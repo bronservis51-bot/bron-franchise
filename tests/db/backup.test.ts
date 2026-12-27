@@ -9,6 +9,8 @@ describe('резервная копия и восстановление', () => 
   it('экспорт → новая установка с другими id пользователей → те же данные, долги и права', async () => {
     const src = await createDb();
     const seedRecovery = async (db: typeof src) => {
+      await db.exec(`insert into app_private.lead_api_access(grant_id,key_hash,assignment_id,expires_at)
+        values(gen_random_uuid(),decode(repeat('00',32),'hex'),gen_random_uuid(),now()+interval '1 day')`);
       await db.exec(`insert into app_private.manager_recovery_account(user_id,email,enabled,reset_enabled,verified_at)
         select id,'manager-recovery@example.invalid',true,true,now() from auth.users where email='fm@demo.example.com';
         insert into app_private.manager_recovery_job(user_id,kind,state_hash,expires_at)
@@ -176,6 +178,7 @@ describe('резервная копия и восстановление', () => 
     expect(dump.private_tables.expense_repeat_omission).toHaveLength(1);
     expect(dump.private_tables).not.toHaveProperty('manager_recovery_account');
     expect(dump.private_tables).not.toHaveProperty('manager_recovery_job');
+    expect(dump.private_tables).not.toHaveProperty('lead_api_access');
 
     // Новая установка: только миграции, пользователи созданы заново (новые id)
     const dst = await createDb({ seed: false });
@@ -185,6 +188,7 @@ describe('резервная копия и восстановление', () => 
     await seedRecovery(dst);
     await expect(restoreData(dst, dump)).rejects.toThrow(/confirm-wipe/);
     await restoreData(dst, dump, { wipe: true });
+    expect((await dst.query('select 1 from app_private.lead_api_access')).rows).toEqual([]);
     expect((await dst.query('select active,version,policy from app_private.pay_scheme')).rows)
       .toContainEqual({ active:false, version:3, policy:catalogue });
     expect((await dst.query('select id from app_private.manager_recovery_job')).rows).toEqual([]);

@@ -103,6 +103,11 @@ export async function restoreData(db, dump, { log = () => {}, wipe = false } = {
   }
   if (missing.length) throw new Error(`В целевой установке нет пользователей: ${missing.join(', ')}. Создайте их (npm run seed:users) и повторите.`);
 
+  // The external sales integration must be paired again after a restore.
+  if ((await db.query("select to_regclass('app_private.lead_api_access') is not null as present")).rows[0].present) {
+    await db.query('delete from app_private.lead_api_access');
+  }
+
   // Recovery belongs to the target installation. Require new proof after
   // a logical restore and discard any links sent before it.
   const recovery = await db.query("select to_regclass('app_private.manager_recovery_job') is not null as present");
