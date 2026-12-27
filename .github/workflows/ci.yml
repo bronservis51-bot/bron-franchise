@@ -28,3 +28,28 @@ jobs:
           VITE_BASE_PATH: /
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_build_only_placeholder
+  candidate-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate isolated candidates service and routing
+        env:
+          BRON_EDGE_NETWORK: test-edge
+          BRON_RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/timeweb/compose.candidates.yml config -q
+          docker run --rm -v "$PWD/deploy/timeweb/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.8 caddy validate --config /etc/caddy/Caddyfile
+          docker build -f gateway/candidates/Dockerfile -t "bron-candidates:$BRON_RELEASE_SHA" .
+          mkdir -p "$RUNNER_TEMP/fixture"
+          printf '%s' sb_publishable_test_only > "$RUNNER_TEMP/fixture/gateway.txt"
+          openssl rand -hex 32 > "$RUNNER_TEMP/fixture/worker"
+          docker run -d --name test-candidates --network none --read-only --memory 192m --cap-drop ALL \
+            -v "$RUNNER_TEMP/fixture:/run/bron:ro" "bron-candidates:$BRON_RELEASE_SHA"
+          sleep 2
+          docker exec -i test-candidates node --input-type=module - http://127.0.0.1:4188 < gateway/candidates/smoke.mjs

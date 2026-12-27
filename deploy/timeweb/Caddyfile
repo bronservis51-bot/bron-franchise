@@ -45,6 +45,19 @@ api.bronservis.ru {
 			respond 503
 		}
 	}
+	@candidateAPI path /v1/* /sandbox/* /docs /docs/* /openapi.json
+	handle @candidateAPI {
+		request_body {
+			max_size 16384
+		}
+		reverse_proxy bron-candidates:4188 {
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 15s
+			}
+		}
+	}
 	@clientAPI path /auth/v1/* /rest/v1/* /storage/v1/*
 	handle @clientAPI {
 		reverse_proxy api-gw:8000
