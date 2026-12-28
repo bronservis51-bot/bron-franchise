@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { captureSession, command } from '../../platform/backend';
+import { operationKey } from '../../platform/operation';
 import { useSession } from '../../platform/session';
 
 export interface PlanDay {
@@ -18,6 +19,7 @@ export interface LocationPlan {
   month: string;
   today: string;
   plan_minor: string | null;
+  version: string | null;
   fact_minor: string;
   forecast_minor: string | null;
   work_weekdays: number[];
@@ -35,15 +37,24 @@ export interface PlanSuggestion {
   currency: string;
   current_plan_minor: string | null;
   proposed_minor: string | null;
-  workdays: number;
+  previous_plan_minor: string | null;
+  history: (string | null)[];
+  version: string | null;
+  last_month: string;
+  preliminary: boolean;
+  reason: 'drop' | 'incomplete' | 'opening' | 'review' | 'missing_opening' | null;
+  review: boolean;
+  estimate_minor: string | null;
 }
 
 export interface PlanDraft {
   location_id: string;
+  currency: string;
+  version: string | null;
   amount_minor: string;
-  work_weekdays?: number[];
-  planned_days_off?: string[];
-  staff_visible?: boolean;
+  automatic?: boolean;
+  review?: boolean;
+  reason?: PlanSuggestion['reason'];
 }
 
 export function useDailyPlans(month: string, locations: string[]) {
@@ -61,8 +72,13 @@ export function useDailyPlans(month: string, locations: string[]) {
   });
 }
 
-export const planSuggestions = (month: string, growthBp: number) =>
-  command<PlanSuggestion[]>('revenue_plan_suggestions', { month, growth_bp: growthBp });
+export const planSuggestions = (month: string, growthBp: number | null) =>
+  command<{ growth_bp: number; rows: PlanSuggestion[] }>('revenue_monthly_board', { month, growth_bp: growthBp });
 
-export const saveDailyPlans = (month: string, plans: PlanDraft[]) =>
-  command('revenue_daily_plans_save', { month, plans });
+export async function saveMonthlyPlans(month: string, plans: PlanDraft[], growth?: { bp: number; previous: number }) {
+  const session = await captureSession();
+  const args = { month, plans, growth_bp: growth?.bp ?? null, expected_growth_bp: growth?.previous ?? null };
+  const key = await operationKey(session.user.id, 'revenue_monthly_save', args);
+  await command('revenue_monthly_save', { ...args, operation: key.id }, { accessToken: session.access_token });
+  key.complete();
+}

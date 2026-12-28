@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
-<title>Дневные цели и прогноз</title>
+<title>Месячный план и прогноз</title>
 <output id="result" role="status">Проверка…</output>
 <iframe id="app" title="Кабинет с вымышленными данными" height="900"></iframe>
 <script type="module">
@@ -51,9 +51,7 @@ try {
     } else {
       const card = await until(() => read('.staff-daily-plan'));
       assert(card.querySelector('.staff-goal-revenue dt')?.textContent === 'Выручка сегодня' &&
-        card.querySelector('.staff-goal-meter dt')?.textContent === 'Цель дня' && card.querySelector('progress').value === 73,
-        'В карточке отсутствуют дневные показатели');
-      assert(/До цели 6\s600\s₽/.test(card.querySelector('.staff-goal-remaining').textContent), 'Сумма до цели не совпала с выручкой');
+        !card.querySelector('.staff-goal-meter') && !card.querySelector('progress'), 'Остались дневные цели');
       assert(doc().documentElement.dataset.theme === theme, 'Неверная тема');
       const forecast = card.querySelector('.staff-goal-forecast');
       assert(forecast?.querySelector('dt').textContent === 'Прогноз месяца', 'Нет прогноза');
@@ -106,23 +104,37 @@ try {
   } else {
     const saves = [];
     if (scenario === 'bulk') {
-      (await until(() => button('Предложить план'))).click();
-      await until(() => read('dialog[open] .plan-suggest .plan-row'), 'Не появились предложения по точкам');
+      (await until(() => button('Планы точек'))).click();
+      await until(() => read('dialog[open] .goal-line'), 'Не появились предложения по точкам');
       frame.contentWindow.addEventListener('qa:plan-save', event => saves.push(event.detail));
       fits();
-      button('Сохранить планы').click();
+      const enter = (field,value) => {
+        Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype, 'value').set.call(field,value);
+        field.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }));
+      };
+      const firstInput = () => read('.goal-line input[inputmode=decimal]');
+      enter(firstInput(),'ошибка');
+      await until(() => firstInput().getAttribute('aria-invalid')==='true');
+      assert(button('Утвердить · 1')?.disabled, 'Можно отправить ошибочную сумму');
+      read('.goal-line .link-btn').click();
+      await until(() => firstInput().value==='309000' && !firstInput().hasAttribute('aria-invalid'),
+        'После возврата к расчёту остался ошибочный ввод');
+      button('Выбрать готовые · 2').click();
+      const amounts = doc().querySelectorAll('.goal-line input[inputmode=decimal]');
+      enter(amounts[0],'330000');
+      enter(read('.goal-controls input[inputmode=decimal]'),'4');
+      await until(() => amounts[1].value==='312000');
+      assert(amounts[0].value==='330000' && amounts[3].value==='525000','Перезаписана ручная сумма');
+      (await until(() => button('Утвердить · 2'))).click();
       const body = await until(() => saves[0]);
-      assert(body.p_plans.length === 1 && body.p_plans[0].amount_minor === '86800000', 'Сохранена другая сумма плана');
+      assert(body.p_plans.length===2 && body.p_plans[0].amount_minor==='33000000' &&
+        body.p_plans[1].amount_minor==='31200000' && body.p_growth_bp===400 && body.p_expected_growth_bp===300,
+        'Неверный выбор или процент');
     } else {
       (await until(() => read('button[aria-label="Следующий месяц"]:not(:disabled)'))).click();
       (await until(() => button('Поставить план'))).click();
-      const weekday = await until(() => read('dialog[open] .plan-week button:last-child'));
-      weekday.click();
-      const exceptions = read('dialog[open] details');
-      exceptions.querySelector('summary').click();
-      const exception = exceptions.querySelector('.plan-dates button');
-      exception.click();
-      assert(!read('dialog[open] input[type=checkbox]'), 'Остался переключатель пилота');
+      await until(() => read('dialog[open] input[inputmode=decimal]:not(:disabled)'));
+      assert(!read('.plan-week') && !read('.plan-dates'), 'В форме остался график');
       const amount = read('dialog[open] input[inputmode=decimal]');
       Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype, 'value').set.call(amount, '800000');
       amount.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }));
@@ -132,8 +144,7 @@ try {
       const body = await until(() => saves[0]);
       const [saved] = body.p_plans;
       assert(saved.location_id === 'qa-location' && saved.amount_minor === '80000000' && !('staff_visible' in saved) &&
-        saved.work_weekdays.join() === '1,2,3,4,5,6' && saved.planned_days_off.length === 1 &&
-        saved.planned_days_off[0].slice(0, 7) === body.p_month.slice(0, 7), 'Данные плана или календаря потеряны');
+        !('work_weekdays' in saved) && !('planned_days_off' in saved), 'Передан график точки');
     }
     await until(() => !read('dialog[open]'));
   }

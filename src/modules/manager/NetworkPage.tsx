@@ -72,7 +72,7 @@ export function NetworkPage() {
       <PageHeader title="Франчайзи"
         actions={<>
           <Button variant="primary" onClick={() => setAdding(true)}>Добавить франчайзи</Button>
-          {canPlan && <Button onClick={() => setSuggest(true)}>Предложить план</Button>}
+          {canPlan && <Button onClick={() => setSuggest(true)}>Планы точек</Button>}
         </>} />
       {canReadRevenue && <MonthNav month={month} onChange={setMonth} max={monthStart()} />}
       <Field label="Поиск франчайзи">{id => (
