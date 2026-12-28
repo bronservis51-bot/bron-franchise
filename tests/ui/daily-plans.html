@@ -112,6 +112,13 @@ try {
         Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype, 'value').set.call(field,value);
         field.dispatchEvent(new frame.contentWindow.Event('input', { bubbles: true }));
       };
+      const firstInput = () => read('.goal-line input[inputmode=decimal]');
+      enter(firstInput(),'ошибка');
+      await until(() => firstInput().getAttribute('aria-invalid')==='true');
+      assert(button('Утвердить · 1')?.disabled, 'Можно отправить ошибочную сумму');
+      read('.goal-line .link-btn').click();
+      await until(() => firstInput().value==='309000' && !firstInput().hasAttribute('aria-invalid'),
+        'После возврата к расчёту остался ошибочный ввод');
       button('Выбрать готовые · 2').click();
       const amounts = doc().querySelectorAll('.goal-line input[inputmode=decimal]');
       enter(amounts[0],'330000');

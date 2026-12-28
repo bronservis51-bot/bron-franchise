@@ -16,7 +16,7 @@ const reasons = {
   review: 'Разовая проверка за первые 15 дней',
 };
 
-type Edit = { selected?: boolean; manual?: string; invalid?: boolean; useProposal?: boolean; version: string | null };
+type Edit = { selected?: boolean; manual?: string; invalid?: boolean; useProposal?: boolean; reset?: number; version: string | null };
 
 export function PlanSuggestDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
@@ -125,7 +125,7 @@ export function PlanSuggestDialog({ onClose }: { onClose: () => void }) {
           return <div key={s.location_id} className="goal-line" hidden={!visible.includes(r)}>
             <div>
               <label className="goal-name">
-                <input type="checkbox" checked={!!e?.selected} disabled={!changed || !value}
+                <input type="checkbox" checked={!!e?.selected} disabled={!e?.selected && (!changed || !value)}
                   onChange={ev => edit(s,{ selected: ev.target.checked })} />
                 <strong>{s.location_name}</strong>
               </label>
@@ -143,13 +143,14 @@ export function PlanSuggestDialog({ onClose }: { onClose: () => void }) {
             <div>
               <Field label={(s.current_plan_minor ? 'Утверждено ' + money(s.current_plan_minor) : 'План, ' + s.currency)}
                 error={error && (e?.selected || e?.invalid || value === '0') ? 'Введите положительную сумму' : undefined}>
-                {(id,desc) => <MoneyInput id={id} currency={s.currency} preserveBlank describedBy={desc}
-                  value={value} onValidityChange={ok => edit(s,{invalid: !ok})}
+                {(id,desc) => <MoneyInput key={e?.reset ?? 0} id={id} currency={s.currency} preserveBlank describedBy={desc}
+                  value={value} onValidityChange={ok => edit(s, ok ? { invalid:false } :
+                    { invalid:true, manual:value, selected:true })}
                   onChange={amount => edit(s,{manual: amount, selected: !!amount && (amount !== s.current_plan_minor || s.review)})} />}</Field>
               {delta !== null && <div className="faint">{delta > 0 ? '+' : ''}{money(delta.toString())} к прошлому плану</div>}
               {s.proposed_minor && (s.proposed_minor !== value || e?.manual !== undefined || e?.invalid) &&
                 <button type="button" className="link-btn" onClick={() => edit(s,{manual: undefined, invalid: false,
-                  useProposal: true, selected: s.review || s.current_plan_minor !== s.proposed_minor})}>
+                  reset: (e?.reset ?? 0) + 1, useProposal: true, selected: s.review || s.current_plan_minor !== s.proposed_minor})}>
                   Взять расчёт · {money(s.proposed_minor)}
                 </button>}
               {s.review && s.current_plan_minor === value && <div>Отметьте, чтобы оставить сумму и завершить проверку</div>}
