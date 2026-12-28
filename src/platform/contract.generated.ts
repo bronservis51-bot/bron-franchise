@@ -151,6 +151,8 @@ export const CONTRACT = {
   revenue_day_off_set: { args: ['location', 'day', 'day_off'], returns: 'void' },
   revenue_delete: { args: ['location', 'day', 'employee'], returns: 'void' },
   revenue_month: { args: ['location', 'month'], returns: 'scalar' },
+  revenue_monthly_board: { args: ['month', 'growth_bp'], returns: 'scalar' },
+  revenue_monthly_save: { args: ['month', 'plans', 'growth_bp', 'expected_growth_bp', 'operation'], returns: 'void' },
   revenue_overview: { args: ['month'], returns: 'scalar' },
   revenue_plan_set: { args: ['location', 'month', 'amount'], returns: 'void' },
   revenue_plan_suggestions: { args: ['month', 'growth_bp'], returns: 'scalar' },

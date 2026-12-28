@@ -1,14 +1,13 @@
 // Диалоги менеджера: франчайзи, точка, план месяца, выдача доступа.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDate, monthLabel } from '../../platform/dates';
+import { monthLabel } from '../../platform/dates';
 import { Checkbox, ConfirmDialog, DateInput, Field, Input, MoneyInput, Select } from '../../ui';
 import { CredentialFields } from '../../ui/CredentialFields';
 import { useToast } from '../../ui/toast';
 import type { Opening } from '../revenue/openings';
 import { command, toAppError } from '../../platform/backend';
-import { WEEKDAY_SHORT } from '../revenue/api';
-import { saveDailyPlans, useDailyPlans } from '../revenue/plans';
+import { saveMonthlyPlans, useDailyPlans } from '../revenue/plans';
 import '../revenue/revenue-plan.css';
 import { accessGrant, accountCreatePhone, countries, locationSave, managerPartnerStatusKey, partnerCreate, partnerSave, type Location, type Partner, type PartnerFromLead } from './api';
 import { formatPhone, randomPassword, userSetPassword } from '../staff/api';
@@ -132,55 +131,34 @@ export function LocationDialog({ partnerId, location, onClose, onSaved, opening 
 export function PlanDialog({ location, month, currency, onClose }: { location: Location; month: string; currency: string; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const [originalVersion, setOriginalVersion] = useState<string | null>();
   const [pickedAmount, setAmount] = useState<string>();
   const [amountValid, setAmountValid] = useState(true);
-  const [pickedWeek, setPickedWeek] = useState<number[] | null>(null);
-  const [pickedOff, setPickedOff] = useState<string[] | null>(null);
   const q = useDailyPlans(month, [location.id]);
   const plan = q.data?.[0];
   const initialAmount = plan?.plan_minor ?? '';
   const amount = pickedAmount ?? initialAmount;
-  const week = pickedWeek ?? plan?.work_weekdays ?? [];
-  const daysOff = pickedOff ?? plan?.planned_days_off ?? [];
-  const dates = plan?.days.filter(({ day, available }) => available && week.includes(new Date(`${day}T12:00:00Z`).getUTCDay() || 7)) ?? [];
-  const hasWorkingDays = dates.some(({ day }) => !daysOff.includes(day));
-  const removingPlan = !amount || amount === '0';
-  const canSave = Boolean(plan && q.isSuccess && amountValid && (removingPlan || hasWorkingDays));
-  const toggleWeekday = (weekday: number) => setPickedWeek(week.includes(weekday)
-    ? week.filter(day => day !== weekday) : [...week, weekday].sort());
-  const toggleDate = (day: string) => setPickedOff(daysOff.includes(day)
-    ? daysOff.filter(value => value !== day) : [...daysOff, day].sort());
+  const changed = pickedAmount !== undefined && amount !== initialAmount;
+  const canSave = Boolean(plan && q.isSuccess && amountValid && changed && amount !== '');
   const m = useMutation({
-    mutationFn: () => saveDailyPlans(month, [{ location_id: location.id, amount_minor: amount || '0',
-      work_weekdays: week, planned_days_off: daysOff }]),
+    mutationFn: () => saveMonthlyPlans(month, [{ location_id: location.id, amount_minor: amount,
+      currency, version: originalVersion === undefined ? plan!.version : originalVersion }]),
     onSuccess: () => { toast('План сохранён'); void qc.invalidateQueries({ queryKey: ['revenue'] }); onClose(); },
   });
   const submit = () => { if (canSave && !m.isPending) m.mutate(); };
   return (
     <ConfirmDialog open title={`План — ${location.name}`} confirmLabel="Сохранить план" busy={m.isPending} error={m.error ?? q.error}
-      disabled={!canSave} dirty={!amountValid || (amount || '0') !== (initialAmount || '0') || pickedWeek !== null || pickedOff !== null}
+      disabled={!canSave} dirty={!amountValid || changed}
       onClose={onClose} onConfirm={submit}>
       <Field label={`План на ${monthLabel(month)}, ${currency}`} hint={initialAmount ? '0 снимает план' : undefined}
         error={!amountValid ? 'Укажите сумму, например 1250,50.' : undefined}>{(id, describedBy) => (
-        <MoneyInput id={id} describedBy={describedBy} value={amount} onChange={setAmount} currency={currency}
-          onValidityChange={setAmountValid} onEnter={submit} disabled={!plan} />
+        <MoneyInput id={id} describedBy={describedBy} value={amount} currency={currency}
+          onChange={value => {
+            if (originalVersion === undefined) setOriginalVersion(plan!.version);
+            setAmount(value);
+          }}
+          onValidityChange={setAmountValid} onEnter={submit} preserveBlank disabled={!plan || m.isPending} />
       )}</Field>
-      {plan && <>
-        <fieldset className="plan-calendar-fields">
-          <legend>Рабочие дни недели</legend>
-          <div className="plan-week">{WEEKDAY_SHORT.slice(1).map((label, index) => (
-            <button type="button" className="chip" key={label} aria-pressed={week.includes(index + 1)}
-              onClick={() => toggleWeekday(index + 1)}>{label}</button>
-          ))}</div>
-        </fieldset>
-        {dates.length > 0 && <details className="daily-plan-days">
-          <summary>Выходные этого месяца</summary>
-          <div className="plan-dates">{dates.map(({ day }) => <button type="button" className="chip" key={day}
-            aria-label={`Выходной ${formatDate(day)}`} aria-pressed={daysOff.includes(day)} onClick={() => toggleDate(day)}>{Number(day.slice(-2))}</button>)}</div>
-        </details>}
-        {!removingPlan && <p>Сотрудники точки увидят цель дня, выручку за сегодня и прогноз месяца.</p>}
-        {!hasWorkingDays && !removingPlan && <p className="danger-text" role="status">Выберите хотя бы один рабочий день</p>}
-      </>}
     </ConfirmDialog>
   );
 }

@@ -7,7 +7,7 @@ export function dailyPlansFixture(params: URLSearchParams, primary: Point, secon
   const scenario = params.get('plans');
   const month = monthStart();
   const today = addDays(month, 14);
-  const points = scenario === 'multi' ? [primary, { ...secondary, currency: 'KZT' }] : [primary];
+  const points = ['bulk','multi'].includes(scenario ?? '') ? [primary, { ...secondary, currency: 'KZT' }] : [primary];
   const drafts = new Map<string, Draft>();
 
   const report = (point: Point, selectedMonth: string) => {
@@ -31,7 +31,7 @@ export function dailyPlansFixture(params: URLSearchParams, primary: Point, secon
     const forecast = kickoff && closedTarget && scenario !== 'pending'
       ? scenario === 'below' ? amount - 5000000 : scenario === 'equal' ? amount : Math.round(amount * closedFact / closedTarget)
       : null;
-    return { location_id: point.id, location_name: point.name, currency: point.currency, month: selectedMonth, today,
+    return { version: null, location_id: point.id, location_name: point.name, currency: point.currency, month: selectedMonth, today,
       days, work_weekdays: weekdays, planned_days_off: daysOff, staff_visible: draft?.staff_visible ?? false,
       confirmed_days: kickoff ? 13 : 0, missing_days: kickoff ? 1 : 0,
       plan_minor: amount ? String(amount) : null, fact_minor: String(fact),
@@ -52,10 +52,15 @@ export function dailyPlansFixture(params: URLSearchParams, primary: Point, secon
     if (!scenario) return name === 'staff_daily_plan' || name === 'revenue_daily_plans' ? Response.json([]) : null;
     const selected = typeof args.p_month === 'string' ? args.p_month : month;
     if (name === 'revenue_daily_plans') return Response.json(points.filter(p => (args.p_locations as string[]).includes(p.id)).map(p => report(p, selected)));
-    if (name === 'revenue_plan_suggestions') return Response.json(points.map(p => ({ location_id: p.id, location_name: p.name,
-      currency: p.currency, partner_name: 'Тестовый франчайзи', current_plan_minor: report(p, selected).plan_minor,
-      workdays: report(p, selected).days.filter(d => d.working).length, proposed_minor: params.has('incomplete') && p.id === secondary.id ? null : '86800000' })));
-    if (name === 'revenue_daily_plans_save') {
+    if (name === 'revenue_monthly_board') return Response.json({ growth_bp: 300, rows: params.has('empty') ? [] :
+      [...points, {...primary,id:'qa-review',name:'Точка с неполной историей'}, {...primary,id:'qa-approved',name:'Утверждённая точка'}].map((p,i) => ({
+        location_id: p.id, location_name: p.name, currency: p.currency, partner_name: 'Тестовый франчайзи',
+        current_plan_minor: i===3 ? '52500000' : null, version: null, previous_plan_minor: '30000000',
+        last_month: shiftMonth(month,-1), preliminary: selected !== month, review:false,
+        history: [i===2?null:'30000000','30000000','30000000'], reason:i===2?'incomplete':null,
+        proposed_minor: i===2?null:String(30000000+Number(args.p_growth_bp ?? 300)*3000)
+      })) });
+    if (name === 'revenue_monthly_save') {
       for (const draft of args.p_plans as Draft[]) drafts.set(`${draft.location_id}:${selected}`, draft);
       window.dispatchEvent(new CustomEvent('qa:plan-save', { detail: args }));
       return Response.json(null);
@@ -67,7 +72,7 @@ export function dailyPlansFixture(params: URLSearchParams, primary: Point, secon
     if (name === 'staff_daily_plan') return Response.json(scenario === 'empty' ? [] : points.map(point => {
       const state = report(point, month);
       const current = state.days.find(day => day.day === today)!;
-      return { location_id: point.id, location_name: point.name, currency: point.currency, day: today,
+      return { version: null, location_id: point.id, location_name: point.name, currency: point.currency, day: today,
         working: current.working, target_minor: current.target_minor, fact_minor: current.fact_minor, forecast_minor: state.forecast_minor };
     }));
     if (name === 'location') return Response.json(points);
