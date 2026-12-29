@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>Подготовка точки и цель УК</title>
+<style>body{margin:4px}output{display:block;font:14px system-ui}iframe{border:1px solid #eee}</style>
+<output>Проверка…</output><iframe height="1040" title="Тестовый кабинет"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'), output=document.querySelector('output');
+const delay=(ms=40)=>new Promise(resolve=>setTimeout(resolve,ms));
+const doc=()=>frame.contentDocument;
+const read=s=>doc().querySelector(s);
+const button=name=>[...doc().querySelectorAll('button')].find(el=>el.textContent.trim()===name);
+async function until(get,description){
+  for(let i=0;i<200;i++){const value=get();if(value)return value;await delay()}
+  throw Error(description);
+}
+const issues=new Set();
+let count=0;
+async function measure(label,scale){
+  await delay(120);
+  for(const w of [320,360,390,430,768,1280,1366,1440,1920]){
+    frame.width=w;
+    await delay(30);
+    const root=doc().documentElement;
+    if(root.scrollWidth>root.clientWidth+1) issues.add(label+' '+scale+' '+w+' page '+root.scrollWidth);
+    for(const el of doc().querySelectorAll('.annual-goal,.annual-goal *,.opening-focus *,.opening-calendar *,.opening-nav *,.opening-line,.opening-scene,.launch-path,dialog[open] *')){
+      if(!el.clientWidth||el.tagName==='INPUT'||el.tagName==='svg'||el.closest('svg')||el.tagName==='PROGRESS')continue;
+      if(el.scrollWidth>el.clientWidth+2&&getComputedStyle(el).overflowX==='visible')
+        issues.add(label+' '+scale+' '+w+' '+(el.className||el.tagName)+' '+el.scrollWidth+'/'+el.clientWidth);
+    }
+    count++;
+  }
+  frame.width=390;
+  output.textContent=label+' · '+count+' · '+[...issues].join(', ');
+}
+async function run(scale,manager){
+  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long';
+  frame.width=390;
+  frame.src='/tests/ui/responsive-app.html?'+qa+'&text='+scale+'#/';
+  await new Promise(resolve=>frame.onload=resolve);
+  if(manager){
+    await until(()=>read('.annual-ratio'),'Сводка');
+    await measure('Сводка',scale);
+    button('Динамика').click();
+    await until(()=>read('.annual-plot'),'График');
+    button('янв').click();
+    await until(()=>read('.annual-ratio').textContent==='×1,09','Январь');
+    await measure('График',scale);
+    button('До конца года').click();
+    await until(()=>read('input[type=range]'),'Сценарий');
+    await measure('Сценарий',scale);
+    button('KZT').click();
+    await until(()=>read('.annual-gap'),'Без суммы УК');
+    await measure('Ввод',scale);
+    read('.annual-reports summary').click();
+    await measure('История',scale);
+    button('Внести').click();
+    await until(()=>read('dialog[open]'),'Редактор');
+    await measure('Диалог',scale);
+    const input=read('dialog[open] input[inputmode=decimal]');
+    Object.getOwnPropertyDescriptor(frame.contentWindow.HTMLInputElement.prototype,'value').set.call(input,'1000000');
+    input.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+    await until(()=>button('Сохранить')&&!button('Сохранить').disabled,'Проверка формы');
+    button('Сохранить').click();
+    if(scale===200){
+      await until(()=>read('dialog[open] [role=alert]')&&!button('Сохранить').disabled,'Ошибка при потере ответа');
+      if(input.value!=='1000000')throw Error('Потерян ввод');
+      button('Сохранить').click();
+    }
+    await until(()=>!read('dialog[open]')&&read('.annual-ratio')?.textContent==='×1,09','Пересчёт KZT');
+  }else{
+    await until(()=>read('.opening-focus h3')?.textContent.includes('Закупка'),'Закупка');
+    if(read('.annual-goal'))throw Error('Доступ партнёра');
+    await measure('Закупка',scale);
+    read('.opening-focus input').click();
+    await until(()=>read('.opening-count').textContent.includes('3 из 4'),'Отметка');
+    read('.opening-hold').click();
+    await until(()=>button('Вернуть'),'Отложенный этап');
+    await measure('Задачи',scale);
+    button('Вернуть').click();
+    await until(()=>read('.opening-count').textContent.includes('3 из 4'),'Сохранение отметок');
+    button('Все этапы').click();
+    await until(()=>read('.launch-path'),'Все этапы');
+    await measure('Этапы',scale);
+    button('Календарь').click();
+    await until(()=>read('.opening-calendar'),'Календарь');
+    await measure('Календарь',scale);
+    read('.opening-schedule button').click();
+    await until(()=>read('dialog[open]'),'Срок');
+    await measure('Срок',scale);
+  }
+}
+try {
+  for(const scale of [100,200])for(const manager of [true,false])await run(scale,manager);
+  output.textContent=(issues.size?'FAIL':'PASS')+' · '+count+' · '+[...issues].join(', ');
+}catch(e){output.textContent='Ошибка · '+e.message+' · '+count+' · '+[...issues].join(', ')}
+</script></html>

@@ -78,7 +78,7 @@ describe('Навигация в закупке', () => {
     expect(project).toContain('Реклама');
     expect(project).toContain('step=island&amp;product=desk');
     expect(project).not.toMatch(/kit-counter|Ящик|Салфетки/);
-    const path = render('opening=one',false,source);
+    const path = render('opening=one&preparation=steps',false,source);
     expect(path).toContain('1 из 5');
     expect(path).toContain('1 из 2');
     expect(render('opening=one&step=purchase',false,source)).toContain('В наличии · 1 из 2');

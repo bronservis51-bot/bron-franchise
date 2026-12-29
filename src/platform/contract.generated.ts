@@ -146,6 +146,8 @@ export const CONTRACT = {
   procurement_list: { args: [], returns: 'scalar' },
   procurement_submit: { args: ['operation', 'items', 'shipment_mode', 'note'], returns: 'scalar' },
   rating: { args: ['month'], returns: 'scalar' },
+  revenue_annual_goal: { args: ['year'], returns: 'scalar' },
+  revenue_company_save: { args: ['currency', 'through_day', 'amount_minor', 'revision', 'operation'], returns: 'void' },
   revenue_daily_plans: { args: ['locations', 'month'], returns: 'scalar' },
   revenue_daily_plans_save: { args: ['month', 'plans'], returns: 'void' },
   revenue_day_off_set: { args: ['location', 'day', 'day_off'], returns: 'void' },

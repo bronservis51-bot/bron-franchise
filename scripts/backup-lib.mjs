@@ -40,7 +40,7 @@ async function privateTablesInOrder(db) {
       and (c.relname in ('supply_snapshot','supply_counterparty','operation_receipt','motivation_scheme',
         'purchase_expense_scope','purchase_expense_snapshot','purchase_expense_adjustment','purchase_counterparty_catalog',
         'automatic_pay_basis','shift_pay_correction','shift_correction_notification','month_finance_notice_seen','expense_repeat_schedule','expense_repeat_omission',
-        'plan_policy','plan_opening_review','learning_config','learning_task','revenue_day_off','partner_launch_task','opening_request','opening_seen','opening_plan','opening_outline','opening_category','opening_product','opening_product_state',
+        'company_revenue_report','plan_policy','plan_opening_review','learning_config','learning_task','revenue_day_off','partner_launch_task','opening_request','opening_seen','opening_plan','opening_outline','opening_category','opening_product','opening_product_state',
         'royalty_invoice','royalty_invoice_pilot',
         'location_pay_policy_version','staff_location_pay_version',
         'pay_scheme','team_pay_version','employee_pay_version','employee_daily_exit','lead_recontact')
@@ -79,7 +79,7 @@ export async function exportData(db) {
     : [];
   const private_tables = {};
   for (const name of await privateTablesInOrder(db)) {
-    const row = ['royalty_invoice','purchase_expense_adjustment'].includes(name)
+    const row = ['royalty_invoice','purchase_expense_adjustment','company_revenue_report'].includes(name)
       ? "to_jsonb(x) || jsonb_build_object('amount_minor', x.amount_minor::text)" : 'to_jsonb(x)';
     private_tables[name] = (await db.query(`select coalesce(jsonb_agg(${row}), '[]'::jsonb) as rows from app_private.${name} x`)).rows[0].rows;
   }

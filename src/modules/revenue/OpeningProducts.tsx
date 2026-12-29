@@ -13,7 +13,7 @@ import { openingQuantity, positiveInteger, type Unit } from './openingQuantity';
 import { CatalogOrder, groupProducts, catalogKey as key, type Catalog, type Category } from './OpeningCategories';
 import './opening-products.css';
 
-type Product = {
+export type Product = {
   id: string; revision: number; name: string; description: string; quantity: string; unit: Unit | null; fixed: boolean; links: string[]; archived: boolean;
   category_id: string | null; sort_order:number;
   supply_mode: 'purchase' | 'contractor' | 'network'; contractor_contacts: string;
@@ -39,7 +39,7 @@ export function useCatalogProgress(partner:string, project?:Launch | Opening | n
   const request = project && 'id' in project ? project.id : null;
   const catalog = useProducts(partner,request,project?.cycle ?? 0,!!project);
   const data = project && catalog.isSuccess ? catalog.data : null;
-  return {purchase:progressOf(data?.items ?? []), contractors:progressOf(data?.contractors ?? []), loaded:!!data};
+  return {purchase:progressOf(data?.items ?? []), contractors:progressOf(data?.contractors ?? []), loaded:!!data,data,error:catalog.error,retry:catalog.refetch};
 }
 
 function ManagerQuestion() {
@@ -104,8 +104,8 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
 
 type Scope = { partner:string; request:string | null; cycle:number };
 
-function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:Product; size?:string; scope:Scope; preview:boolean}) {
-  const { t } = useLocale();
+export function ProductRow({item, size, scope, preview, link, compact}: {compact?:boolean; link?:LinkProps; item:Product; size?:string; scope:Scope; preview:boolean}) {
+  const { t,language } = useLocale();
   const client = useQueryClient();
   const {partner,request,cycle} = scope;
   const [optimistic,setOptimistic] = useState<boolean | null>(null);
@@ -120,6 +120,13 @@ function ProductRow({item, size, scope, preview, link}: {link?:LinkProps; item:P
     },
   });
   const checked = optimistic ?? (item.state === 'ready');
+  if (compact) return <>
+    <fieldset disabled={optimistic!==null}>
+      <Checkbox label={item.name} checked={checked} hint={openingQuantity(item,size ?? '1',language)}
+        onChange={value=>{setOptimistic(value);mark.mutate(value);}} />
+    </fieldset>
+    <ActionError error={mark.error} />
+  </>;
   return <div className="kit-row">
     <ProductInfo item={item} link={link} size={size} checked={checked} busy={optimistic !== null}
       onCheck={preview ? undefined : value => { setOptimistic(value); mark.mutate(value); }} />

@@ -1,1 +1,9 @@
-<!doctype html><html lang="ru" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#ffffff"><script src="/theme-init.js"></script><title>Проверка мобильного интерфейса</title><div id="root"></div><script type="module" src="/tests/ui/responsive.tsx"></script></html>
+<!doctype html><html lang="ru" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#ffffff"><script src="/theme-init.js"></script><title>Проверка мобильного интерфейса</title><div id="root"></div><script>
+if(new URLSearchParams(location.search).has('annual')) {
+  const offset = Date.parse('2027-04-15T10:00:00Z') - Date.now();
+  window.Date = class extends Date {
+    constructor(...args){ super(...(args.length ? args : [Date.now()])); }
+    static now(){ return super.now()+offset; }
+  };
+}
+</script><script type="module" src="/tests/ui/responsive.tsx"></script></html>

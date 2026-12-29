@@ -7,13 +7,14 @@ import { useOpeningPages } from './useOpeningPages';
 import { OpeningProducts, ProjectContractors, useCatalogProgress } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
-import { ActionError, Card, Checkbox, DataState, PageHeader } from '../../ui';
+import { ActionError, Card, Checkbox, DataState, PageHeader, Tabs } from '../../ui';
 import { useSession } from '../../platform/session';
 import { openingKey, type Opening } from './openings';
 import { sections } from '../knowledge/api';
 import { formatDate } from '../../platform/dates';
 import { ManagerPlan, PlanDate, type Plan } from './OpeningPlan';
 import { outlineScope, useOutline, visibleSteps, type Outline, type Task } from './openingOutline';
+import { OpeningBoard, openingStages, useOpeningView, workStages } from './OpeningBoard';
 import { OutlineButton } from './OutlineEditor';
 
 type TaskId = string;
@@ -50,20 +51,18 @@ export function LaunchPath(props:PathProps) {
 
 function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {outline:Outline}) {
   const { t, locale } = useLocale();
-  const { can } = useSession();
+  const { can,me } = useSession();
   const client = useQueryClient();
   const project = request ?? launch;
   const path = visibleSteps(outline,firstPoint,!!request,t);
   const pages = useOpeningPages(project,path.map(s=>s.id));
   const stage = project?.stage;
-  const available = path.flatMap(step => step.tasks);
   const completed = new Set(project?.completed_task_ids);
-  const {purchase,contractors,loaded} = useCatalogProgress(partner,pages.step ? null : project);
-  const hasPurchase = path.some(step=>step.id==='purchase');
-  const hasProject = path.some(step=>step.id==='island');
-  const allDone = (available.length>0 || hasPurchase || (hasProject && contractors.total>0)) &&
-    (!hasPurchase || (loaded && purchase.total>0 && purchase.ready===purchase.total)) &&
-    (!hasProject || (loaded && contractors.ready===contractors.total)) && available.every(task=>completed.has(task.id));
+  const view = useOpeningView(JSON.stringify(['opening-focus',me?.user.id,partner,request?.id,project?.cycle??0]));
+  const catalog = useCatalogProgress(partner,pages.step ? null : project);
+  const stages = openingStages(path,project,catalog);
+  const work = workStages(stages);
+  const allDone = work.length>0 && work.every(row=>row.done);
   const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: !!pages.step && can('kb.read') });
   const change = useMutation({
     networkMode: 'always',
@@ -143,28 +142,34 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
     {project && <PlanDate partner={partner} project={project} />}
     {project && allDone && <p role="status">{t('Подготовка отмечена. Сообщите менеджеру о фактическом открытии.', 'Hazırlık tamamlandı. Gerçek açılışı yöneticiye bildirin.')}</p>}
     <ActionError error={change.error} />
+    {project && <div className="opening-nav">
+      <Tabs value={view.section} onChange={view.setSection} label={t('Подготовка точки','Şube hazırlığı')} tabs={[
+        {id:'island',label:t('Островок','Stand')},
+        {id:'steps',label:t('Все этапы','Tüm aşamalar')},
+        {id:'calendar',label:t('Календарь','Takvim')},
+      ]}/>
+    </div>}
+    {project && view.section!=='steps' ? <OpeningBoard partner={partner} project={project} pages={pages}
+      view={view} catalog={catalog} stages={stages} allDone={allDone} busy={change.isPending}
+      onTask={(task,checked)=>change.mutate({task,completed:checked})}/> :
     <Card className="launch-path" bodyless>
       <ol aria-label={t('Путь до открытия', 'Açılış planı')}>
-        {path.map(({id,title,tasks}, index) => {
-          const deadline = project?.plan?.deadlines[id];
-          const extra = id==='purchase' ? purchase : id==='island' ? contractors : null;
-          const total = tasks.length + (extra?.total ?? 0);
-          const count = tasks.filter(task=>completed.has(task.id)).length + (extra?.ready ?? 0);
-          const known = !extra || loaded;
-          const done = known && (id==='start' && !total ? !!stage : total>0 && count===total &&
-            (id!=='purchase' || purchase.total>0));
+        {stages.map(({step:{id,title},date:deadline,entries,count,known,done:checked}, index) => {
+          const total=entries.length;
+          const done=checked || (id==='start' && !total && !!stage);
+          const held=!done && total>0 && view.held.includes(id);
           const current = !done && (count>0 || (id==='start' && !stage) || (id==='location' && !!stage && stage!=='opening_preparation'));
           const status = known && (id==='purchase' ? total>0 : count>0 && !done) ? t(`${count} из ${total}`, `${count}/${total}`) : '';
           return <li key={id} data-current={current} data-done={done}>
             <Link className="launch-step" {...pages.stepLink(id)}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
-              <span className="launch-label">{title}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
+              <span className="launch-label">{title}{held && <small>{t('Отложено','Ertelendi')}</small>}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
               <ChevronRight size={17} aria-hidden />
             </Link>
           </li>;
         })}
       </ol>
-    </Card>
+    </Card>}
     {can('kb.read') && <div className="launch-links">
       <Link className="link-btn" to="/kb/questions"><MessageCircle size={16} aria-hidden />{t('Написать менеджеру', 'Yöneticiye yaz')}</Link>
     </div>}

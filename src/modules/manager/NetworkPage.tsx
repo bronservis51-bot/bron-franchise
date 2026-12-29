@@ -1,5 +1,5 @@
 // Менеджер: вся сеть за месяц — план, факт, выполнение и пропущенные дни по каждой точке; итоги в рублях.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX, ChevronRight } from 'lucide-react';
@@ -11,6 +11,7 @@ import { useSession } from '../../platform/session';
 import { Button, DataState, EmptyState, Field, Input, PageHeader } from '../../ui';
 import { MonthNav } from '../revenue/components';
 import { revenueOverview, type LocationMonth } from '../revenue/api';
+import { AnnualGoalCard } from './AnnualGoalCard';
 import { PartnerDialog } from './PartnerDialog';
 import { PlanSuggestDialog } from './PlanSuggestDialog';
 import { managerPartnerStatus, managerPartnerStatusKey, partners } from './api';
@@ -36,7 +37,14 @@ function PctBadge({ r }: { r: LocationMonth }) {
   return <span className={`badge tone-${tone}`}>{r.pct.toLocaleString('ru-RU')} %</span>;
 }
 
+const networkYear=()=>Number(new Date().toLocaleDateString('en-US',{year:'numeric',timeZone:'Europe/Moscow'}));
+
 export function NetworkPage() {
+  const [year,setYear]=useState(networkYear);
+  useEffect(()=>{
+    const timer=setInterval(()=>setYear(networkYear()),60_000);
+    return ()=>clearInterval(timer);
+  },[]);
   const { can } = useSession();
   const canReadRevenue = can('revenue.read');
   const canPlan = can('plan.manage');
@@ -74,6 +82,7 @@ export function NetworkPage() {
           <Button variant="primary" onClick={() => setAdding(true)}>Добавить франчайзи</Button>
           {canPlan && <Button onClick={() => setSuggest(true)}>Планы точек</Button>}
         </>} />
+      {canReadRevenue && year>=2027 && <AnnualGoalCard year={Math.min(year,Math.max(2027,Number(month.slice(0,4))))}/>}
       {canReadRevenue && <MonthNav month={month} onChange={setMonth} max={monthStart()} />}
       <Field label="Поиск франчайзи">{id => (
         <Input id={id} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Название или код" />

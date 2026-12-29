@@ -13,7 +13,7 @@ vi.mock('../../src/platform/session', () => ({
 
 const request: Opening = { id: 'one', city: 'Город', place: 'ТЦ «Парк»', note: '', stage: null, revision: 0, completed_task_ids: [] };
 
-function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=null) {
+function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=null,view='steps') {
   const client = new QueryClient();
   client.setQueryData(['opening-outline','qa',item?.id ?? null,null],{revision:'0',steps});
   client.setQueryData(['kb', 'sections'], [{ id: 'supplies', slug: 'zakupki' }]);
@@ -21,12 +21,38 @@ function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=n
     categories:[],contractors:[],items:states.map((state,n)=>({id:String(n),state,category_id:null,sort_order:n})),
   });
   const search = step ? '/?opening='+(item?.id ?? 'legacy&cycle=0')+'&step='+step : '/';
-  return renderToStaticMarkup(<MemoryRouter initialEntries={[search]}><QueryClientProvider client={client}>
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[search+(step?'&':'?')+'preparation='+view]}><QueryClientProvider client={client}>
     <LaunchPath partner="qa" request={item} firstPoint={!item} />
   </QueryClientProvider></MemoryRouter>);
 }
 
 describe('Путь до открытия', () => {
+  it('2.6.6 — на островке доступны чек-лист, перенос и календарь без отметки за весь этап',()=>{
+    const html=path(request,undefined,[],null,'island');
+    expect(html).toContain('opening-island');
+    expect(html).toContain('Отложить этап');
+    expect(html).toContain('Весь список');
+    expect(html).toContain('Календарь');
+    expect(html.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(html).toContain('Проверьте, поместится ли островок');
+    const calendar=path(request,undefined,[],null,'calendar');
+    expect(calendar).toContain('opening-week');
+    expect(calendar.match(/Указать срок/g)).toHaveLength(4);
+    expect(calendar).not.toContain('Отложить этап');
+  });
+  it('2.6.6 — срок задаёт приоритет только видимым незавершённым этапам',()=>{
+    const plan={revision:1,fee_paid:false,proposed:null,agreed:null,deadlines:{team:'2027-01-03',location:'2027-01-08'}};
+    const custom:Step={...initialSteps[1],id:'extra',title:'Печать',tasks:[
+      {id:'hidden',title:'Скрытый пункт',hidden:true},{id:'print',title:'Проверить тираж'}]};
+    const steps=[custom,...initialSteps];
+    const focus=(done:string[])=>path({...request,plan,completed_task_ids:done},undefined,[],steps,'island');
+    expect(focus([])).toContain('Изучите материалы по открытию');
+    const team=['launch_learning','team_ready'];
+    expect(focus(team)).toContain('Соберите варианты площадок');
+    const next=focus([...team,...initialSteps[1].tasks.map(t=>t.id)]);
+    expect(next).toContain('Проверить тираж');
+    expect(next).not.toContain('Скрытый пункт');
+  });
   it('показывает только название на цветной вкладке, сохраняя статус для экранного диктора', () => {
     const html = renderToStaticMarkup(<OpeningTabs partner="qa" points={[]} requests={[request]} selected="one"
       onSelect={() => {}} onPick={() => {}} />);
