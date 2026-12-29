@@ -17,6 +17,9 @@ describe('резервная копия и восстановление', () => 
         select user_id,'reset',decode('00','hex'),now()+interval '15 minutes' from app_private.manager_recovery_account;`);
     };
     await seedRecovery(src);
+    await src.query(`insert into app_private.company_revenue_report(currency,month,revision,through_day,amount_minor,source,recorded_by)
+      select 'RUB','2027-01-01',n,'2027-01-31',9007199254740992+n,'manual',id
+      from public.app_user cross join generate_series(1,2) n where email='fm@demo.example.com'`);
     const product = '10000000-0000-0000-0000-000000000081';
     const store = '10000000-0000-0000-0000-000000000082';
     const operation = '10000000-0000-0000-0000-000000000083';
@@ -188,6 +191,9 @@ describe('резервная копия и восстановление', () => 
     await seedRecovery(dst);
     await expect(restoreData(dst, dump)).rejects.toThrow(/confirm-wipe/);
     await restoreData(dst, dump, { wipe: true });
+    expect((await dst.query(`select amount_minor::text amount from app_private.company_revenue_report r
+      join public.app_user u on r.recorded_by=u.id where u.email='fm@demo.example.com' order by revision`)).rows)
+      .toEqual([{amount:'9007199254740993'},{amount:'9007199254740994'}]);
     expect((await dst.query('select 1 from app_private.lead_api_access')).rows).toEqual([]);
     expect((await dst.query('select active,version,policy from app_private.pay_scheme')).rows)
       .toContainEqual({ active:false, version:3, policy:catalogue });

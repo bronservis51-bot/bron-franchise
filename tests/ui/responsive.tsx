@@ -28,6 +28,9 @@ const qaPlan = () => ({shift_size:'1', shift_revision:0, site_brief: qaParams.ha
   proposed: qaParams.has('proposed') ? '2027-01-21' : null as string | null,
   agreed: null as string | null, revision: 0, fee_paid: false, deadlines: {} as Record<string,string> });
 const legacyPlan = qaPlan();
+if(qaParams.has('purchase-first'))legacyPlan.deadlines.purchase='2027-01-19';
+let lostReceipt:string|undefined;
+const companyReports = new Map<string,{through_day:string;company:string;revision:number}>();
 const openings = qaParams.has('opening') ? [{
   id: 'qa-opening', plan:qaPlan(), additional:!firstOpening, city: 'Казань', place: 'ТЦ «Парк»', note: 'Есть варианты площадок для обсуждения.',
   stage: qaParams.get('opening') || null, completed_task_ids: [] as string[], revision: 0,
@@ -145,6 +148,28 @@ window.fetch = async (input, init) => {
   const knowledgeResponse = knowledgeFixture(url, init?.body ? JSON.parse(String(init.body)) : {}, qaParams);
   if (knowledgeResponse) return knowledgeResponse;
   if (url.pathname.includes('/rpc/')) {
+    if(name==='revenue_annual_goal')return Response.json(['RUB','KZT','TRY'].flatMap(currency=>
+      ['01-31','02-28','03-31','04-15'].map((day,i)=>{
+        const month='2027-'+day.slice(0,2)+'-01';
+        const filled=currency==='RUB';
+        return {currency,month,last_day:'2027-'+day,through_day:filled?'2027-'+day:null,
+          company:filled?'100000000':null,franchise:currency==='TRY'?null:String([109,132,149,130][i]*1000000),
+          missing:0,pending:i===3,source:'manual',revision:filled?1:0,...companyReports.get(currency+month)};
+      })));
+    if(name==='revenue_company_save'){
+      const b=JSON.parse(String(init?.body));
+      if(qaParams.has('lost-reply') && lostReceipt){
+        if(b.p_operation!==lostReceipt)return Response.json({message:'version-conflict'},{status:409});
+        return Response.json(null);
+      }
+      companyReports.set(b.p_currency+b.p_through_day.slice(0,7)+'-01',
+        {through_day:b.p_through_day,company:b.p_amount_minor,revision:b.p_revision+1});
+      if(qaParams.has('lost-reply')){
+        lostReceipt=b.p_operation;
+        throw new TypeError('Failed to fetch');
+      }
+      return Response.json(null);
+    }
     if (firstOpening && name === 'staff_list') return Response.json([]);
     if (name === 'partner_profile_save') {
       Object.assign(profile, JSON.parse(String(init?.body)).p_data);
