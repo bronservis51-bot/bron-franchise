@@ -29,6 +29,11 @@ const qaPlan = () => ({shift_size:'1', shift_revision:0, site_brief: qaParams.ha
   agreed: null as string | null, revision: 0, fee_paid: false, deadlines: {} as Record<string,string> });
 const legacyPlan = qaPlan();
 if(qaParams.has('purchase-first'))legacyPlan.deadlines.purchase='2027-01-19';
+if(qaParams.has('deadlines')){
+  legacyPlan.deadlines.start='2026-12-15';
+  legacyPlan.deadlines.location='2026-12-20';
+  legacyPlan.deadlines.island=new Date().toLocaleDateString('sv-SE');
+}
 let lostReceipt:string|undefined;
 const companyReports = new Map<string,{through_day:string;company:string;revision:number}>();
 const openings = qaParams.has('opening') ? [{

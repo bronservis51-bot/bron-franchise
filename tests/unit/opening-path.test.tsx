@@ -37,7 +37,7 @@ describe('Путь до открытия', () => {
     expect(html).toContain('opening-step-location');
     const calendar=path(request,undefined,[],null,'calendar');
     expect(calendar).toContain('opening-week');
-    expect(calendar.match(/Указать срок/g)).toHaveLength(4);
+    expect(calendar.match(/Указать срок/g)).toHaveLength(5);
     expect(calendar).not.toContain('Отложить этап');
   });
   it('2.6.6 — срок задаёт приоритет только видимым незавершённым этапам',()=>{
@@ -54,6 +54,38 @@ describe('Путь до открытия', () => {
     const extra=path(request,'extra',[],steps);
     expect(extra).toContain('Проверить тираж');
     expect(extra).not.toContain('Скрытый пункт');
+  });
+  it('2.6.1 — сроки в плане, разделах и календаре, завершённые этапы не просрочены',()=>{
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2027,0,2,12));
+      const plan={revision:1,fee_paid:false,proposed:null,agreed:null,
+        deadlines:{start:'2027-01-01',location:'2027-01-02',purchase:'2027-01-08'}};
+      const project={...request,plan};
+      for(const view of ['steps','calendar']){
+        const html=path(project,undefined,[],null,view);
+        expect(html).toMatch(/Просрочено · .*01.01.2027/);
+        expect(html).toMatch(/Сегодня · .*02.01.2027/);
+        expect(html).toMatch(/До <time[^>]*>08.01.2027/);
+        expect(html).toContain('Без срока');
+      }
+      expect(path(project,'start')).toContain('Изменить срок');
+      expect(path(project,'start')).toContain('Просрочено');
+      expect(path({...project,stage:'location_search'},'start')).not.toContain('Просрочено');
+      expect(path(project,'finish')).not.toContain('Указать срок');
+      expect(path({...project,completed_task_ids:initialSteps[1].tasks.map(t=>t.id)},'location')).not.toContain('Сегодня');
+    } finally {vi.useRealTimers();}
+  });
+  it('2.6.5 — короткое название закупки в плане и разделе, включая старые версии и ручные названия',()=>{
+    const old='Закупка материалов и инструментов';
+    const steps=initialSteps.map(s=>s.id==='purchase'?{...s,title:old}:s);
+    for(const source of [null,steps]){
+      expect(path(request,undefined,[],source)).toContain('>Закупка<');
+      expect(path(request,'purchase',[],source)).toContain('<h1>Закупка</h1>');
+      expect(path(request,undefined,[],source,'calendar')).not.toContain(old);
+    }
+    const custom=[{...initialSteps[3],title:'Инвентарь'}];
+    expect(path(request,'purchase',[],custom)).toContain('<h1>Инвентарь</h1>');
   });
   it('показывает только название на цветной вкладке, сохраняя статус для экранного диктора', () => {
     const html = renderToStaticMarkup(<OpeningTabs partner="qa" points={[]} requests={[request]} selected="one"

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { command, toAppError } from '../../platform/backend';
 import { ConfirmDialog } from '../../ui';
 import { useToast } from '../../ui/toast';
-import { initialSteps, outlineKey, type Outline, type Scope, type Step, type Content } from './openingOutline';
+import { planSteps, outlineKey, type Outline, type Scope, type Step, type Content } from './openingOutline';
 
 export type Variant = 'first'|'additional'|'repeat';
 
@@ -12,8 +12,8 @@ const signature = (s:Step)=>JSON.stringify([fields(s),fields(s.additional),field
   !!s.hidden,s.links,s.tasks.map(task=>[task.id,task.title,!!task.hidden])]);
 
 export function compareOutlines(current:Outline,shared:Outline,completed:readonly string[],variant:Variant) {
-  const before = current.steps ?? initialSteps;
-  const after = shared.steps ?? initialSteps;
+  const before = planSteps(current);
+  const after = planSteps(shared);
   const title = (s:Step)=>s.id==='start' && variant!=='first' ? s[variant]?.title ?? s.title : s.title;
   const from = new Map(before.map(s=>[s.id,s]));
   const to = new Map(after.map(s=>[s.id,s]));

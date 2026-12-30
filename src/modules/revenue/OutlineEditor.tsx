@@ -5,7 +5,7 @@ import { command } from '../../platform/backend';
 import { Button, Checkbox, ConfirmDialog, DataState, Field, Input, Select, Textarea } from '../../ui';
 import { useToast } from '../../ui/toast';
 import { sections } from '../knowledge/api';
-import { initialSteps, outlineKey, outlineScope, useOutline, type Scope, type Content, type Outline, type Step } from './openingOutline';
+import { planSteps, outlineKey, outlineScope, useOutline, type Scope, type Content, type Outline, type Step } from './openingOutline';
 import { ProductCatalog, ProjectCatalog } from './OpeningProducts';
 import { OutlineUpdate, type Variant } from './OutlineUpdate';
 import './outline-editor.css';
@@ -41,7 +41,7 @@ function move<T>(rows:T[],index:number,delta:number) {
 function OutlineEditor({scope,point,variant,original,close,initialCatalog,completed}:Props & {original:Outline;close:()=>void}) {
   // Background refresh must not replace the draft or its expected revision.
   const [base] = useState(original);
-  const source = base.steps ?? initialSteps;
+  const source = planSteps(base);
   const [steps,setSteps] = useState(source);
   const [selected,select] = useState<string>(initialCatalog ?? '');
   const [catalog,showCatalog] = useState(!!initialCatalog);

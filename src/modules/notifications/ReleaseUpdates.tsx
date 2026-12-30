@@ -46,8 +46,8 @@ const updates: ReleaseUpdate[] = [
     changes: [
       ['В «Проекте и монтаже» выберите «Подрядчики», чтобы обновить инструкции по мебели и рекламе.',
         'Mobilya ve reklam talimatlarını güncellemek için “Proje ve montaj” altında “Yükleniciler”i seçin.'],
-      ['В «Закупке материалов и инструментов» откройте «Список закупки». Кнопка «К этапу» вернёт вас к черновику.',
-        '“Malzeme ve alet alımı” altında “Alışveriş listesi”ni açın. “Aşamaya dön” düğmesiyle taslağa dönün.'],
+      ['В разделе «Закупка» откройте «Список закупки». Кнопка «К этапу» вернёт вас к черновику.',
+        '“Satın alma” altında “Alışveriş listesi”ni açın. “Aşamaya dön” düğmesiyle taslağa dönün.'],
       ['В «Изменить план точки» нажмите «Обновить по общему плану». Сверьте изменения и подтвердите замену. Галочки и сроки сохранятся.',
         '“Şube planını düzenle” bölümünde “Genel plana göre güncelle”yi seçin. Değişiklikleri inceleyip onaylayın. İşaretler ve tarihler korunur.'],
     ],

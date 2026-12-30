@@ -34,6 +34,28 @@ async function comparison(scope:Scope) {
   return [...scope,(await read(scope)).revision,(await read(shared)).revision];
 }
 
+it('2.6.1 — срок первого этапа можно задать, изменить и убрать, открытие согласуют отдельно',async()=>{
+  for(const steps of [null,initialSteps]){
+    const point=await submit();
+    if(steps) await db.as(manager,save,write(point,(await read(point)).revision,steps));
+    else expect((await read(point)).steps).toBeNull();
+    const set=[...point,0,'start','2027-01-03'];
+    await db.expectError(other,date,'not-found',set);
+    await db.expectError(owner,date,'validation',[...point,0,'finish','2027-01-03']);
+    await db.as(owner,date,set);
+    await db.expectError(owner,date,'version-conflict',set);
+    const getPlan=async()=>{
+      const [{data}]=await db.as<{data:{requests:{id:string;plan:unknown}[]}}>(owner,'select opening_list($1) as data',[partner]);
+      return data.requests.find(r=>r.id===point[1])!.plan;
+    };
+    expect(await getPlan()).toMatchObject({deadlines:{start:'2027-01-03'},agreed:null,proposed:null});
+    await db.as(manager,date,[...point,1,'start','2027-01-04']);
+    expect(await getPlan()).toMatchObject({deadlines:{start:'2027-01-04'}});
+    await db.as(owner,date,[...point,2,'start','']);
+    expect(await getPlan()).not.toHaveProperty('deadlines.start');
+  }
+});
+
 it('2.6.5 — вручную вернуть исходный общий план до первой правки шаблона',async()=>{
   const point=await submit();
   await db.as(manager,save,write(point,(await read(point)).revision,template));

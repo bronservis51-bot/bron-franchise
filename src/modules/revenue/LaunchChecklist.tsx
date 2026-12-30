@@ -10,10 +10,9 @@ import { command, toAppError } from '../../platform/backend';
 import { ActionError, Card, Checkbox, DataState, PageHeader, Tabs } from '../../ui';
 import { useSession } from '../../platform/session';
 import { openingKey, type Opening } from './openings';
-import { formatDate } from '../../platform/dates';
 import { ManagerPlan, PlanDate, type Plan } from './OpeningPlan';
 import { outlineScope, useOutline, visibleSteps, type Outline, type Task } from './openingOutline';
-import { OpeningBoard, openingStages, useOpeningView, workStages } from './OpeningBoard';
+import { OpeningBoard, openingStages, StageDeadline, useOpeningView, workStages } from './OpeningBoard';
 import { OutlineButton } from './OutlineEditor';
 
 type TaskId = string;
@@ -49,7 +48,7 @@ export function LaunchPath(props:PathProps) {
 }
 
 function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {outline:Outline}) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   const { can } = useSession();
   const client = useQueryClient();
   const project = request ?? launch;
@@ -58,11 +57,12 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
   const stage = project?.stage;
   const completed = new Set(project?.completed_task_ids);
   const view = useOpeningView();
-  const catalog = useCatalogProgress(partner,pages.step ? null : project);
+  const needsCatalog = !pages.step || pages.step==='purchase' || pages.step==='island';
+  const catalog = useCatalogProgress(partner,needsCatalog ? project : null);
   const stages = openingStages(path,project,catalog);
   const work = workStages(stages);
   const allDone = work.length>0 && work.every(row=>row.done);
-  const nearest = work.filter(row=>!row.done && (row.total || !row.known))
+  const nearest = stages.filter(row=>!row.done && (row.total || !row.known || row.date))
     .sort((a,b)=>(a.date ?? 'z').localeCompare(b.date ?? 'z'))[0]?.step.id;
   const change = useMutation({
     networkMode: 'always',
@@ -94,9 +94,8 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
     return <ProjectContractors partner={partner} project={project} pages={pages} stageTitle={path.find(s=>s.id==='island')?.title} />;
   if (pages.step==='purchase' && pages.product && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
   if (pages.step) {
-    const {id,title,tasks,text,links} = path.find(step=>step.id===pages.step)!;
-    const field = id==='start' || id==='finish' ? undefined : id;
-    const deadline = field && project?.plan?.deadlines[field];
+    const row = stages.find(row=>row.step.id===pages.step)!;
+    const {id,title,tasks,text,links} = row.step;
     return <>
       <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
         <ArrowLeft size={18} aria-hidden />{view.section==='calendar' ? t('К календарю','Takvime dön') : t('К этапам','Aşamalara dön')}
@@ -104,7 +103,11 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
       <PageHeader title={title} sub={point} />
       <ActionError error={change.error} />
       <Card className="launch-detail">
-        {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
+        {id!=='finish' && project && <div className="opening-line launch-deadline">
+          <StageDeadline row={row}/>
+          <PlanDate partner={partner} project={project} field={id} title={title} key={id} />
+        </div>}
+        {id === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
           <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
         </p>}
         {text && <p style={{whiteSpace:'pre-line'}}>{text}</p>}
@@ -117,10 +120,8 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
         {id === 'purchase' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
         {!!tasks.length && <TaskList tasks={tasks} completed={completed} disabled={!project || change.isPending}
           onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
-        {field === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
-        {deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
+        {id === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
         {id === 'finish' && project && <PlanDate partner={partner} project={project} />}
-        {field && project && <PlanDate partner={partner} project={project} field={field} title={title} key={id} />}
         <div className="launch-links">
           {id === 'purchase' && can('procurement.order') && <Link className="link-btn" to="/order">
             <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
@@ -149,15 +150,14 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
       view={view} catalog={catalog} stages={stages} allDone={allDone} />}
     {(!project || view.section==='steps') && <Card className="launch-path" bodyless>
       <ol aria-label={t('Путь до открытия', 'Açılış planı')}>
-        {stages.map(({step,date,total,count,known,done:checked}, index) => {
-          const {id,title}=step;
-          const done=checked || (id==='start' && !total && !!stage);
+        {stages.map((row, index) => {
+          const {step:{id,title},total,count,known,done}=row;
           return <li key={id} data-current={nearest===id} data-done={done}>
             <Link className="launch-step" {...pages.stepLink(id)}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
               <span className="launch-label">{title}
                 {known && total>0 && <small>{t(`${count} из ${total}`, `${count}/${total}`)}</small>}
-                {date && <small>{t('До','Son tarih')} {formatDate(date,locale)}</small>}
+                {project && id!=='finish' && <StageDeadline row={row}/>}
               </span>
               <ChevronRight size={18} aria-hidden />
             </Link>
@@ -177,6 +177,7 @@ export function OpeningProgress({ partner, project, title, partnerName }: { part
   const completed = new Set(project.completed_task_ids);
   const scope = outlineScope(partner,project);
   const query = useOutline(scope,open);
+  const catalog = useCatalogProgress(partner,open ? project : null);
   const request = 'id' in project;
   const first = request ? !project.additional : !project.cycle;
   return <>
@@ -185,16 +186,17 @@ export function OpeningProgress({ partner, project, title, partnerName }: { part
       point={request ? [project.city,project.place].filter(Boolean).join(' · ') : partnerName ?? title} />
     <details onToggle={event=>setOpen(event.currentTarget.open)}>
       <summary>{title}</summary>
-      {open && <DataState query={query}>{outline=>visibleSteps(outline,first,request,t).map(({id,tasks,title,text,links}) => {
-        const deadline = project.plan?.deadlines[id];
+      {open && <DataState query={query}>{outline=>openingStages(visibleSteps(outline,first,request,t),project,catalog).map(row => {
+        const {id,tasks,title,text,links}=row.step;
         return <div key={id} className="outline-preview">
-          <strong>{title}{deadline && ' · ' + formatDate(deadline)}</strong>
+          <strong>{title}</strong>
+          {id!=='finish' && <StageDeadline row={row}/>}
           {text && <p>{text}</p>}
           {links.map((url,i)=><a key={i} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}
           {!!tasks.length && <TaskList tasks={tasks} completed={completed} />}
           {id==='purchase' && <OpeningProducts partner={partner} project={project} preview />}
           {id==='island' && <ProjectContractors partner={partner} project={project} preview />}
-          {id!=='start' && id!=='finish' && <PlanDate partner={partner} project={project} field={id} title={title} key={id} />}
+          {id!=='finish' && <PlanDate partner={partner} project={project} field={id} title={title} key={id} />}
         </div>;
       })}</DataState>}
     </details>

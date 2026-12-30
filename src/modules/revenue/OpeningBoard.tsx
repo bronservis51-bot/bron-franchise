@@ -24,7 +24,8 @@ export function openingStages(path: Step[], project: Launch | Opening | null | u
     const known = !items || catalog.loaded;
     const total = tasks.length + (items?.total ?? 0);
     const count = tasks.filter(task=>completed.has(task.id)).length + (items?.ready ?? 0);
-    const done = known && total>0 && count===total && (id!=='purchase'||catalog.purchase.total>0);
+    const done = (id==='start' && !total && !!project?.stage) ||
+      (known && total>0 && count===total && (id!=='purchase'||catalog.purchase.total>0));
     return {step,total,count,known,done,date:project?.plan?.deadlines[id]};
   });
 }
@@ -50,9 +51,20 @@ type Props = {
   view:ReturnType<typeof useOpeningView>; catalog:Catalog; allDone:boolean;
 };
 
+export function StageDeadline({row}:{row:Stage}) {
+  const {t,locale}=useLocale();
+  const {date,done,known}=row;
+  const today=new Date().toLocaleDateString('sv-SE');
+  if (!date) return <small className="stage-deadline">{t('Без срока','Tarih yok')}</small>;
+  const status=done || !known ? 'normal' : date<today ? 'late' : date===today ? 'today' : 'normal';
+  const label=status==='late' ? t('Просрочено · ','Süresi geçti · ') :
+    status==='today' ? t('Сегодня · ','Bugün · ') : t('До ','Son tarih ');
+  return <small className="stage-deadline" data-status={status}>{label}<time dateTime={date}>{formatDate(date,locale)}</time></small>;
+}
+
 function OpeningCalendar({stages,project,partner,pages}:Props) {
   const {t,locale}=useLocale();
-  const rows=stages.filter(r=>!['start','finish'].includes(r.step.id));
+  const rows=stages.filter(r=>r.step.id!=='finish');
   const target=project.plan?.agreed ?? project.plan?.proposed;
   const today=new Date().toLocaleDateString('sv-SE');
   const [start,setStart]=useState(()=>target?addDays(target,-6):today);
@@ -66,13 +78,16 @@ function OpeningCalendar({stages,project,partner,pages}:Props) {
     <div className="opening-week">{days.map(day=><span key={day} data-target={day===target} data-today={day===today}>
       {new Date(day+'T12:00Z').toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'})}<br/>{Number(day.slice(-2))}
     </span>)}</div>
-    {rows.map(({step,date,done})=><div key={step.id} className="opening-schedule">
-      <Link {...pages.stepLink(step.id)}>{done?'✓ ':''}{step.title}</Link>
-      <span className="opening-week" aria-hidden>{days.map(day=><span key={day} data-range={!!date&&day>=today&&day<=date} data-end={day===date}/>)}</span>
-      <div className="opening-line"><span>{date?formatDate(date,locale):t('Без срока','Tarih yok')}</span>
-        <PlanDate partner={partner} project={project} field={step.id} title={step.title}/>
-      </div>
-    </div>)}
+    {rows.map(row=>{
+      const {step,date,done}=row;
+      return <div key={step.id} className="opening-schedule">
+        <Link {...pages.stepLink(step.id)}>{done?'✓ ':''}{step.title}</Link>
+        <span className="opening-week" aria-hidden>{days.map(day=><span key={day} data-range={!!date&&day>=today&&day<=date} data-end={day===date}/>)}</span>
+        <div className="opening-line"><StageDeadline row={row}/>
+          <PlanDate partner={partner} project={project} field={step.id} title={step.title}/>
+        </div>
+      </div>;
+    })}
   </Card>;
 }
 
