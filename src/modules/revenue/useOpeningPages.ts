@@ -66,15 +66,10 @@ export function useOpeningPages(project?: Launch | Opening | null, steps=default
     if (location.state?.openingParent) return navigate(-1);
     // A copied link may be the first entry in this tab.
     const parent = new URLSearchParams(params);
-    if (product) parent.delete('product');
-    else if (category) {
-      parent.delete('category');
-      parent.set('step','purchase');
-    } else {
-      parent.delete('step');
-      parent.delete('category');
-      parent.delete('product');
-    }
+    parent.delete('category');
+    parent.delete('product');
+    if (product && step) parent.set('step',step);
+    else parent.delete('step');
     setParams(parent,{replace:true});
   }
   return {step,category,product,back,

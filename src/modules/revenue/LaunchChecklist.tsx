@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ArrowLeft, Check, ChevronDown, MessageCircle, Package } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
 import { useOpeningPages } from './useOpeningPages';
 import { OpeningProducts, ProjectContractors, useCatalogProgress } from './OpeningProducts';
@@ -58,14 +58,12 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
   const stage = project?.stage;
   const completed = new Set(project?.completed_task_ids);
   const view = useOpeningView();
-  const [selected,setSelected] = useState<string | null>();
   const catalog = useCatalogProgress(partner,pages.step ? null : project);
   const stages = openingStages(path,project,catalog);
   const work = workStages(stages);
   const allDone = work.length>0 && work.every(row=>row.done);
   const nearest = work.filter(row=>!row.done && (row.total || !row.known))
     .sort((a,b)=>(a.date ?? 'z').localeCompare(b.date ?? 'z'))[0]?.step.id;
-  const expanded = selected===undefined ? nearest : selected;
   const change = useMutation({
     networkMode: 'always',
     mutationFn: async ({ task, completed }: { task: TaskId; completed: boolean }) => {
@@ -95,44 +93,40 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
   if (pages.step === 'island' && pages.product && project)
     return <ProjectContractors partner={partner} project={project} pages={pages} stageTitle={path.find(s=>s.id==='island')?.title} />;
   if (pages.step==='purchase' && pages.product && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
-  function stageBody({id,title,tasks,text,links}:typeof path[number]) {
+  if (pages.step) {
+    const {id,title,tasks,text,links} = path.find(step=>step.id===pages.step)!;
     const field = id==='start' || id==='finish' ? undefined : id;
     const deadline = field && project?.plan?.deadlines[field];
-    // Pin an automatically expanded stage before editing or leaving for a product card.
-    return <div className="launch-detail" onClickCapture={()=>{ if (!pages.step) setSelected(id); }}>
-      {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
-        <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
-      </p>}
-      {text && <p style={{whiteSpace:'pre-line'}}>{text}</p>}
-      {links.length>0 && <div className="outline-links">{links.map((url,i)=>
-        <a key={i} href={url} target="_blank" rel="noopener noreferrer">{t('Ссылка','Bağlantı')} {i+1} · {new URL(url).hostname}</a>)}</div>}
-      {id === 'start' && request?.note && <p>{request.note}</p>}
-      {id === 'start' && request?.additional && <p>{request.plan?.fee_paid
-        ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
-        : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
-      {id === 'purchase' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
-      {!!tasks.length && <TaskList tasks={tasks} completed={completed} disabled={!project || change.isPending}
-        onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
-      {field === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
-      {pages.step && deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
-      {id === 'finish' && pages.step && project && <PlanDate partner={partner} project={project} />}
-      {field && project && <PlanDate partner={partner} project={project} field={field} title={title} key={id} />}
-      <div className="launch-links">
-        {id === 'purchase' && can('procurement.order') && <Link className="link-btn" to="/order">
-          <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
-        </Link>}
-      </div>
-    </div>;
-  }
-  if (pages.step) {
-    const step = path.find(step=>step.id===pages.step)!;
     return <>
       <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
-        <ArrowLeft size={18} aria-hidden />{t('К этапам','Aşamalara dön')}
+        <ArrowLeft size={18} aria-hidden />{view.section==='calendar' ? t('К календарю','Takvime dön') : t('К этапам','Aşamalara dön')}
       </button>
-      <PageHeader title={step.title} sub={point} />
+      <PageHeader title={title} sub={point} />
       <ActionError error={change.error} />
-      <Card>{stageBody(step)}</Card>
+      <Card className="launch-detail">
+        {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
+          <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
+        </p>}
+        {text && <p style={{whiteSpace:'pre-line'}}>{text}</p>}
+        {links.length>0 && <div className="outline-links">{links.map((url,i)=>
+          <a key={i} href={url} target="_blank" rel="noopener noreferrer">{t('Ссылка','Bağlantı')} {i+1} · {new URL(url).hostname}</a>)}</div>}
+        {id === 'start' && request?.note && <p>{request.note}</p>}
+        {id === 'start' && request?.additional && <p>{request.plan?.fee_paid
+          ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
+          : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
+        {id === 'purchase' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
+        {!!tasks.length && <TaskList tasks={tasks} completed={completed} disabled={!project || change.isPending}
+          onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
+        {field === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
+        {deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
+        {id === 'finish' && project && <PlanDate partner={partner} project={project} />}
+        {field && project && <PlanDate partner={partner} project={project} field={field} title={title} key={id} />}
+        <div className="launch-links">
+          {id === 'purchase' && can('procurement.order') && <Link className="link-btn" to="/order">
+            <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
+          </Link>}
+        </div>
+      </Card>
     </>;
   }
   return <>
@@ -158,18 +152,15 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
         {stages.map(({step,date,total,count,known,done:checked}, index) => {
           const {id,title}=step;
           const done=checked || (id==='start' && !total && !!stage);
-          const open=expanded===id;
-          return <li key={id} data-current={open} data-done={done}>
-            <button type="button" className="launch-step" aria-expanded={open}
-              onClick={()=>setSelected(open ? null : id)}>
+          return <li key={id} data-current={nearest===id} data-done={done}>
+            <Link className="launch-step" {...pages.stepLink(id)}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
               <span className="launch-label">{title}
                 {known && total>0 && <small>{t(`${count} из ${total}`, `${count}/${total}`)}</small>}
                 {date && <small>{t('До','Son tarih')} {formatDate(date,locale)}</small>}
               </span>
-              <ChevronDown size={18} aria-hidden />
-            </button>
-            {open && stageBody(step)}
+              <ChevronRight size={18} aria-hidden />
+            </Link>
           </li>;
         })}
       </ol>

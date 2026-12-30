@@ -27,14 +27,14 @@ function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=n
 }
 
 describe('Путь до открытия', () => {
-  it('2.6.6 — на старой ссылке открывается весь план с задачами и календарём',()=>{
+  it('2.6.6 — на старой ссылке открывается весь план с переходами к этапам и календарём',()=>{
     const html=path(request,undefined,[],null,'island');
     expect(html).toContain('opening-island');
     expect(html).not.toContain('Отложить этап');
     expect(html).toContain('Весь план');
     expect(html).toContain('Календарь');
-    expect(html.match(/type="checkbox"/g)).toHaveLength(3);
-    expect(html).toContain('Проверьте, поместится ли островок');
+    expect(html).not.toMatch(/type="checkbox"|Проверьте, поместится ли островок/);
+    expect(html).toContain('opening-step-location');
     const calendar=path(request,undefined,[],null,'calendar');
     expect(calendar).toContain('opening-week');
     expect(calendar.match(/Указать срок/g)).toHaveLength(4);
@@ -45,14 +45,15 @@ describe('Путь до открытия', () => {
     const custom:Step={...initialSteps[1],id:'extra',title:'Печать',tasks:[
       {id:'hidden',title:'Скрытый пункт',hidden:true},{id:'print',title:'Проверить тираж'}]};
     const steps=[custom,...initialSteps];
-    const focus=(done:string[])=>path({...request,plan,completed_task_ids:done},undefined,[],steps,'island');
-    expect(focus([])).not.toContain('Изучите материалы');
-    expect(focus([])).toContain('кто выйдет в первую смену');
+    const focus=(done:string[])=>path({...request,plan,completed_task_ids:done},undefined,[],steps,'island')
+      .match(/<li data-current="true"[^>]*><a [^>]*id="opening-step-([^"]+)"/)?.[1];
+    expect(focus([])).toBe('team');
     const team=['launch_learning','team_ready'];
-    expect(focus(team)).toContain('Соберите варианты площадок');
-    const next=focus([...team,...initialSteps[1].tasks.map(t=>t.id)]);
-    expect(next).toContain('Проверить тираж');
-    expect(next).not.toContain('Скрытый пункт');
+    expect(focus(team)).toBe('location');
+    expect(focus([...team,...initialSteps[1].tasks.map(t=>t.id)])).toBe('extra');
+    const extra=path(request,'extra',[],steps);
+    expect(extra).toContain('Проверить тираж');
+    expect(extra).not.toContain('Скрытый пункт');
   });
   it('показывает только название на цветной вкладке, сохраняя статус для экранного диктора', () => {
     const html = renderToStaticMarkup(<OpeningTabs partner="qa" points={[]} requests={[request]} selected="one"
@@ -61,13 +62,14 @@ describe('Путь до открытия', () => {
     expect(html).toContain('ТЦ «Парк» · в подготовке');
     expect(html).toContain('>ТЦ «Парк»</button>');
   });
-  it('2.6.1 — показывает весь путь и ближайшие задачи до назначения этапа менеджером', () => {
+  it('2.6.1 — каждый этап ведёт в отдельный раздел до назначения этапа менеджером', () => {
     const html = path(request);
     expect(html.match(/class="launch-step"/g)).toHaveLength(6);
-    expect(html).toContain('условия монтажа');
-    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/условия монтажа|aria-expanded|launch-detail|type="checkbox"/);
     for (const step of ['start','location','island','purchase','team','finish']) {
+      expect(html).toContain('step='+step);
       const detail = path(request,step);
+      expect(detail).toContain('launch-detail');
       expect(detail).toContain('К этапам');
       expect(detail).not.toMatch(/Материалы по этапу|Изучите материалы/);
       expect(detail).not.toContain('launch-path');
