@@ -26,7 +26,7 @@ export function useOutline(scope:Scope,enabled=true) {
   });
 }
 
-// Immutable v1 for openings that predate a saved template.
+// Default plan for openings that predate a saved template.
 export const initialSteps:Step[] = [
   {id:'start',title:'Договор',text:'Здесь можно сверить условия работы с менеджером.',slug:'dogovor-territoriya',
     additional:{title:'Заявка на точку',text:'Менеджер видит заявку и ваши отметки.',slug:'zapusk-podgotovka'},
@@ -46,7 +46,6 @@ export const initialSteps:Step[] = [
   ]},
   {id:'purchase',title:'Закупка материалов и инструментов',text:'',slug:'zakupki',tasks:[],links:[]},
   {id:'team',title:'Команда и обучение',text:'',slug:'komanda',links:[],tasks:[
-    {id:'launch_learning',title:'Изучите материалы по открытию'},
     {id:'team_ready',title:'Определите, кто выйдет в первую смену'},
   ]},
   {id:'finish',title:'Открытие точки',slug:'upravlenie-tochkoy',links:[],tasks:[],
@@ -66,7 +65,7 @@ const translations = new Map([
   ['Соберите варианты площадок','Yer seçeneklerini toplayın'],['Обсудите варианты с менеджером','Seçenekleri yöneticiyle görüşün'],
   ['Передайте подрядчику данные площадки','Yer bilgilerini yükleniciye iletin'],['Согласуйте проект островка','Stand projesini onaylayın'],
   ['Примите готовый островок после монтажа','Montajdan sonra standı teslim alın'],
-  ['Изучите материалы по открытию','Açılış içeriklerini inceleyin'],['Определите, кто выйдет в первую смену','İlk vardiyada kimin çalışacağını belirleyin'],
+  ['Определите, кто выйдет в первую смену','İlk vardiyada kimin çalışacağını belirleyin'],
 ]);
 
 export function visibleSteps(outline:Outline,first:boolean,request:boolean,t:(ru:string,tr:string)=>string) {
@@ -74,6 +73,8 @@ export function visibleSteps(outline:Outline,first:boolean,request:boolean,t:(ru
   return (outline.steps ?? initialSteps).filter(step=>!step.hidden).map(step=>{
     const content = step.id==='start' && !first ? (request ? step.additional : step.repeat) ?? step : step;
     return {...step,title:local(content.title),text:local(content.text),slug:content.slug,
-      tasks:step.tasks.filter(task=>!task.hidden).map(task=>({...task,title:local(task.title)}))};
+      // Preserve manager edits and historical marks in saved plans.
+      tasks:step.tasks.filter(task=>!task.hidden &&
+        !(task.id==='launch_learning' && task.title.trim()==='Изучите материалы по открытию')).map(task=>({...task,title:local(task.title)}))};
   });
 }
