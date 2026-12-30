@@ -44,7 +44,7 @@ export const initialSteps:Step[] = [
     {id:'island_design',title:'Согласуйте проект островка'},
     {id:'island_installed',title:'Примите готовый островок после монтажа'},
   ]},
-  {id:'purchase',title:'Закупка материалов и инструментов',text:'',slug:'zakupki',tasks:[],links:[]},
+  {id:'purchase',title:'Закупка',text:'',slug:'zakupki',tasks:[],links:[]},
   {id:'team',title:'Команда и обучение',text:'',slug:'komanda',links:[],tasks:[
     {id:'team_ready',title:'Определите, кто выйдет в первую смену'},
   ]},
@@ -52,13 +52,19 @@ export const initialSteps:Step[] = [
     text:'Согласуйте дату с менеджером. После подтверждения открытия на главной появится выручка этой точки.'},
 ];
 
+// Older saved plans keep their original task IDs, order and custom stage names.
+export function planSteps(outline:Outline):Step[] {
+  return outline.steps?.map(step=>step.id==='purchase' && step.title==='Закупка материалов и инструментов'
+    ? {...step,title:'Закупка'} : step) ?? initialSteps;
+}
+
 const translations = new Map([
   ['Договор','Sözleşme'],['Заявка на точку','Şube talebi'],['Повторный запуск','Yeniden açılış'],
   [initialSteps[0].text,'Çalışma koşullarını yöneticiyle görüşebilirsiniz.'],
   [initialSteps[0].additional!.text,'Yönetici talebinizi ve ilerlemenizi görür.'],
   [initialSteps[0].repeat!.text,'Yeniden açılış için gerekenleri yöneticiyle görüşün.'],
   ['Выбор места','Yer seçimi'],['Проект и монтаж','Proje ve montaj'],
-  ['Закупка материалов и инструментов','Malzeme ve alet alımı'],['Команда и обучение','Ekip ve eğitim'],
+  ['Закупка','Satın alma'],['Команда и обучение','Ekip ve eğitim'],
   [initialSteps[1].text,'Kiralamadan önce taslağı yer planıyla karşılaştırın. AVM ile izin verilen ölçüleri, elektrik bağlantısını ve montaj koşullarını görüşün.'],
   ['Открытие точки','Şube açılışı'],[initialSteps[5].text,'Tarihi yöneticiyle netleştirin. Açılış onaylanınca ana sayfada bu şubenin cirosu görünecek.'],
   ['Проверьте, поместится ли островок и разрешён ли монтаж','Stand ölçülerini ve kurulum iznini kontrol edin'],
@@ -70,7 +76,7 @@ const translations = new Map([
 
 export function visibleSteps(outline:Outline,first:boolean,request:boolean,t:(ru:string,tr:string)=>string) {
   const local = (value:string)=>t(value,translations.get(value) ?? value);
-  return (outline.steps ?? initialSteps).filter(step=>!step.hidden).map(step=>{
+  return planSteps(outline).filter(step=>!step.hidden).map(step=>{
     const content = step.id==='start' && !first ? (request ? step.additional : step.repeat) ?? step : step;
     return {...step,title:local(content.title),text:local(content.text),slug:content.slug,
       // Preserve manager edits and historical marks in saved plans.

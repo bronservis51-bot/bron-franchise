@@ -32,7 +32,7 @@ async function measure(label,scale){
   output.textContent=label+' · '+count+' · '+[...issues].join(', ');
 }
 async function run(scale,manager){
-  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long';
+  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long&deadlines';
   frame.width=390;
   frame.src='/tests/ui/responsive-app.html?'+qa+'&text='+scale+'#/';
   await new Promise(resolve=>frame.onload=resolve);
@@ -71,6 +71,9 @@ async function run(scale,manager){
     const product = '#opening-product-tool';
     await until(()=>stage('Закупка'),'План');
     if(read('.annual-goal'))throw Error('Доступ партнёра');
+    if(!stage('Договор').textContent.includes('15.12.2026') || stage('Договор').textContent.includes('Просрочено') ||
+        !stage('Выбор места').textContent.includes('Просрочено') || !stage('Проект').textContent.includes('Сегодня') ||
+        !stage('Закупка').textContent.includes('19.01.2027'))throw Error('Даты этапов');
     if(read('.launch-detail')||read('.kit-list')||read('.launch-path input'))throw Error('Задачи внутри плана');
     await measure('Этапы',scale);
     for(const id of ['start','location','island','finish']){
@@ -84,6 +87,7 @@ async function run(scale,manager){
     }
     stage('Закупка').click();
     await until(()=>read(product)&&!read('.launch-path'),'Закупка');
+    if(read('main h1')?.textContent!=='Закупка')throw Error('Короткое название');
     if(doc().querySelectorAll('.kit-list a').length!==4||read('.kit-list input'))throw Error('Единый список');
     await measure('Закупка',scale);
     for(const checked of [true,false]){
@@ -132,6 +136,8 @@ async function requestPlan(scale){
   await new Promise(resolve=>frame.onload=resolve);
   const task=()=>read('.launch-detail fieldset input');
   await until(()=>read('#opening-step-location'),'Заявка');
+  if(!read('#opening-step-start').textContent.includes('Без срока'))throw Error('Срок заявки');
+  await measure('Даты заявки',scale);
   for(const checked of [true,false]){
     read('#opening-step-location').click();
     await until(task,'Выбор места');
