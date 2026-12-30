@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, type LinkProps } from 'react-router';
 import type { OpeningPages } from './useOpeningPages';
-import { ArrowLeft, ChevronRight, ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Circle, ChevronRight, ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useSession } from '../../platform/session';
 import { useLocale } from '../../platform/locale';
@@ -31,8 +31,12 @@ function useProducts(partner: string | null, request: string | null, cycle: numb
   });
 }
 
+export function productChecked(item:Product) {
+  return item.state==='ready' || (item.supply_mode!=='contractor' && item.state==='ordered');
+}
+
 function progressOf(items:Product[]) {
-  return {ready:items.filter(item => item.state === 'ready').length, total:items.length};
+  return {ready:items.filter(productChecked).length, total:items.length};
 }
 
 export function useCatalogProgress(partner:string, project?:Launch | Opening | null) {
@@ -57,14 +61,13 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
   const panel = useId();
   const contractor = item.supply_mode === 'contractor';
   const network = item.supply_mode === 'network';
-  const label = contractor ? t('Готово','Tamamlandı') : t('В наличии','Hazır');
+  const label = contractor ? t('Готово','Tamamlandı') : t('Заказано / в наличии','Sipariş verildi / hazır');
   const amount = contractor ? t('Изготовление на заказ','Özel üretim') :
     network ? t('Подбирает команда франшизы','Franchise ekibi seçer') : openingQuantity(item, size ?? '1', language);
   const title = <span className="kit-title">
     <strong>{onCheck && !link ? label : item.name}</strong>
     {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
     {!amount && <span>{t('Уточнить количество','Miktarı netleştirin')}</span>}
-    {item.state === 'ordered' && !checked && <span>{t('Заказано','Sipariş verildi')}</span>}
   </span>;
   const hosts = item.links.map(link => hostname(link).replace(/^www\./,''));
   return <div className="kit-info">
@@ -72,9 +75,15 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
       {onCheck && <label className="check">
         <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)}
           aria-label={label + ' · ' + item.name} />
+        {!link && title}
       </label>}
-      {link ? <Link className="kit-toggle" {...link}>{title}<ChevronRight size={18} aria-hidden /></Link> :
-        onCheck ? title :
+      {link ? <Link className="kit-toggle" {...link}>
+        {!contractor && <span className="kit-status" data-checked={checked}>
+          {checked ? <CheckCircle2 size={21} aria-hidden /> : <Circle size={21} aria-hidden />}
+          <span className="sr-only">{checked ? label : t('Не отмечено','İşaretlenmedi')}</span>
+        </span>}
+        {title}<ChevronRight size={18} aria-hidden /></Link> :
+        onCheck ? null :
         <button type="button" className="kit-toggle" aria-expanded={expanded} aria-controls={panel}
         onClick={() => setExpanded(open => !open)}>
           {title}<ChevronDown size={18} aria-hidden />
@@ -104,8 +113,8 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
 
 type Scope = { partner:string; request:string | null; cycle:number };
 
-export function ProductRow({item, size, scope, preview, link, compact}: {compact?:boolean; link?:LinkProps; item:Product; size?:string; scope:Scope; preview:boolean}) {
-  const { t,language } = useLocale();
+function ProductRow({item, size, scope, preview, link}: { link?:LinkProps; item:Product; size?:string; scope:Scope; preview:boolean}) {
+  const { t } = useLocale();
   const client = useQueryClient();
   const {partner,request,cycle} = scope;
   const [optimistic,setOptimistic] = useState<boolean | null>(null);
@@ -119,18 +128,13 @@ export function ProductRow({item, size, scope, preview, link, compact}: {compact
       setOptimistic(null);
     },
   });
-  const checked = optimistic ?? (item.state === 'ready');
-  if (compact) return <>
-    <fieldset disabled={optimistic!==null}>
-      <Checkbox label={item.name} checked={checked} hint={openingQuantity(item,size ?? '1',language)}
-        onChange={value=>{setOptimistic(value);mark.mutate(value);}} />
-    </fieldset>
-    <ActionError error={mark.error} />
-  </>;
+  const checked = optimistic ?? productChecked(item);
+  const readOnly = preview || (link && item.supply_mode!=='contractor');
   return <div className="kit-row">
     <ProductInfo item={item} link={link} size={size} checked={checked} busy={optimistic !== null}
-      onCheck={preview ? undefined : value => { setOptimistic(value); mark.mutate(value); }} />
-    {preview && item.state !== 'ordered' && <strong>{checked ? t('Готово','Hazır') :
+      onCheck={readOnly ? undefined : value => { setOptimistic(value); mark.mutate(value); }} />
+    {preview && <strong>{checked ? (item.supply_mode==='contractor' ? t('Готово','Hazır') :
+      t('Заказано / в наличии','Sipariş verildi / hazır')) :
       item.supply_mode === 'purchase' ? t('Нужно купить','Alınacak') : t('Не готово','Hazır değil')}</strong>}
     <ActionError error={mark.error} />
   </div>;
@@ -162,7 +166,7 @@ export function ProjectContractors({partner,project,preview=false,pages,stageTit
   return <DataState query={query}>{({contractors}) => contractors.length ? (
     <section className="kit kit-group kit-contractors">
       <h4>{t('Подрядчики','Yükleniciler')}</h4>
-      {contractors.map(item => <ProductRow key={item.id} item={item} scope={scope} preview={preview} link={pages?.link(item.id)} />)}
+      {contractors.map(item => <ProductRow key={item.id} item={item} scope={scope} preview={preview} link={pages?.link(item.id,'island')} />)}
     </section>
   ) : null}</DataState>;
 }
@@ -220,35 +224,22 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
   const scope = {partner,request,cycle};
   const progress = (rows:Product[]) => {
     const {ready} = progressOf(rows);
-    return <div className="kit-progress" role="status">{t(`В наличии · ${ready} из ${rows.length}`,`Hazır · ${ready}/${rows.length}`)}</div>;
+    return <div className="kit-progress" role="status">{t(`Заказано / в наличии · ${ready} из ${rows.length}`,`Sipariş verildi / hazır · ${ready}/${rows.length}`)}</div>;
   };
 
-  if (pages?.category) return <div className="kit kit-page">
+  if (pages?.product) return <div className="kit kit-page">
     <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
       <ArrowLeft size={18} aria-hidden />
-      {pages.product ? t('К товарам','Ürünlere dön') : t('К категориям','Kategorilere dön')}
+      {t('К товарам','Ürünlere dön')}
     </button>
     <DataState query={query}>{catalog => {
-      const group = groupProducts(catalog).find(g => (g.category?.id ?? 'other') === pages.category);
-      if (!group) return <p role="status">{t('В этой категории больше нет товаров.', 'Bu kategoride artık ürün yok.')}</p>;
-      const name = group.category?.name ?? other;
+      const item = catalog.items.find(row => row.id === pages.product);
+      if (!item || (pages.category && (item.category_id ?? 'other') !== pages.category))
+        return <p role="status">{t('Товара больше нет в этом списке.', 'Ürün artık bu listede değil.')}</p>;
       const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : t('Подготовка к открытию','Açılışa hazırlık');
-      if (pages.product) {
-        const item = group.rows.find(row => row.id === pages.product);
-        if (!item) return <p role="status">{t('Товара больше нет в этой категории.', 'Ürün artık bu kategoride değil.')}</p>;
-        return <>
-          <PageHeader title={item.name} sub={name + ' · ' + point} />
-          <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} size={size} preview={false} /></Card>
-        </>;
-      }
       return <>
-        <PageHeader title={name} sub={point} />
-        <Card>
-          {staff}
-          {progress(group.rows)}
-          {group.rows.map(item => <ProductRow key={item.id} item={item} scope={scope} size={size}
-            preview={false} link={pages.link(item.id)} />)}
-        </Card>
+        <PageHeader title={item.name} sub={point} />
+        <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} size={size} preview={false} /></Card>
       </>;
     }}</DataState>
   </div>;
@@ -258,16 +249,13 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
     <DataState query={query}>{catalog => {
       if (!catalog.items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
       return <>
-        {progress(catalog.items)}
-        {groupProducts(catalog).map(({category,rows}) => {
+        {(preview || pages?.step) && progress(catalog.items)}
+        {pages ? <div className="kit-list">{groupProducts(catalog).flatMap(group=>group.rows).map(item =>
+          <ProductRow key={item.id} item={item} scope={scope} size={size} preview={false} link={pages.link(item.id,'purchase')} />
+        )}</div> : groupProducts(catalog).map(({category,rows}) => {
           const id = category?.id ?? 'other';
           const name = category?.name ?? other;
           const {ready} = progressOf(rows);
-          if (pages) return <Link key={id} className="kit-category" {...pages.link(id)}>
-            <strong>{name}</strong>
-            <span data-complete={ready === rows.length}>{ready} / {rows.length}</span>
-            <ChevronRight size={18} aria-hidden />
-          </Link>;
           return <section className="kit-group" key={id}>
             <h4>{name}<span>{ready} / {rows.length}</span></h4>
             {rows.map(item => <ProductRow key={item.id} item={item} scope={scope} size={size} preview={preview} />)}

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ArrowLeft, BookOpen, Check, ChevronRight, MessageCircle, Package } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, MessageCircle, Package } from 'lucide-react';
 import './launch-checklist.css';
 import { useOpeningPages } from './useOpeningPages';
 import { OpeningProducts, ProjectContractors, useCatalogProgress } from './OpeningProducts';
@@ -10,7 +10,6 @@ import { command, toAppError } from '../../platform/backend';
 import { ActionError, Card, Checkbox, DataState, PageHeader, Tabs } from '../../ui';
 import { useSession } from '../../platform/session';
 import { openingKey, type Opening } from './openings';
-import { sections } from '../knowledge/api';
 import { formatDate } from '../../platform/dates';
 import { ManagerPlan, PlanDate, type Plan } from './OpeningPlan';
 import { outlineScope, useOutline, visibleSteps, type Outline, type Task } from './openingOutline';
@@ -51,19 +50,22 @@ export function LaunchPath(props:PathProps) {
 
 function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {outline:Outline}) {
   const { t, locale } = useLocale();
-  const { can,me } = useSession();
+  const { can } = useSession();
   const client = useQueryClient();
   const project = request ?? launch;
   const path = visibleSteps(outline,firstPoint,!!request,t);
   const pages = useOpeningPages(project,path.map(s=>s.id));
   const stage = project?.stage;
   const completed = new Set(project?.completed_task_ids);
-  const view = useOpeningView(JSON.stringify(['opening-focus',me?.user.id,partner,request?.id,project?.cycle??0]));
+  const view = useOpeningView();
+  const [selected,setSelected] = useState<string | null>();
   const catalog = useCatalogProgress(partner,pages.step ? null : project);
   const stages = openingStages(path,project,catalog);
   const work = workStages(stages);
   const allDone = work.length>0 && work.every(row=>row.done);
-  const kbSections = useQuery({ queryKey: ['kb', 'sections'], queryFn: sections, enabled: !!pages.step && can('kb.read') });
+  const nearest = work.filter(row=>!row.done && (row.total || !row.known))
+    .sort((a,b)=>(a.date ?? 'z').localeCompare(b.date ?? 'z'))[0]?.step.id;
+  const expanded = selected===undefined ? nearest : selected;
   const change = useMutation({
     networkMode: 'always',
     mutationFn: async ({ task, completed }: { task: TaskId; completed: boolean }) => {
@@ -92,80 +94,82 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
   const point = request ? [request.city, request.place].filter(Boolean).join(' · ') : t('Подготовка к открытию', 'Açılışa hazırlık');
   if (pages.step === 'island' && pages.product && project)
     return <ProjectContractors partner={partner} project={project} pages={pages} stageTitle={path.find(s=>s.id==='island')?.title} />;
-  if (pages.category && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
-  if (pages.step) {
-    const {title,slug,tasks,text,links,id} = path.find(step=>step.id===pages.step)!;
+  if (pages.step==='purchase' && pages.product && project) return <OpeningProducts partner={partner} project={project} pages={pages} />;
+  function stageBody({id,title,tasks,text,links}:typeof path[number]) {
     const field = id==='start' || id==='finish' ? undefined : id;
     const deadline = field && project?.plan?.deadlines[field];
-    const section = kbSections.data?.find(item => item.slug === slug);
+    // Pin an automatically expanded stage before editing or leaving for a product card.
+    return <div className="launch-detail" onClickCapture={()=>{ if (!pages.step) setSelected(id); }}>
+      {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
+        <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
+      </p>}
+      {text && <p style={{whiteSpace:'pre-line'}}>{text}</p>}
+      {links.length>0 && <div className="outline-links">{links.map((url,i)=>
+        <a key={i} href={url} target="_blank" rel="noopener noreferrer">{t('Ссылка','Bağlantı')} {i+1} · {new URL(url).hostname}</a>)}</div>}
+      {id === 'start' && request?.note && <p>{request.note}</p>}
+      {id === 'start' && request?.additional && <p>{request.plan?.fee_paid
+        ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
+        : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
+      {id === 'purchase' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
+      {!!tasks.length && <TaskList tasks={tasks} completed={completed} disabled={!project || change.isPending}
+        onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
+      {field === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
+      {pages.step && deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
+      {id === 'finish' && pages.step && project && <PlanDate partner={partner} project={project} />}
+      {field && project && <PlanDate partner={partner} project={project} field={field} title={title} key={id} />}
+      <div className="launch-links">
+        {id === 'purchase' && can('procurement.order') && <Link className="link-btn" to="/order">
+          <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
+        </Link>}
+      </div>
+    </div>;
+  }
+  if (pages.step) {
+    const step = path.find(step=>step.id===pages.step)!;
     return <>
       <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
         <ArrowLeft size={18} aria-hidden />{t('К этапам','Aşamalara dön')}
       </button>
-      <PageHeader title={title} sub={point} />
+      <PageHeader title={step.title} sub={point} />
       <ActionError error={change.error} />
-      <Card className="launch-detail">
-        {field === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
-          <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
-        </p>}
-        {text && <p style={{whiteSpace:'pre-line'}}>{text}</p>}
-        {links.length>0 && <div className="outline-links">{links.map((url,i)=>
-          <a key={i} href={url} target="_blank" rel="noopener noreferrer">{t('Материал','İçerik')} {i+1} · {new URL(url).hostname}</a>)}</div>}
-        {id === 'start' && request?.note && <p>{request.note}</p>}
-        {id === 'start' && request?.additional && <p>{request.plan?.fee_paid
-          ? t('Паушальный взнос оплачен', 'Giriş bedeli ödendi')
-          : t('Паушальный взнос · оплата не подтверждена', 'Giriş bedeli · ödeme onaylanmadı')}</p>}
-        {id === 'purchase' && project && <OpeningProducts pages={pages} partner={partner} project={project} />}
-        {!!tasks.length && <TaskList tasks={tasks} completed={completed} disabled={!project || change.isPending}
-          onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
-        {field === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
-        {deadline && <p>{t('Срок этапа','Aşama tarihi')} · {formatDate(deadline,locale)}</p>}
-        {pages.step === 'finish' && project && <PlanDate partner={partner} project={project} />}
-        {field && project && <PlanDate partner={partner} project={project} field={field} title={title} key={id} />}
-        <div className="launch-links">
-          {slug && can('kb.read') && <Link className="link-btn" to={section ? `/kb/s/${section.id}` : '/kb?path=start'}>
-            <BookOpen size={16} aria-hidden />{t('Материалы по этапу', 'Aşama içerikleri')}
-          </Link>}
-          {id === 'purchase' && can('procurement.order') && <Link className="link-btn" to="/order">
-            <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
-          </Link>}
-        </div>
-      </Card>
+      <Card>{stageBody(step)}</Card>
     </>;
   }
   return <>
-    {tabs}
-    <PageHeader title={point} />
+    <div className="opening-line">{tabs}
+      {project && <PlanDate partner={partner} project={project} />}
+    </div>
+    {(!project || request || view.section==='calendar') && <PageHeader title={point} />}
     {!stage && <p className="launch-intro">{request
       ? t('Заявка у менеджера. Можно заниматься несколькими этапами сразу.', 'Talep yöneticide. Birden fazla aşamada aynı anda çalışabilirsiniz.')
       : t('Если вы уже обсуждали точку, напишите менеджеру. Чтобы подать заявку, нажмите «+».', 'Şubeyi zaten görüştüyseniz yöneticiye yazın. Talep için “+” düğmesine dokunun.')}</p>}
-    {project && <PlanDate partner={partner} project={project} />}
     {project && allDone && <p role="status">{t('Подготовка отмечена. Сообщите менеджеру о фактическом открытии.', 'Hazırlık tamamlandı. Gerçek açılışı yöneticiye bildirin.')}</p>}
     <ActionError error={change.error} />
     {project && <div className="opening-nav">
       <Tabs value={view.section} onChange={view.setSection} label={t('Подготовка точки','Şube hazırlığı')} tabs={[
-        {id:'island',label:t('Островок','Stand')},
-        {id:'steps',label:t('Все этапы','Tüm aşamalar')},
+        {id:'steps',label:t('Весь план','Tüm plan')},
         {id:'calendar',label:t('Календарь','Takvim')},
       ]}/>
     </div>}
-    {project && view.section!=='steps' ? <OpeningBoard partner={partner} project={project} pages={pages}
-      view={view} catalog={catalog} stages={stages} allDone={allDone} busy={change.isPending}
-      onTask={(task,checked)=>change.mutate({task,completed:checked})}/> :
-    <Card className="launch-path" bodyless>
+    {project && <OpeningBoard partner={partner} project={project} pages={pages}
+      view={view} catalog={catalog} stages={stages} allDone={allDone} />}
+    {(!project || view.section==='steps') && <Card className="launch-path" bodyless>
       <ol aria-label={t('Путь до открытия', 'Açılış planı')}>
-        {stages.map(({step:{id,title},date:deadline,entries,count,known,done:checked}, index) => {
-          const total=entries.length;
+        {stages.map(({step,date,total,count,known,done:checked}, index) => {
+          const {id,title}=step;
           const done=checked || (id==='start' && !total && !!stage);
-          const held=!done && total>0 && view.held.includes(id);
-          const current = !done && (count>0 || (id==='start' && !stage) || (id==='location' && !!stage && stage!=='opening_preparation'));
-          const status = known && (id==='purchase' ? total>0 : count>0 && !done) ? t(`${count} из ${total}`, `${count}/${total}`) : '';
-          return <li key={id} data-current={current} data-done={done}>
-            <Link className="launch-step" {...pages.stepLink(id)}>
+          const open=expanded===id;
+          return <li key={id} data-current={open} data-done={done}>
+            <button type="button" className="launch-step" aria-expanded={open}
+              onClick={()=>setSelected(open ? null : id)}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
-              <span className="launch-label">{title}{held && <small>{t('Отложено','Ertelendi')}</small>}{status && <small>{status}</small>}{deadline && <small>{formatDate(deadline,locale)}</small>}</span>
-              <ChevronRight size={17} aria-hidden />
-            </Link>
+              <span className="launch-label">{title}
+                {known && total>0 && <small>{t(`${count} из ${total}`, `${count}/${total}`)}</small>}
+                {date && <small>{t('До','Son tarih')} {formatDate(date,locale)}</small>}
+              </span>
+              <ChevronDown size={18} aria-hidden />
+            </button>
+            {open && stageBody(step)}
           </li>;
         })}
       </ol>

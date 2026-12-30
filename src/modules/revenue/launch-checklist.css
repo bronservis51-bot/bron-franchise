@@ -8,6 +8,12 @@
 .launch-path ol { margin: 0; padding: 0; list-style: none; }
 .launch-path li + li { border-top: 1px solid var(--border); }
 .launch-step {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -20,6 +26,10 @@
   font-weight: 600;
 }
 .launch-step > svg { color: var(--text-2); }
+.launch-step[aria-expanded=true] > svg { transform:rotate(180deg); color:var(--link); }
+.launch-path .launch-detail { padding:0 var(--space-4) 12px; }
+.launch-detail fieldset .check { display:flex; align-items:center; min-height:48px; padding:8px 0; border-top:1px solid var(--border); }
+.launch-detail fieldset .check input:checked + span { text-decoration:line-through; color:var(--text-2); }
 .launch-step:hover .launch-label { color: var(--link); }
 #opening-back { justify-self: start; min-height: var(--touch); }
 .launch-number {
@@ -90,7 +100,7 @@
 .launch-detail .launch-date > div:empty { display: none; }
 .opening-details .check, .partner-launch-preview .check { overflow-wrap: anywhere; }
 
-.opening-nav .tabs, .opening-buttons, .opening-line {
+.opening-nav .tabs, .opening-line {
   display:flex;
   align-items:center;
   flex-wrap:wrap;
@@ -101,25 +111,20 @@
 .opening-nav .tabs button { flex:1 1 auto; min-height:var(--touch); border:0; border-radius:10px; white-space:normal; padding:6px; }
 .opening-nav .tabs [aria-selected=true] { color:var(--link); background:var(--surface); box-shadow:var(--shadow-1); }
 .opening-line { justify-content:space-between; }
-.opening-line > *, .opening-focus .check span, .opening-calendar .card-body > * { min-width:0; max-width:100%; overflow-wrap:anywhere; }
-.opening-scene .card-body { display:grid; grid-template-columns: minmax(0, 40%) minmax(0,1fr); align-items:center; gap:10px; }
+.opening-line > *, .launch-detail .check span, .opening-calendar .card-body > * { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.opening-scene .card-body { display:grid; grid-template-columns: minmax(0, min(30%, 110px)) minmax(0,1fr); align-items:center; gap:10px; }
+.launch-home .opening-scene, .launch-home .launch-path { margin-block:0; }
+.opening-progress h1 { margin:0; font-size:var(--fs-l); }
 .opening-progress small { display:block; margin-top:8px; color:var(--text-2); font-size:var(--fs-s); overflow-wrap:anywhere; }
 .opening-island { display:block; width:100%; height:auto; max-height:11rem; background:radial-gradient(ellipse at 50% 75%,var(--primary-weak),transparent 72%); }
 .opening-island g { transition:opacity .32s ease; }
 .opening-segments { display:flex; gap:6px; margin-top:8px; }
 .opening-segments span { height:6px; flex:1; background:var(--border); border-radius:4px; }
 .opening-segments [data-done=true] { background:var(--primary); }
-.opening-focus .card-body, .opening-calendar .card-body { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
-.opening-focus h3 { margin:0; font-size:var(--fs-xl); }
-.opening-count { color:var(--link); font-weight:650; }
-.opening-count progress { display:block; width:100%; height:12px; accent-color:var(--primary); }
-.opening-focus fieldset { border:none; padding:0; margin:0; min-width:0; }
-.opening-focus .check { align-items:center; min-height:48px; padding:8px 0; border-top:1px solid var(--border); }
-.opening-focus .check input { flex:none; width:22px; height:22px; }
-.opening-focus .check input:checked + span { text-decoration:line-through; color:var(--text-2); }
-.opening-focus .btn, .opening-calendar .btn { max-width:100%; min-height:var(--touch); white-space:normal; height:auto; }
-.opening-buttons > * { flex:1 1 auto; }
-.opening-buttons .opening-hold { background:var(--primary-weak); color:var(--link); border-color:transparent; }
+.opening-calendar .card-body { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.opening-line .launch-target { padding:0; border:0; background:none; }
+.opening-line .launch-date > div:empty { display:none; }
+.opening-calendar .btn { max-width:100%; min-height:var(--touch); white-space:normal; height:auto; }
 .opening-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; text-align:center; font-size:var(--fs-s); }
 .opening-week span { border-radius:6px; min-height:9px; background:var(--surface-2); }
 .opening-week [data-target=true],.opening-week [data-range=true] { background:var(--primary-weak); color:var(--link); }

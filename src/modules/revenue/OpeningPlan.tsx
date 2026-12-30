@@ -43,7 +43,7 @@ export function PlanDate({partner, project, field = 'propose', title}: Props & {
   const change = usePlanChange({partner, project});
   const label = main ? t('Плановая дата открытия','Planlanan açılış tarihi') : t('Срок этапа','Aşama tarihi');
   return <div className={main ? 'launch-date launch-target' : 'launch-date'}>
-    <div>{main && <strong>{label}</strong>}
+    <div>{main && date && <strong>{label}</strong>}
       {main && plan?.agreed && <div>{t('Согласовано','Onaylandı')} · {formatDate(plan.agreed,locale)}</div>}
       {main && plan?.proposed && <div>{t('На согласовании','Onay bekliyor')} · {formatDate(plan.proposed,locale)}</div>}
     </div>

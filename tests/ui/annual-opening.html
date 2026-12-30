@@ -21,7 +21,7 @@ async function measure(label,scale){
     await delay(30);
     const root=doc().documentElement;
     if(root.scrollWidth>root.clientWidth+1) issues.add(label+' '+scale+' '+w+' page '+root.scrollWidth);
-    for(const el of doc().querySelectorAll('.annual-goal,.annual-goal *,.opening-focus *,.opening-calendar *,.opening-nav *,.opening-line,.opening-scene,.launch-path,dialog[open] *')){
+    for(const el of doc().querySelectorAll('.annual-goal,.annual-goal *,.launch-path *,.kit-page *,.launch-detail *,.opening-calendar *,.opening-nav *,.opening-line,.opening-scene,.launch-path,dialog[open] *')){
       if(!el.clientWidth||el.tagName==='INPUT'||el.tagName==='svg'||el.closest('svg')||el.tagName==='PROGRESS')continue;
       if(el.scrollWidth>el.clientWidth+2&&getComputedStyle(el).overflowX==='visible')
         issues.add(label+' '+scale+' '+w+' '+(el.className||el.tagName)+' '+el.scrollWidth+'/'+el.clientWidth);
@@ -67,18 +67,37 @@ async function run(scale,manager){
     }
     await until(()=>!read('dialog[open]')&&read('.annual-ratio')?.textContent==='×1,09','Пересчёт KZT');
   }else{
-    await until(()=>read('.opening-focus h3')?.textContent.includes('Закупка'),'Закупка');
+    const stage = name=>[...doc().querySelectorAll('.launch-step')].find(el=>el.textContent.includes(name));
+    const product = '#opening-product-tool';
+    await until(()=>read(product),'Закупка');
     if(read('.annual-goal'))throw Error('Доступ партнёра');
+    if(doc().querySelectorAll('.kit-list a').length!==4||read('.kit-list input'))throw Error('Единый список');
     await measure('Закупка',scale);
-    read('.opening-focus input').click();
-    await until(()=>read('.opening-count').textContent.includes('3 из 4'),'Отметка');
-    read('.opening-hold').click();
-    await until(()=>button('Вернуть'),'Отложенный этап');
+    for(const checked of [true,false]){
+      read(product).click();
+      await until(()=>read('.kit-item input[type=checkbox]'),'Карточка');
+      const box=read('.kit-item input[type=checkbox]');
+      if(box.checked===checked||!read('.kit-links a')||!read('.kit-details p'))throw Error('Состояние товара');
+      if(checked)await measure('Товар',scale);
+      box.click();
+      await until(()=>!box.disabled && box.checked===checked,'Сохранение товара');
+      button('К товарам').click();
+      await until(()=>read(product+' [data-checked="'+checked+'"]') &&
+        stage('Закупка').textContent.includes(checked?'3 из 4':'2 из 4'),'Возврат и пересчёт закупки');
+    }
+    stage('Команда').click();
+    const task=()=>read('.launch-detail fieldset input');
+    await until(task,'Задачи');
     await measure('Задачи',scale);
-    button('Вернуть').click();
-    await until(()=>read('.opening-count').textContent.includes('3 из 4'),'Сохранение отметок');
-    button('Все этапы').click();
-    await until(()=>read('.launch-path'),'Все этапы');
+    for(const checked of [true,false]){
+      task().click();
+      await until(()=>task() && task().checked===checked && !task().matches(':disabled') &&
+        stage('Команда').textContent.includes(checked?'1 из 1':'0 из 1'),'Повторное нажатие');
+      stage('Команда').click();
+      await until(()=>!task(),'Свернуть этап');
+      stage('Команда').click();
+      await until(()=>task() && task().checked===checked,'Отметка при возврате');
+    }
     await measure('Этапы',scale);
     button('Календарь').click();
     await until(()=>read('.opening-calendar'),'Календарь');
@@ -88,8 +107,27 @@ async function run(scale,manager){
     await measure('Срок',scale);
   }
 }
+async function requestPlan(scale){
+  frame.width=390;
+  frame.src='/tests/ui/responsive-app.html?role=franchisee&launch=first&opening=location_search&text='+scale+'#/';
+  await new Promise(resolve=>frame.onload=resolve);
+  const task=()=>read('.launch-detail fieldset input');
+  await until(task,'Заявка');
+  for(const checked of [true,false]){
+    task().click();
+    await until(()=>task() && task().checked===checked && !task().matches(':disabled') &&
+      read('.launch-step[aria-expanded=true]').textContent.includes(checked?'1 из 3':'0 из 3'),'Отметка в заявке');
+  }
+  const purchase=[...doc().querySelectorAll('.launch-step')].find(el=>el.textContent.includes('Закупка'));
+  purchase.click();
+  await until(()=>read('.kit')?.textContent.includes('ещё не добавил'),'Пустая закупка');
+  await measure('Пустая закупка',scale);
+}
 try {
-  for(const scale of [100,200])for(const manager of [true,false])await run(scale,manager);
+  for(const scale of [100,200]){
+    for(const manager of [true,false])await run(scale,manager);
+    await requestPlan(scale);
+  }
   output.textContent=(issues.size?'FAIL':'PASS')+' · '+count+' · '+[...issues].join(', ');
 }catch(e){output.textContent='Ошибка · '+e.message+' · '+count+' · '+[...issues].join(', ')}
 </script></html>

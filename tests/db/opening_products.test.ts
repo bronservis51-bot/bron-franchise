@@ -81,6 +81,8 @@ it('6.6 — shared links, independent versioned progress, archive and restore', 
   await db.as(manager,save,[product,3,'Товар','',links,false]);
   expect(await db.as(owner,list,project)).toMatchObject([{items:[{state:'ordered'}]}]);
   await db.as(owner,mark,[...project,product,1,'ready']);
+  await db.as(owner,mark,[...project,product,2,'needed']);
+  expect(await db.as(manager,list,project)).toMatchObject([{items:[{state:'needed',state_revision:3}]}]);
 });
 
 it('2.6.4 — a single application moves from new to active to registered', async () => {

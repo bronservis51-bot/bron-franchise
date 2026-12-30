@@ -18,7 +18,7 @@ function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=n
   client.setQueryData(['opening-outline','qa',item?.id ?? null,null],{revision:'0',steps});
   client.setQueryData(['kb', 'sections'], [{ id: 'supplies', slug: 'zakupki' }]);
   if (states) client.setQueryData(['opening-products','qa','one',0],{
-    categories:[],contractors:[],items:states.map((state,n)=>({id:String(n),state,category_id:null,sort_order:n})),
+    categories:[],contractors:[],items:states.map((state,n)=>({id:String(n),state,links:[],name:'Товар',unit:null,category_id:null,sort_order:n})),
   });
   const search = step ? '/?opening='+(item?.id ?? 'legacy&cycle=0')+'&step='+step : '/';
   return renderToStaticMarkup(<MemoryRouter initialEntries={[search+(step?'&':'?')+'preparation='+view]}><QueryClientProvider client={client}>
@@ -27,11 +27,11 @@ function path(item?: Opening, step?:string, states?:string[],steps:Step[]|null=n
 }
 
 describe('Путь до открытия', () => {
-  it('2.6.6 — на островке доступны чек-лист, перенос и календарь без отметки за весь этап',()=>{
+  it('2.6.6 — на старой ссылке открывается весь план с задачами и календарём',()=>{
     const html=path(request,undefined,[],null,'island');
     expect(html).toContain('opening-island');
-    expect(html).toContain('Отложить этап');
-    expect(html).toContain('Весь список');
+    expect(html).not.toContain('Отложить этап');
+    expect(html).toContain('Весь план');
     expect(html).toContain('Календарь');
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     expect(html).toContain('Проверьте, поместится ли островок');
@@ -46,7 +46,8 @@ describe('Путь до открытия', () => {
       {id:'hidden',title:'Скрытый пункт',hidden:true},{id:'print',title:'Проверить тираж'}]};
     const steps=[custom,...initialSteps];
     const focus=(done:string[])=>path({...request,plan,completed_task_ids:done},undefined,[],steps,'island');
-    expect(focus([])).toContain('Изучите материалы по открытию');
+    expect(focus([])).not.toContain('Изучите материалы');
+    expect(focus([])).toContain('кто выйдет в первую смену');
     const team=['launch_learning','team_ready'];
     expect(focus(team)).toContain('Соберите варианты площадок');
     const next=focus([...team,...initialSteps[1].tasks.map(t=>t.id)]);
@@ -60,21 +61,21 @@ describe('Путь до открытия', () => {
     expect(html).toContain('ТЦ «Парк» · в подготовке');
     expect(html).toContain('>ТЦ «Парк»</button>');
   });
-  it('показывает весь путь и материалы до назначения этапа менеджером', () => {
+  it('2.6.1 — показывает весь путь и ближайшие задачи до назначения этапа менеджером', () => {
     const html = path(request);
     expect(html.match(/class="launch-step"/g)).toHaveLength(6);
-    expect(html).not.toMatch(/<details|type="checkbox"|условия монтажа|Сверьте список/);
+    expect(html).toContain('условия монтажа');
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
     for (const step of ['start','location','island','purchase','team','finish']) {
-      expect(html).toContain('opening=one&amp;step='+step);
       const detail = path(request,step);
       expect(detail).toContain('К этапам');
-      expect(detail).toContain('Материалы по этапу');
+      expect(detail).not.toMatch(/Материалы по этапу|Изучите материалы/);
       expect(detail).not.toContain('launch-path');
     }
     expect(html).toContain('Заявка на точку');
     expect(html).toContain('Открытие точки');
     const purchase = path(request,'purchase');
-    expect(purchase).toContain('href="/kb/s/supplies"');
+    expect(purchase).not.toContain('href="/kb/s/supplies"');
     expect(purchase).toContain('href="/order"');
     expect(purchase).not.toMatch(/Сверьте список|Проверьте комплектность|type="checkbox"|<fieldset/);
     expect(purchase).toContain('Указать срок');
@@ -93,7 +94,7 @@ describe('Путь до открытия', () => {
     expect(path(item,'island').match(/checked=""/g)).toHaveLength(1);
     expect(path(item,'team')).not.toContain('checked=""');
     expect(['location','island','purchase','team'].map(step =>
-      path(item,step).match(/type="checkbox"/g)?.length ?? 0)).toEqual([3,3,0,2]);
+      path(item,step).match(/type="checkbox"/g)?.length ?? 0)).toEqual([3,3,0,1]);
   });
   it('6.6 — считает наличие по товарам этой заявки и игнорирует прежние общие отметки', () => {
     const item:Opening = {...request,completed_task_ids:[
@@ -102,14 +103,24 @@ describe('Путь до открытия', () => {
     ]};
     const legacy = {...item,completed_task_ids:[...item.completed_task_ids,'purchase_list','kit_received']} as Opening;
     const partial = path(legacy,undefined,['ready','ordered','needed']);
-    expect(partial).toContain('1 из 3');
+    expect(partial).toContain('2 из 3');
+    expect(path(item,undefined,['ordered'])).toContain('Подготовка отмечена');
     expect(partial).not.toContain('Подготовка отмечена');
     expect(path(item,undefined,['ready'])).toContain('Подготовка отмечена');
     expect(path(item,undefined,[])).not.toContain('Подготовка отмечена');
     expect(path({...item,id:'two'},undefined,['ready'])).not.toContain('Подготовка отмечена');
     const preview = visibleSteps({revision:'0',steps:null},false,true,ru=>ru);
     expect(JSON.stringify(preview)).not.toMatch(/Сверьте список|Проверьте комплектность/);
-    expect(preview.flatMap(step=>step.tasks)).toHaveLength(8);
+    expect(preview.flatMap(step=>step.tasks)).toHaveLength(7);
+  });
+  it('2.6.6 — прежнее задание об изучении не влияет на готовность, переименованная задача остаётся',()=>{
+    const team=initialSteps[4];
+    const legacy={id:'launch_learning',title:'Изучите материалы по открытию'};
+    const render=(title:string)=>path({...request,completed_task_ids:['team_ready']},'team',[],[
+      {...team,tasks:[...team.tasks,{...legacy,title}]}]);
+    expect(render(legacy.title)).not.toContain(legacy.title);
+    expect(render(legacy.title)).toContain('checked=""');
+    expect(render('Проверить график')).toContain('Проверить график');
   });
   it('2.6.5 — custom order, material, independent tasks, hidden stage and stale deep links',()=>{
     const extra = {id:'extra',tasks:[{id:'one',title:'Принять заказ'},{id:'two',title:'Уточнить адрес',hidden:true}],

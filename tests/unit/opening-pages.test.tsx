@@ -34,29 +34,29 @@ function render(query:string, first=false, source:unknown=catalog) {
 }
 
 describe('Навигация в закупке', () => {
-  it('показывает счётчики и ссылки только на непустые категории без списка товаров', () => {
+  it('6.6.2 — один список в порядке категорий, отметки видны, ссылки и описание только в карточке', () => {
     const html = render('');
-    expect(html).toContain('В наличии · 1 из 2');
-    expect(html).toContain('opening=one&amp;category=tools');
-    expect(html).toContain('category=other');
-    expect(html).not.toMatch(/Ящик|Салфетки|Пустая|kit-row/);
+    expect(html).toMatch(/Ящик.*2 штуки.*Салфетки/);
+    expect(html).toContain('opening=one&amp;step=purchase&amp;product=box');
+    expect(html).toContain('data-checked="true"');
+    expect(html).toContain('data-checked="false"');
+    expect(html).not.toMatch(/category=|Пустая|type="checkbox"|example.invalid|Размеры ящика/);
   });
-  it('оставляет галочку и количество в категории, а ссылки и описание переносит в карточку', () => {
-    const url = 'opening=one&step=purchase&category=tools';
-    const html = render(url);
-    expect(html).toContain('К категориям');
-    expect(html).toContain('2 штуки');
-    expect(html).toContain('checked=""');
-    expect(html).toContain('step=purchase&amp;category=tools&amp;product=box');
-    expect(html).not.toMatch(/Выбор точки|Салфетки|example.invalid|Размеры ящика/);
-    const card = render(url+'&product=box');
-    expect(card).toContain('К товарам');
-    expect(card).toMatch(/example.invalid\/shop.*Размеры ящика/);
-    expect(card).not.toContain('aria-expanded');
+  it('6.6 — одна обратимая отметка в карточке, единый статус для ordered и ready', () => {
+    const url = 'opening=one&step=purchase&product=box';
+    for (const state of ['ordered','ready','needed']) {
+      const card = render(url,false,{...catalog,items:[{...item,state}]});
+      expect(card).toContain('К товарам');
+      expect(card).toMatch(/Заказано \/ в наличии.*example.invalid\/shop.*Размеры ящика/);
+      expect(card.match(/type="checkbox"/g)).toHaveLength(1);
+      expect(card.includes('checked=""')).toBe(state!=='needed');
+      expect(card).not.toContain('disabled=""');
+    }
   });
-  it('не открывает перенесённый товар, удалённую категорию, чужую заявку или старый цикл', () => {
+  it('старые категории ведут в общую закупку, чужие проекты и старые циклы недоступны', () => {
     expect(render('opening=one&category=other&product=box')).toContain('Товара больше нет');
-    expect(render('opening=one&category=deleted')).toContain('больше нет товаров');
+    expect(render('opening=one&category=tools&product=box')).toContain('Размеры ящика');
+    expect(render('opening=one&category=deleted')).toContain('Салфетки');
     expect(render('opening=two&category=tools')).toContain('Выбор точки');
     expect(render('opening=legacy&cycle=1&category=other',true)).toContain('Выбор точки');
     expect(render('opening=legacy&cycle=2&category=other',true)).toContain('Салфетки');
@@ -81,7 +81,7 @@ describe('Навигация в закупке', () => {
     const path = render('opening=one&preparation=steps',false,source);
     expect(path).toContain('1 из 5');
     expect(path).toContain('1 из 2');
-    expect(render('opening=one&step=purchase',false,source)).toContain('В наличии · 1 из 2');
+    expect(render('opening=one&step=purchase',false,source)).toContain('Заказано / в наличии · 1 из 2');
     const contractor = render(projectUrl+'&product=desk',false,source);
     expect(contractor).toContain('К проекту и монтажу');
     expect(contractor).toMatch(/Материалы для подрядчика.*example.invalid.*Как заказать.*Контакты подрядчика.*Студия/);

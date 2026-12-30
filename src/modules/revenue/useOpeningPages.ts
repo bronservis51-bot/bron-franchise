@@ -19,7 +19,7 @@ export function useOpeningPages(project?: Launch | Opening | null, steps=default
   const selected = params.get('step') ?? (params.has('category') ? 'purchase' : null);
   const step = matches ? steps.find(key => key === selected) : undefined;
   const category = project && step === 'purchase' ? params.get('category') : null;
-  const product = category || (project && step === 'island') ? params.get('product') : null;
+  const product = project && (step === 'purchase' || step === 'island') ? params.get('product') : null;
   const level = Number(!!step) + Number(!!category) + Number(!!product);
   const positions = useRef(new Map<string,{id:string; top:number; page:number}>());
   const previous = useRef(level);
@@ -44,11 +44,12 @@ export function useOpeningPages(project?: Launch | Opening | null, steps=default
     }
   }, [level,location.key]);
 
-  function child(field:'step'|'category'|'product',id:string): LinkProps {
+  function child(field:'step'|'product',id:string,owner?:'island'|'purchase'): LinkProps {
     const next = new URLSearchParams(params);
     next.set('opening',request ?? 'legacy');
     if (!request) next.set('cycle',cycle);
-    if (field === 'step' || step === 'island') next.delete('category');
+    next.delete('category');
+    if (owner) next.set('step',owner);
     if (field !== 'product') next.delete('product');
     next.set(field,id);
     return {
@@ -78,7 +79,7 @@ export function useOpeningPages(project?: Launch | Opening | null, steps=default
   }
   return {step,category,product,back,
     stepLink:(id:string) => child('step',id),
-    link:(id:string) => child(category || step === 'island' ? 'product' : 'category',id),
+    link:(id:string,owner:'island'|'purchase') => child('product',id,owner),
   };
 }
 
