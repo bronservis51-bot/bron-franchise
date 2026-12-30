@@ -17,10 +17,10 @@ it('6.6–6.6.2 — общий список, независимое наличи
     const catalog = async () => (await db.as<{data:Catalog}>(owner,'select opening_catalog($1,$2,null) as data',[partner,request]))[0].data;
     const {items,contractors,categories} = await catalog();
     expect(categories.map(c=>c.name)).toEqual(['Инструменты','Расходники','Оборудование','Рабочее место','Витрина','Хозяйственные товары']);
-    expect(items).toHaveLength(32);
+    expect(items).toHaveLength(33);
     expect(items.every(i=>i.supply_mode!=='contractor')).toBe(true);
     expect(contractors.map(i=>i.name)).toEqual(['Мебель','Реклама']);
-    expect(new Set([...items,...contractors].map(i=>i.name)).size).toBe(34);
+    expect(new Set([...items,...contractors].map(i=>i.name)).size).toBe(35);
     for (const c of categories) {
       const positions = items.filter(i=>i.category_id===c.id).map(i=>i.sort_order).sort((a,b)=>a-b);
       expect(positions).toEqual(positions.map((_,n)=>n+1));
@@ -38,12 +38,23 @@ it('6.6–6.6.2 — общий список, независимое наличи
       'Муляж телефона': [ozon('2816426025')],
       'Менюхолдер': [ozon('4908544290')],
       'Корзина для мусора': [ozon('1859907951')],
+      'Ножницы маленькие изогнутые': [ozon('971658163')],
+      'Касса': [ozon('1635715205')],
+      'Подставка для гарантийных карточек': [ozon('285620429')],
+      'Подложка 34,5 × 32,5': ['https://www.wildberries.ru/catalog/240995413/detail.aspx?size=378643100'],
+      'Подложка 65 × 32,5': [ozon('1615829857')],
+      'Тряпка большая': ['https://www.wildberries.ru/catalog/243775245/detail.aspx'],
+      'Ножницы большие прямые': ['https://www.wildberries.ru/catalog/478356551/detail.aspx'],
     };
     expect(items.filter(i=>i.links.length).map(i=>i.name).sort()).toEqual(Object.keys(expectedLinks).sort());
+    const stand = items.find(i=>i.name==='Подставка для гарантийных карточек')!;
+    expect(stand).toMatchObject({
+      category_id:categories.find(c=>c.name==='Витрина')!.id,supply_mode:'purchase',unit:null,quantity:'',fixed:true,
+    });
     for (const i of [...items,...contractors]) {
       expect(i.links).toEqual(expectedLinks[i.name] ?? []);
       expect(i.fixed).toBe(i.name!=='Кресло для работы');
-      if (i.supply_mode==='purchase') expect(i.quantity.length).toBeGreaterThan(0);
+      if (i.supply_mode==='purchase' && i.id!==stand.id) expect(i.quantity.length).toBeGreaterThan(0);
       expect(i.state).toBe('needed');
       expect(i.description.length).toBeGreaterThan(0);
       expect(i.name+i.description).not.toMatch(/₽|оплачен|итог к оплате/i);
@@ -85,6 +96,7 @@ it('6.6–6.6.2 — общий список, независимое наличи
     const after = await catalog();
     expect(after.items).toHaveLength(items.length);
     expect(after.contractors).toEqual(contractors);
+    expect(after.items.find(i=>i.id===stand.id)).toEqual(stand);
     expect(after.items.find(i=>i.id===tool.id)).toMatchObject({state:'ready',links:urls,revision:4,quantity:'3',fixed:false});
   } finally { await db.db.close(); }
 },180000);
