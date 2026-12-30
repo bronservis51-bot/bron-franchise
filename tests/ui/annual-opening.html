@@ -69,8 +69,21 @@ async function run(scale,manager){
   }else{
     const stage = name=>[...doc().querySelectorAll('.launch-step')].find(el=>el.textContent.includes(name));
     const product = '#opening-product-tool';
-    await until(()=>read(product),'Закупка');
+    await until(()=>stage('Закупка'),'План');
     if(read('.annual-goal'))throw Error('Доступ партнёра');
+    if(read('.launch-detail')||read('.kit-list')||read('.launch-path input'))throw Error('Задачи внутри плана');
+    await measure('Этапы',scale);
+    for(const id of ['start','location','island','finish']){
+      const link=read('#opening-step-'+id);
+      const title=link.querySelector('.launch-label').firstChild.textContent;
+      link.click();
+      await until(()=>read('.launch-detail')&&read('main h1')?.textContent===title&&!read('.launch-path'),title);
+      await measure(title,scale);
+      button('К этапам').click();
+      await until(()=>read('#opening-step-'+id)===doc().activeElement,'Возврат к '+title);
+    }
+    stage('Закупка').click();
+    await until(()=>read(product)&&!read('.launch-path'),'Закупка');
     if(doc().querySelectorAll('.kit-list a').length!==4||read('.kit-list input'))throw Error('Единый список');
     await measure('Закупка',scale);
     for(const checked of [true,false]){
@@ -83,25 +96,31 @@ async function run(scale,manager){
       await until(()=>!box.disabled && box.checked===checked,'Сохранение товара');
       button('К товарам').click();
       await until(()=>read(product+' [data-checked="'+checked+'"]') &&
-        stage('Закупка').textContent.includes(checked?'3 из 4':'2 из 4'),'Возврат и пересчёт закупки');
+        read('.kit-progress').textContent.includes(checked?'3 из 4':'2 из 4'),'Возврат и пересчёт закупки');
     }
+    button('К этапам').click();
+    await until(()=>stage('Закупка')?.textContent.includes('2 из 4'),'Закупка в общем плане');
     stage('Команда').click();
     const task=()=>read('.launch-detail fieldset input');
     await until(task,'Задачи');
     await measure('Задачи',scale);
     for(const checked of [true,false]){
       task().click();
-      await until(()=>task() && task().checked===checked && !task().matches(':disabled') &&
-        stage('Команда').textContent.includes(checked?'1 из 1':'0 из 1'),'Повторное нажатие');
-      stage('Команда').click();
-      await until(()=>!task(),'Свернуть этап');
+      await until(()=>task() && task().checked===checked && !task().matches(':disabled'),'Повторное нажатие');
+      button('К этапам').click();
+      await until(()=>stage('Команда')?.textContent.includes(checked?'1 из 1':'0 из 1'),'Счётчик этапа');
       stage('Команда').click();
       await until(()=>task() && task().checked===checked,'Отметка при возврате');
     }
-    await measure('Этапы',scale);
+    button('К этапам').click();
+    await until(()=>button('Календарь'),'План после команды');
     button('Календарь').click();
     await until(()=>read('.opening-calendar'),'Календарь');
     await measure('Календарь',scale);
+    read('.opening-schedule a').click();
+    await until(()=>button('К календарю'),'Раздел из календаря');
+    button('К календарю').click();
+    await until(()=>read('.opening-schedule button'),'Возврат к календарю');
     read('.opening-schedule button').click();
     await until(()=>read('dialog[open]'),'Срок');
     await measure('Срок',scale);
@@ -112,11 +131,14 @@ async function requestPlan(scale){
   frame.src='/tests/ui/responsive-app.html?role=franchisee&launch=first&opening=location_search&text='+scale+'#/';
   await new Promise(resolve=>frame.onload=resolve);
   const task=()=>read('.launch-detail fieldset input');
-  await until(task,'Заявка');
+  await until(()=>read('#opening-step-location'),'Заявка');
   for(const checked of [true,false]){
+    read('#opening-step-location').click();
+    await until(task,'Выбор места');
     task().click();
-    await until(()=>task() && task().checked===checked && !task().matches(':disabled') &&
-      read('.launch-step[aria-expanded=true]').textContent.includes(checked?'1 из 3':'0 из 3'),'Отметка в заявке');
+    await until(()=>task() && task().checked===checked && !task().matches(':disabled'),'Отметка в заявке');
+    button('К этапам').click();
+    await until(()=>read('#opening-step-location')?.textContent.includes(checked?'1 из 3':'0 из 3'),'Счётчик заявки');
   }
   const purchase=[...doc().querySelectorAll('.launch-step')].find(el=>el.textContent.includes('Закупка'));
   purchase.click();
