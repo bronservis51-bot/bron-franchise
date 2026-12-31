@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, type LinkProps } from 'react-router';
 import type { OpeningPages } from './useOpeningPages';
-import { ArrowLeft, CheckCircle2, Circle, ChevronRight, ChevronDown, ExternalLink, ListOrdered, Minus, Plus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Circle, ChevronRight, ChevronDown, ExternalLink, MessageCircle, ListOrdered, Minus, Plus } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { useSession } from '../../platform/session';
 import { useLocale } from '../../platform/locale';
@@ -23,6 +23,14 @@ type Draft = Omit<Product,'state' | 'state_revision' | 'sort_order'>;
 function hostname(url: string) {
   try { return new URL(url).hostname; } catch { return ''; }
 }
+const whatsappLink = /^https:\/\/wa\.me\/[1-9]\d{6,14}$/i;
+
+export function openingContact(value:string) {
+  const clean = value.trim();
+  const number = clean.replace(/[\s()-]/g,'');
+  return /^\+[1-9]\d{6,14}$/.test(number) ? 'https://wa.me/'+number.slice(1) : clean;
+}
+
 function useProducts(partner: string | null, request: string | null, cycle: number | null, enabled=true) {
   return useQuery({
     enabled,
@@ -69,7 +77,9 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
     {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
     {!amount && <span>{t('Уточнить количество','Miktarı netleştirin')}</span>}
   </span>;
-  const hosts = item.links.map(link => hostname(link).replace(/^www\./,''));
+  const chats = item.links.filter(url=>whatsappLink.test(url));
+  const stores = item.links.filter(url=>!whatsappLink.test(url));
+  const hosts = stores.map(link => hostname(link).replace(/^www\./,''));
   return <div className="kit-info">
     <div className="kit-heading">
       {onCheck && <label className="check">
@@ -90,9 +100,14 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
         </button>}
     </div>
     {!link && <div className="kit-details" id={panel} hidden={!onCheck && !expanded}>
-      {contractor && !!item.links.length && <strong>{t('Материалы для подрядчика','Yüklenici için dosyalar')}</strong>}
+      {chats.map((url,index) =>
+        <a key={url} className="btn btn-primary btn-block kit-whatsapp" href={url} target="_blank" rel="noopener noreferrer">
+          <MessageCircle size={18} aria-hidden />
+          <span>{t('Написать в WhatsApp','WhatsApp’tan yaz')}{chats.length>1 && ' · '+(index+1)}</span>
+        </a>)}
+      {contractor && !!stores.length && <strong>{t('Материалы для подрядчика','Yüklenici için dosyalar')}</strong>}
       {!contractor && !network && !item.links.length && <p>{t('Ссылок на магазины пока нет.', 'Henüz mağaza bağlantısı yok.')}</p>}
-      {!!item.links.length && <div className="kit-links">{item.links.map((link,index) =>
+      {!!stores.length && <div className="kit-links">{stores.map((link,index) =>
         <a key={index} href={link} target="_blank" rel="noopener noreferrer">
           {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
           <ExternalLink size={14} aria-hidden />
@@ -104,7 +119,7 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
         <strong>{t('Контакты подрядчика','Yüklenici iletişim bilgileri')}</strong>
         <p>{item.contractor_contacts}</p>
       </>}
-      {contractor && onCheck && (!item.contractor_contacts || !item.links.length) &&
+      {contractor && onCheck && ((!item.contractor_contacts && !chats.length) || !stores.length) &&
         <p>{t('Контакты и материалы можно запросить у менеджера.', 'İletişim bilgilerini ve dosyaları yöneticiden isteyebilirsiniz.')}</p>}
       {(contractor || network) && onCheck && <ManagerQuestion />}
     </div>}
@@ -281,11 +296,12 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
   const badQuantity = unit !== null && !positiveInteger(quantity);
   const [urls,setUrls] = useState(item.links.join('\n'));
   const [archived,setArchived] = useState(item.archived);
-  const links = [...new Set(urls.split('\n').map(s=>s.trim()).filter(Boolean))];
+  const links = [...new Set(urls.split('\n').map(openingContact).filter(Boolean))];
   const dirty = contacts !== item.contractor_contacts || category !== item.category_id || description !== item.description || unit !== item.unit || fixed !== item.fixed || name !== item.name || quantity !== item.quantity || urls !== item.links.join('\n') || archived !== item.archived;
   const needsLink = !contractor && !network && (!item.revision || item.links.length > 0);
   const invalid = links.some(url => !hostname(url) || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}\/[^\s\\]+$/i.test(url)
-    || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048);
+    || /(^|\.)moysklad\.ru$/i.test(hostname(url)) || url.length > 2048
+    || (hostname(url)==='wa.me' && !whatsappLink.test(url)));
   const save = useMutation({
     networkMode: 'always',
     mutationFn: () => {
@@ -328,10 +344,9 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
           value={contacts} onChange={event=>setContacts(event.target.value)} />}
       </Field>}
       {!network && <Field label={contractor ? 'Ссылки на материалы' : 'Где купить'} required={needsLink}
-        hint={contractor ? 'До 10 ссылок на макеты или стандарты сети, каждая с новой строки. Проверьте доступ для франчайзи.' :
-          'До 10 публичных ссылок на товар, каждая с новой строки. Их увидят все франчайзи, которые готовят точку.'}
-        error={invalid ? contractor ? 'Укажите полную HTTPS-ссылку на материал.' :
-          'Укажите полную HTTPS-ссылку на товар. Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
+        hint={contractor ? 'До 10 ссылок на материалы или номеров WhatsApp с кодом страны (+), по одному на строку. Их увидят франчайзи в подготовке.' :
+          'До 10 ссылок на товар или рабочих номеров WhatsApp с кодом страны (+), по одному на строку. Их увидят все франчайзи в подготовке.'}
+        error={invalid ? 'Укажите публичную HTTPS-ссылку или номер WhatsApp с кодом страны (+). Личный магазин МойСклад добавляется в карточке партнёра.' : links.length>10 ? 'Оставьте до 10 ссылок.' : null}>
         {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={2} value={urls} onChange={e=>setUrls(e.target.value)} />}
       </Field>}
       <Field label={contractor || network ? 'Как действовать' : 'Краткое описание'} required={!archived}>

@@ -25,44 +25,117 @@ it('6.6–6.6.2 — общий список, независимое наличи
       const positions = items.filter(i=>i.category_id===c.id).map(i=>i.sort_order).sort((a,b)=>a-b);
       expect(positions).toEqual(positions.map((_,n)=>n+1));
     }
+    const ozon = (sku:string) => expect.stringMatching(new RegExp('^https://www\\.ozon\\.ru/product/[a-z0-9-]+-'+sku+'/$'));
+    const expectedLinks:Record<string,string[]> = {
+      'Строительный фен': ['https://www.dns-shop.ru/product/f680214a57663330/stroitelnyj-fen-resanta-fe-2000ekd/'],
+      'Лампа': [ozon('1607686633')],
+      'Мусорные пакеты': [ozon('6580581452')],
+      'Дистиллированная вода': [ozon('5337331933')],
+      'Ножницы маленькие прямые': [ozon('918597472')],
+      'Подставка для муляжа': [ozon('5180327569')],
+      'Коврик для поклейки': [ozon('1888170303')],
+      'Ракель': [ozon('5646327213')],
+      'Пинцет': ['https://www.wildberries.ru/catalog/259848927/detail.aspx?size=404006787'],
+      'Распылитель': [ozon('4542973404')],
+      'Тряпка маленькая': ['https://www.wildberries.ru/catalog/605958893/detail.aspx?size=824373141'],
+      'Клей для подложки': ['https://www.wildberries.ru/catalog/14211619/detail.aspx?size=42372510'],
+      'Лезвия': [ozon('1331134373')],
+      'Видеонаблюдение': [ozon('2155955542')],
+      'Кресло для работы': [ozon('2588082215')],
+      'Муляж телефона': [ozon('2816426025')],
+      'Менюхолдер': [ozon('4908544290')],
+      'Корзина для мусора': [ozon('1859907951')],
+      'Ножницы маленькие изогнутые': [ozon('971658163')],
+      'Касса': [ozon('1635715205')],
+      'Подставка для гарантийных карточек': [ozon('285620429')],
+      'Подложка 34,5 × 32,5': ['https://www.wildberries.ru/catalog/240995413/detail.aspx?size=378643100'],
+      'Подложка 65 × 32,5': [ozon('1615829857')],
+      'Тряпка большая': ['https://www.wildberries.ru/catalog/243775245/detail.aspx'],
+      'Ножницы большие прямые': ['https://www.wildberries.ru/catalog/478356551/detail.aspx'],
+    };
+    expect(items.filter(i=>i.links.length).map(i=>i.name).sort()).toEqual(Object.keys(expectedLinks).sort());
+    const stand = items.find(i=>i.name==='Подставка для гарантийных карточек')!;
+    expect(stand).toMatchObject({
+      category_id:categories.find(c=>c.name==='Витрина')!.id,supply_mode:'purchase',unit:null,quantity:'',fixed:true,
+    });
     for (const i of [...items,...contractors]) {
-      if (i.name!=='Видеонаблюдение') expect(i.links).toEqual([]);
+      expect(i.links).toEqual(expectedLinks[i.name] ?? []);
       expect(i.fixed).toBe(i.name!=='Кресло для работы');
-      if (i.supply_mode==='purchase') expect(i.quantity.length).toBeGreaterThan(0);
+      if (i.supply_mode==='purchase' && i.id!==stand.id) expect(i.quantity.length).toBeGreaterThan(0);
       expect(i.state).toBe('needed');
       expect(i.description.length).toBeGreaterThan(0);
       expect(i.name+i.description).not.toMatch(/₽|оплачен|итог к оплате/i);
     }
     const tool = items.find(i=>i.name==='Ракель')!;
     expect(tool).toMatchObject({quantity:'2',fixed:true,unit:'piece'});
-    expect(items.find(i=>i.name==='Дощечка для плёнок')).toMatchObject({quantity:'100',fixed:true});
+    expect(items.find(i=>i.name==='Плашка/Табличка — ПВХ5 19,8 × 9,8')).toMatchObject({quantity:'100',fixed:true});
     expect(items.find(i=>i.name==='Лезвия')).toMatchObject({quantity:'1',unit:'pack'});
     const find = (name:string) => items.find(i=>i.name===name)!;
+    expect(find('Кабель для плоттера')).toBeUndefined();
+    expect(find('Строительный фен').description).toContain('Ресанта');
+    expect(find('Праймер').description).toContain('складе');
+    expect(find('Режущий плоттер').description).toContain('Интек');
     expect(find('Плёнки')).toMatchObject({supply_mode:'network',quantity:'',unit:null});
     expect(find('Дистиллированная вода').quantity).toBe('От 5 л');
     expect(find('Средство для мытья посуды или шампунь').quantity).toBe('Fairy или детский шампунь Johnson’s Baby');
     const camera = find('Видеонаблюдение');
     expect(camera.quantity).toBe('От 1 камеры Яндекс');
     expect(camera.description).toContain('кассу');
-    expect(camera.links).toEqual([expect.stringMatching(/^https:\/\/www\.ozon\.ru\/product\/[^?]+2155955542\/$/)]);
     expect(find('Мусорные пакеты').quantity).toBe('2 рулона');
     expect(find('Кресло для работы')).toMatchObject({quantity:'1',unit:'piece',fixed:false});
     for (const name of ['Мебель','Реклама']) {
       expect(contractors.find(i=>i.name===name)).toMatchObject({category_id:null,supply_mode:'contractor',quantity:'',unit:null,links:[]});
     }
     await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,tool.id,'ready']);
+    const applyLinks = () => db.db.exec(readFileSync('supabase/migrations/20261231020000_opening_product_links.sql','utf8'));
+    // Воспроизводим состояние до поставки ссылок, когда у точки уже есть отметка.
+    await db.admin("update app_private.opening_product set links='{}', revision=1 where id=$1",[tool.id]);
     const edit = (revision:number,links:string[]) => [tool.id,revision,tool.name,'3','piece',false,links,false,'Описание',tool.category_id];
     await db.expectError(owner,save,'forbidden',edit(1,[]));
     await db.as(manager,save,edit(1,[]));
     await db.expectError(manager,save,'validation',edit(2,['http://example.invalid/item']));
     const urls = ['https://example.invalid/item'];
-    await db.as(manager,save,edit(2,urls));
-    await db.expectError(manager,save,'validation',edit(3,[]));
+    await applyLinks();
+    expect((await catalog()).items.find(i=>i.id===tool.id)).toMatchObject({
+      state:'ready',links:tool.links,revision:3,quantity:'3',fixed:false,
+    });
+    await db.expectError(manager,save,'version-conflict',edit(2,urls));
+    await db.as(manager,save,edit(3,urls));
+    await db.expectError(manager,save,'validation',edit(4,[]));
+    // Воспроизводим старый каталог до повторной проверки импорта и смены поставщиков.
+    const plate = find('Плашка/Табличка — ПВХ5 19,8 × 9,8');
+    await db.admin('update app_private.opening_product set name=$2,description=$3 where id=$1',
+      [plate.id,'Дощечка для плёнок','Для демонстрации образцов плёнок. Проверьте количество дощечек в наборе.']);
+    await db.admin('update app_private.opening_product set archived=false where name=$1',['Кабель для плоттера']);
+    const cableId = (await catalog()).items.find(i=>i.name==='Кабель для плоттера')!.id;
+    for (const id of [plate.id,cableId]) {
+      await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,id,'ready']);
+    }
     await db.db.exec(readFileSync('supabase/migrations/20261225220000_opening_catalog_items.sql','utf8'));
+    await applyLinks();
+    const primer = find('Праймер');
+    const chat = ['https://wa.me/12025550142'];
+    const contact = [primer.id,primer.revision,primer.name,primer.quantity,primer.unit,true,chat,false,primer.description,primer.category_id];
+    await db.expectError(owner,save,'forbidden',contact);
+    await db.as(manager,save,contact);
+    const suppliers = readFileSync('supabase/migrations/20261231210000_opening_suppliers.sql','utf8');
+    await db.db.exec(suppliers);
+    const updated = await catalog();
+    expect(updated.items.find(i=>i.id===plate.id)).toMatchObject({name:plate.name,state:'ready'});
+    const managerItems = (await db.as<{data:Catalog}>(manager,'select opening_catalog(null,null,null) as data'))[0].data.items;
+    expect(managerItems.find(i=>i.id===cableId)).toMatchObject({archived:true});
+    await db.admin('update app_private.opening_product set archived=false where id=$1',[cableId]);
+    expect((await catalog()).items.find(i=>i.id===cableId)?.state).toBe('ready');
+    await db.db.exec(suppliers);
+    expect(await catalog()).toEqual(updated);
+    expect((await catalog()).items.find(i=>i.id===primer.id)).toMatchObject({links:chat,revision:primer.revision+1});
+    const cable = await db.admin('select archived from app_private.opening_product where name=$1',['Кабель для плоттера']);
+    expect(cable).toEqual([{archived:true}]);
     const after = await catalog();
     expect(after.items).toHaveLength(items.length);
     expect(after.contractors).toEqual(contractors);
-    expect(after.items.find(i=>i.id===tool.id)).toMatchObject({state:'ready',links:urls,quantity:'3',fixed:false});
+    expect(after.items.find(i=>i.id===stand.id)).toEqual(stand);
+    expect(after.items.find(i=>i.id===tool.id)).toMatchObject({state:'ready',links:urls,revision:4,quantity:'3',fixed:false});
   } finally { await db.db.close(); }
 },180000);
 
