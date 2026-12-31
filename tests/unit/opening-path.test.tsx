@@ -40,6 +40,15 @@ describe('Путь до открытия', () => {
     expect(calendar.match(/Указать срок/g)).toHaveLength(5);
     expect(calendar).not.toContain('Отложить этап');
   });
+  it('2.6.1 и 6.6 — общий счётчик учитывает отдельные задачи и товары, пустая закупка не завершает подготовку',()=>{
+    const tasks=initialSteps.flatMap(step=>step.tasks.map(task=>task.id));
+    const project={...request,completed_task_ids:tasks.slice(0,1)};
+    const html=path(project,undefined,['ordered','ready','needed']);
+    expect(html).toContain(`Выполнено 3 из ${tasks.length+3}`);
+    const empty=path({...request,completed_task_ids:tasks},undefined,[]);
+    expect(empty).toContain('Список закупки пока пуст');
+    expect(empty).not.toContain('Островок собран!');
+  });
   it('2.6.6 — срок задаёт приоритет только видимым незавершённым этапам',()=>{
     const plan={revision:1,fee_paid:false,proposed:null,agreed:null,deadlines:{team:'2027-01-03',location:'2027-01-08'}};
     const custom:Step={...initialSteps[1],id:'extra',title:'Печать',tasks:[

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, Pencil } from 'lucide-react';
 import { command } from '../../platform/backend';
 import { formatDate } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
@@ -34,7 +34,7 @@ function usePlanChange({ partner, project }: Props) {
   });
 }
 
-export function PlanDate({partner, project, field = 'propose', title}: Props & {field?: string; title?: string}) {
+export function PlanDate({partner, project, field = 'propose', title, deadline, compact}: Props & {field?: string; title?: string; deadline?: React.ReactNode; compact?: boolean}) {
   const { t, locale } = useLocale();
   const plan = project.plan;
   const main = field === 'propose';
@@ -42,16 +42,22 @@ export function PlanDate({partner, project, field = 'propose', title}: Props & {
   const [edit, setEdit] = useState<{value:string; original:string; revision:number} | null>(null);
   const change = usePlanChange({partner, project});
   const label = main ? t('Плановая дата открытия','Planlanan açılış tarihi') : t('Срок этапа','Aşama tarihi');
+  const action = main ? (date ? t('Изменить','Değiştir') : t('Предложить дату','Tarih öner')) :
+    date ? t('Изменить срок','Tarihi değiştir') : t('Указать срок','Tarih belirle');
   return <div className={main ? 'launch-date launch-target' : 'launch-date'}>
-    <div>{main && date && <strong>{label}</strong>}
-      {main && plan?.agreed && <div>{t('Согласовано','Onaylandı')} · {formatDate(plan.agreed,locale)}</div>}
-      {main && plan?.proposed && <div>{t('На согласовании','Onay bekliyor')} · {formatDate(plan.proposed,locale)}</div>}
-    </div>
+    {main && date && <div className="launch-target-info"><strong>{t('Дата открытия','Açılış tarihi')}</strong>
+      {plan?.agreed && <div>{t('Согласовано','Onaylandı')} · {formatDate(plan.agreed,locale)}</div>}
+      {plan?.proposed && <div>{t('На согласовании','Onay bekliyor')} · {formatDate(plan.proposed,locale)}</div>}
+    </div>}
     <Button size="sm" variant={main ? 'secondary' : 'ghost'} onClick={() => {
       change.reset();
       setEdit({value:date, original:date, revision:plan?.revision ?? 0});
-    }}><CalendarDays size={15} aria-hidden />{date ? main ? t('Изменить','Değiştir') : t('Изменить срок','Tarihi değiştir')
-      : main ? t('Предложить дату','Tarih öner') : t('Указать срок','Tarih belirle')}</Button>
+    }}>
+      {compact ? <Pencil size={17} aria-hidden /> : <CalendarDays size={16} aria-hidden />}
+      {deadline}
+      <span className={deadline || compact ? 'sr-only' : undefined}>{action}{compact && ' · '+title}</span>
+      {deadline && <Pencil size={14} aria-hidden />}
+    </Button>
     {edit && <ConfirmDialog open title={title ?? label}
       confirmLabel={main && edit.value ? t('Предложить дату','Tarih öner') : t('Сохранить','Kaydet')}
       busy={change.isPending} error={change.error} dirty={edit.value !== edit.original}

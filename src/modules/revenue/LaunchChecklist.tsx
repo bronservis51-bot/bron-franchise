@@ -7,7 +7,7 @@ import { useOpeningPages } from './useOpeningPages';
 import { OpeningProducts, ProjectContractors, useCatalogProgress } from './OpeningProducts';
 import { useLocale } from '../../platform/locale';
 import { command, toAppError } from '../../platform/backend';
-import { ActionError, Card, Checkbox, DataState, PageHeader, Tabs } from '../../ui';
+import { ActionError, Card, Checkbox, DataState, PageHeader } from '../../ui';
 import { useSession } from '../../platform/session';
 import { openingKey, type Opening } from './openings';
 import { ManagerPlan, PlanDate, type Plan } from './OpeningPlan';
@@ -29,7 +29,11 @@ function TaskList({ tasks, completed, disabled, onChange }: {
   tasks: Task[]; completed: Set<TaskId>; disabled?: boolean; onChange?: (task: TaskId, completed: boolean) => void;
 }) {
   const { t } = useLocale();
+  const count = tasks.filter(task=>completed.has(task.id)).length;
   return <fieldset aria-label={t('Задачи этапа', 'Aşama görevleri')} disabled={disabled || !onChange} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
+    {onChange && <legend className="launch-group-title">
+      {t('Задачи','Görevler')} <span>{t(`${count} из ${tasks.length}`,`${count}/${tasks.length}`)}</span>
+    </legend>}
     {tasks.map(({id,title}) => <Checkbox key={id} label={<span style={{ overflowWrap: 'anywhere' }}>{title}</span>}
       checked={completed.has(id)} onChange={checked => onChange?.(id, checked)} />)}
   </fieldset>;
@@ -100,13 +104,11 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
       <button type="button" className="link-btn" id="opening-back" onClick={pages.back}>
         <ArrowLeft size={18} aria-hidden />{view.section==='calendar' ? t('К календарю','Takvime dön') : t('К этапам','Aşamalara dön')}
       </button>
-      <PageHeader title={title} sub={point} />
+      <PageHeader title={title} sub={request ? point : undefined} />
       <ActionError error={change.error} />
-      <Card className="launch-detail">
-        {id!=='finish' && project && <div className="opening-line launch-deadline">
-          <StageDeadline row={row}/>
-          <PlanDate partner={partner} project={project} field={id} title={title} key={id} />
-        </div>}
+      <div className="launch-detail">
+        {id!=='finish' && project && <PlanDate partner={partner} project={project} field={id} title={title} key={id}
+          deadline={<StageDeadline row={row}/>} />}
         {id === 'location' && project?.plan?.site_brief && <p style={{whiteSpace:'pre-line'}}>
           <strong>{t('Островок и монтаж', 'Stand ve montaj')}</strong><br />{project.plan.site_brief}
         </p>}
@@ -122,32 +124,24 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
           onChange={(task, checked) => change.mutate({ task, completed: checked })} />}
         {id === 'island' && project && <ProjectContractors pages={pages} partner={partner} project={project} />}
         {id === 'finish' && project && <PlanDate partner={partner} project={project} />}
-        <div className="launch-links">
-          {id === 'purchase' && can('procurement.order') && <Link className="link-btn" to="/order">
+        {id === 'purchase' && can('procurement.order') && <div className="launch-links">
+          <Link className="link-btn" to="/order">
             <Package size={16} aria-hidden />{t('Каталог и заказ', 'Katalog ve sipariş')}
-          </Link>}
-        </div>
-      </Card>
+          </Link>
+        </div>}
+      </div>
     </>;
   }
   return <>
-    <div className="opening-line">{tabs}
-      {project && <PlanDate partner={partner} project={project} />}
-    </div>
-    {(!project || request || view.section==='calendar') && <PageHeader title={point} />}
+    {tabs}
+    {!project && <PageHeader title={point} />}
     {!stage && <p className="launch-intro">{request
       ? t('Заявка у менеджера. Можно заниматься несколькими этапами сразу.', 'Talep yöneticide. Birden fazla aşamada aynı anda çalışabilirsiniz.')
       : t('Если вы уже обсуждали точку, напишите менеджеру. Чтобы подать заявку, нажмите «+».', 'Şubeyi zaten görüştüyseniz yöneticiye yazın. Talep için “+” düğmesine dokunun.')}</p>}
     {project && allDone && <p role="status">{t('Подготовка отмечена. Сообщите менеджеру о фактическом открытии.', 'Hazırlık tamamlandı. Gerçek açılışı yöneticiye bildirin.')}</p>}
     <ActionError error={change.error} />
-    {project && <div className="opening-nav">
-      <Tabs value={view.section} onChange={view.setSection} label={t('Подготовка точки','Şube hazırlığı')} tabs={[
-        {id:'steps',label:t('Весь план','Tüm plan')},
-        {id:'calendar',label:t('Календарь','Takvim')},
-      ]}/>
-    </div>}
     {project && <OpeningBoard partner={partner} project={project} pages={pages}
-      view={view} catalog={catalog} stages={stages} allDone={allDone} />}
+      view={view} catalog={catalog} stages={stages} allDone={allDone} point={request ? point : undefined} />}
     {(!project || view.section==='steps') && <Card className="launch-path" bodyless>
       <ol aria-label={t('Путь до открытия', 'Açılış planı')}>
         {stages.map((row, index) => {
@@ -156,9 +150,9 @@ function PathBody({partner,launch,request,firstPoint,tabs,outline}:PathProps & {
             <Link className="launch-step" {...pages.stepLink(id)}>
               <span className="launch-number">{done ? <><Check size={16} aria-hidden /><span className="sr-only">{t('Готово', 'Tamamlandı')}</span></> : index + 1}</span>
               <span className="launch-label">{title}
-                {known && total>0 && <small>{t(`${count} из ${total}`, `${count}/${total}`)}</small>}
                 {project && id!=='finish' && <StageDeadline row={row}/>}
               </span>
+              <span className="launch-count">{known && total>0 && t(`${count} из ${total}`, `${count}/${total}`)}</span>
               <ChevronRight size={18} aria-hidden />
             </Link>
           </li>;
