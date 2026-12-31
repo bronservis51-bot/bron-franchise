@@ -28,6 +28,8 @@ it('6.6–6.6.2 — общий список, независимое наличи
     const ozon = (sku:string) => expect.stringMatching(new RegExp('^https://www\\.ozon\\.ru/product/[a-z0-9-]+-'+sku+'/$'));
     const expectedLinks:Record<string,string[]> = {
       'Строительный фен': ['https://www.dns-shop.ru/product/f680214a57663330/stroitelnyj-fen-resanta-fe-2000ekd/'],
+      'Ноутбук': [ozon('1676314380')],
+      'Органайзер для инвентаря': [ozon('1851994985')],
       'Лампа': [ozon('1607686633')],
       'Мусорные пакеты': [ozon('6580581452')],
       'Дистиллированная вода': [ozon('5337331933')],
@@ -73,6 +75,10 @@ it('6.6–6.6.2 — общий список, независимое наличи
     const find = (name:string) => items.find(i=>i.name===name)!;
     expect(find('Кабель для плоттера')).toBeUndefined();
     expect(find('Строительный фен').description).toContain('Ресанта');
+    expect(find('Ноутбук').description).toMatch(/Windows.*4 ГБ/);
+    expect(find('Органайзер для инвентаря').description).toContain('металлической сетки');
+    expect(find('Плёнки').description).toContain('нашего склада');
+    expect(contractors.find(i=>i.name==='Мебель')?.description).toContain('выбрать другого подрядчика');
     expect(find('Праймер').description).toContain('складе');
     expect(find('Режущий плоттер').description).toContain('Интек');
     expect(find('Плёнки')).toMatchObject({supply_mode:'network',quantity:'',unit:null});
@@ -131,7 +137,10 @@ it('6.6–6.6.2 — общий список, независимое наличи
     expect((await catalog()).items.find(i=>i.id===primer.id)).toMatchObject({links:chat,revision:primer.revision+1});
     const cable = await db.admin('select archived from app_private.opening_product where name=$1',['Кабель для плоттера']);
     expect(cable).toEqual([{archived:true}]);
+    const workplace = readFileSync('supabase/migrations/20261231230000_opening_workplace.sql','utf8');
+    await db.db.exec(workplace);
     const after = await catalog();
+    expect(after).toEqual(updated);
     expect(after.items).toHaveLength(items.length);
     expect(after.contractors).toEqual(contractors);
     expect(after.items.find(i=>i.id===stand.id)).toEqual(stand);

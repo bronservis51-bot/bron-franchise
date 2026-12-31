@@ -185,7 +185,10 @@ window.fetch = async (input, init) => {
       location_id:null,proposed:o.plan.proposed,agreed:o.plan.agreed})));
     if (name === 'opening_outline') return Response.json({steps:null,revision:'0'});
     if (name === 'opening_catalog') return Response.json({
-      contractors:[],items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner),categories:kitGroups,
+      contractors:[],items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner)
+        .map(i=>qaParams.has('films') && i.id==='lamp' ? {...i,id:'films',name:'Плёнки',supply_mode:'network',
+          quantity:'',unit:null,links:[],description:'Плёнки доставляем с нашего склада. Согласуйте с менеджером ассортимент и количество для открытия.'} : i),
+      categories:kitGroups,
     });
     if (name === 'opening_category_save') {
       const b = JSON.parse(String(init?.body));

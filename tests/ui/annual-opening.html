@@ -32,7 +32,7 @@ async function measure(label,scale){
   output.textContent=label+' · '+count+' · '+[...issues].join(', ');
 }
 async function run(scale,manager){
-  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long&deadlines';
+  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long&deadlines&films';
   frame.width=390;
   frame.src='/tests/ui/responsive-app.html?'+qa+'&text='+scale+'#/';
   await new Promise(resolve=>frame.onload=resolve);
@@ -104,6 +104,13 @@ async function run(scale,manager){
       await until(()=>read(product+' [data-checked="'+checked+'"]') &&
         read('.kit-progress').textContent.includes(checked?'3 из 4':'2 из 4'),'Возврат и пересчёт закупки');
     }
+    read('#opening-product-films').click();
+    await until(()=>read('.film-guide a'),'Заказ плёнок');
+    if(read('.film-guide a').href!==read('.order-top').href || doc().querySelectorAll('.film-guide li > svg').length!==2)
+      throw Error('Переход к заказу и две иллюстрации');
+    await measure('Как заказать плёнки',scale);
+    button('К товарам').click();
+    await until(()=>read('#opening-product-films'),'Назад из инструкции');
     button('К этапам').click();
     await until(()=>stage('Закупка')?.textContent.includes('2 из 4'),'Закупка в общем плане');
     stage('Команда').click();
