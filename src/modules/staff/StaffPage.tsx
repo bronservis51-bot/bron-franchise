@@ -12,6 +12,7 @@ import { useToast } from '../../ui/toast';
 import { localized, useLocale, type Language } from '../../platform/locale';
 import { LocationPayPanel } from './LocationPay';
 import { ShiftReview, useOpenShifts } from './ShiftReview';
+import { TeamReview } from './TeamReview';
 import { AutomaticPayReview } from './AutomaticPayReview';
 import { ClosedShiftCorrection, payrollShiftTime } from './ClosedShiftCorrection';
 import { PhoneLoginDialog } from './PhoneLoginDialog';
@@ -333,7 +334,8 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
   const canSetAccess = hasPermission('team.manage');
   const canViewStaff = canManageEmployees || canViewLegacyPayRoster || hasPermission('staff.view');
   const canCreateStaff = canSetAccess || hasPermission('staff.create');
-  const [section, setSection] = useState<(typeof staffSections)[number]['id']>('team');
+  const [params, setParams] = useSearchParams();
+  const [section, setSection] = useState<(typeof staffSections)[number]['id']>(() => params.get('section') === 'shifts' ? 'shifts' : 'team');
   const availableSections = staffSections.filter(item => item.id === 'team' || (item.id === 'pay' ? canSetAccess : canManageEmployees));
   const visibleSection = availableSections.some(item => item.id === section) ? section : 'team';
   const [status, setStatus] = useState<(typeof staffStatuses)[number]['id']>('active');
@@ -380,7 +382,6 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
     || (canManageEmployees && (s.phone.toLocaleLowerCase(locale).includes(term) || (digits && s.phone.replace(/\D/g, '').includes(digits))))
   ));
   const canManageStaff = (staff: StaffRow) => canManageEmployees && staff.user_id !== me?.user.id && staff.can_manage !== false;
-  const [params, setParams] = useSearchParams();
   const requestedEmployee = params.get('employee');
   useEffect(() => {
     if (!requestedEmployee || (canManageEmployees && !q.isSuccess)) return;
@@ -447,6 +448,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
       </section>}
       {visibleSection === 'shifts' && <section className="stack" aria-label={t('Смены и начисления', 'Vardiya ve kazanç')}>
         <ShiftReview partner={partnerId} />
+        {canSetAccess && me && <TeamReview userId={me.user.id} partner={partnerId} month={month} />}
         {canSetAccess && <AutomaticPayReview partner={partnerId} month={month} />}
         <div className="row between">
           <MonthNav month={month} onChange={setMonth} max={monthStart()} />

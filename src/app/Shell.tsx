@@ -430,7 +430,7 @@ function QueueDialog({userId,outbox,online,onClose}:{userId:string;outbox:Return
         <strong>{op.kind.startsWith('revenue') ? t(`Выручка за ${String(op.payload.day)}`, `${String(op.payload.day)} cirosu`) : t('Закрытие смены', 'Vardiya kapanışı')}</strong>
         <div className="faint">{op.kind === 'revenue_total_set' ? t(`Всего: ${(Number(op.payload.total) / 100).toLocaleString(locale)}`, `Toplam: ${(Number(op.payload.total) / 100).toLocaleString(locale)}`)
           : t('Наличные', 'Nakit') + `: ${(Number(op.payload.cash) / 100).toLocaleString(locale)} · ` + t('карта', 'kart') + `: ${(Number(op.payload.card) / 100).toLocaleString(locale)}`}</div>
-        {op.kind === 'shift_record_with_return' && Number(op.payload.return) > 0 &&
+        {(op.kind === 'shift_record_with_return' || op.kind === 'shift_team_submit') && Number(op.payload.return) > 0 &&
           <div className="faint">{t('Возврат','İade')}: {(Number(op.payload.return) / 100).toLocaleString(locale)}</div>}
         <div className="faint">{state === 'pending' ? t('Ожидает отправки', 'Gönderim bekleniyor') : state === 'retryable'
           ? t(`Отправка пока недоступна. ${op.lastError}`, 'Şu an gönderilemiyor.') : t(`Требует сверки. ${op.lastError}`, 'Kontrol edilmesi gerekiyor.')}</div>

@@ -37,7 +37,7 @@ const profile: Step = {
 };
 const shift: Step = {
   id: 'shift', title: ['Ваша смена', 'Vardiyanız'],
-  text: ['Здесь вы укажете выручку за день. Если её уже внёс коллега, вам останется закрыть свою смену.', 'Günlük ciroyu burada girebilirsiniz. Bir çalışma arkadaşınız girdiyse kendi vardiyanızı kapatmanız yeterli.'],
+  text: ['Укажите выручку и выберите, кто работал с вами. Если вас уже отметил коллега, проверьте своё начисление.', 'Ciroyu girin ve birlikte çalıştığınız kişileri seçin. Bir arkadaşınız sizi eklediyse kazancınızı kontrol edin.'],
   fallbackText: ['Здесь вы увидите свои смены и заработок. Если коллега уже внёс выручку, повторять суммы не нужно.', 'Burada vardiyalarınızı ve kazancınızı görürsünüz. Ciro zaten girildiyse tutarları tekrar girmeniz gerekmez.'],
   icon: ClipboardCheck, target: 'shift-close', fallback: 'nav-home', route: '/',
 };

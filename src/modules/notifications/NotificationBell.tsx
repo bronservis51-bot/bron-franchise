@@ -11,6 +11,7 @@ export function NotificationBell() {
   const error = feed.error && toAppError(feed.error).code;
   const count = error === 'unauthenticated' || error === 'forbidden' ? 0
     : (feed.data?.unread_count ?? 0) + (feed.data?.month_finance_unread_count ?? 0)
+      + (feed.data?.team_notices?.filter(item => item.unread).length ?? 0)
       + (feed.data?.opening_notices?.filter(item => item.unread).length ?? 0);
   const label = count > 0 ? t(`Уведомления, непрочитанных: ${count}`, `Bildirimler, okunmamış: ${count}`)
     : t('Уведомления', 'Bildirimler');

@@ -1,0 +1,18 @@
+.shift-team, .shift-team-notice, .shift-team-review {
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.shift-team {
+  padding: 0;
+  margin: var(--space-3) 0;
+  border: 0;
+}
+.shift-team legend { font-weight: 600; padding: 0; margin-bottom: var(--space-2); }
+.shift-team .check { margin: 0; min-height: 2.5rem; align-items: center; }
+.shift-team .check input { flex: none; }
+.shift-team-notice, .shift-team-review { margin-block: var(--space-2); }
+.shift-team-notice .btn, .shift-team-review .btn { justify-self: start; white-space: normal; max-width: 100%; }
+.shift-team-review summary { cursor: pointer; padding-block: var(--space-2); }

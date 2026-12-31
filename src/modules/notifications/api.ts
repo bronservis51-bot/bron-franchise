@@ -33,6 +33,7 @@ export interface MonthFinanceNotice {
 interface NotificationFeed {
   unread_count: number;
   items: ShiftCorrectionNotice[];
+  team_notices?: { id: string; location: string; day: string; count: number; owner: boolean; included: boolean; unread: boolean }[];
   opening_notices?: { id: string; partner_id: string; partner_name: string; city: string; place: string; unread: boolean }[];
   month_finance_notices?: MonthFinanceNotice[];
   month_finance_unread_count?: number;

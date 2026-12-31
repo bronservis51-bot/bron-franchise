@@ -187,3 +187,97 @@ it('3.4.5 installs missing local terms exactly once and skips existing schemes',
   expect(await db.admin('select effective_from::text,revision,policy from app_private.location_pay_policy_version where location_id=$1',[id]))
     .toMatchObject([{effective_from:'2026-12-24',revision:1,policy:{floor_minor:1000000,automatic:{currency:'KZT',source:'history'}}}]);
 });
+
+const teamSubmit = 'select public.shift_team_submit($1,$2,$3,0,$4,null,$5,$6) result';
+const review = 'select public.staff_team_days($1,$2) days';
+const resolve = 'select public.staff_team_resolve($1,$2,$3,$4,$5,$6,$7)';
+const report = 'select public.shift_team_report($1,$2,$3,$4)';
+const enable = 'select public.staff_team_mode($1,true,0)';
+async function teamPoint(tag:string) {
+  const point=await openPoint('Команда '+tag);
+  const people=[];
+  for(const n of [1,2,3,4]){
+    const login='team-'+tag+'-'+n;
+    const [{id}]=await db.as<{id:string}>(owner,
+      "select public.staff_account_create($1,$2,$2,'test-password',array[$3::uuid],false) id",[partner,login,point]);
+    people.push({id,email:login+'@access.bron.local'});
+  }
+  return {point,people};
+}
+async function ownerDay(id:string) {
+  const [{days}]=await db.as<{days:{id:string;days:{revision:number;version:string;issues:unknown[];members:string[]}[]}[]}>(owner,review,[partner,today]);
+  return days.find(p=>p.id===id)!.days[0];
+}
+it('3.1, 3.4 closes three shifts once, disputes and corrects attendance without changing cash',async()=>{
+  const {point,people:[a,b,c,d]}=await teamPoint('three');
+  const args=[point,today,5000000,2000,[b.id,c.id],crypto.randomUUID()];
+  await db.expectError(a.email,enable,'forbidden',[point]);
+  await db.as(owner,enable,[point]);
+  const receipt=await db.as(a.email,teamSubmit,args);
+  expect(await db.as(a.email,teamSubmit,args)).toEqual(receipt);
+  await db.expectError(a.email,teamSubmit,'idempotency-conflict',args.with(4,[b.id]));
+  await db.expectError(b.email,teamSubmit,'version-conflict',args.with(4,[a.id]).with(5,crypto.randomUUID()));
+  await db.expectError(d.email,submit,'version-conflict',[point,today,0,crypto.randomUUID()]);
+  expect(await home(b.email,point)).toMatchObject({my_today:{shared_till:true,earned_minor:275000},team_days:[{count:3,amount:275000}]});
+  expect(await home(d.email,point)).toMatchObject({team_days:[{included:false,names:null,amount:null}]});
+  const notices='select public.notifications_list() feed';
+  const [{feed}]=await db.as<{feed:{team_notices:{id:string;unread:boolean}[]}}>(b.email,notices);
+  expect(feed.team_notices).toMatchObject([{unread:true,included:true,count:3}]);
+  await db.as(b.email,'select public.notifications_read($1)',[[feed.team_notices[0].id]]);
+  expect(await db.as(b.email,notices)).toMatchObject([{feed:{team_notices:[{unread:false}]}}]);
+  const day=await ownerDay(point);
+  await db.as(c.email,report,[point,today,day.revision,'Я не работал']);
+  await db.as(c.email,report,[point,today,day.revision,'Я не работал']);
+  const claim=await ownerDay(point);
+  expect(claim.issues).toHaveLength(1);
+  expect(await db.as(owner,notices)).toMatchObject([{feed:{team_notices:[{owner:true,unread:true}]}}]);
+  const change=[point,today,claim.revision,claim.version,[b.id],'Сверили состав',crypto.randomUUID()];
+  await db.expectError(a.email,resolve,'forbidden',change);
+  await db.expectError(owner,resolve,'version-conflict',change.with(2,day.revision));
+  await db.as(owner,resolve,change);
+  await db.as(owner,resolve,change);
+  expect(await home(c.email,point)).toMatchObject({my_today:null,team_days:[{removed:true}]});
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:400000}});
+  expect(await db.admin('select total_minor from public.daily_revenue where location_id=$1',[point])).toEqual([{total_minor:5000000}]);
+  const [cashier]=await db.admin<{id:string;revision:number}>('select id,revision from work_shift where location_id=$1 and not shared_till',[point]);
+  await db.as(a.email,'select public.shift_close_versioned($1,3000000,0,$2,$3)',[cashier.id,cashier.revision,crypto.randomUUID()]);
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:180000}});
+});
+it('3.1, 3.4 explicit solo, missing teammate claim, manual review and access checks',async()=>{
+  const {point,people:[a,b,c,d]}=await teamPoint('solo');
+  const args:unknown[]=[point,today,2000000,0,[],crypto.randomUUID()];
+  await expect(db.as(null,teamSubmit,args)).rejects.toThrow();
+  await db.expectError(first,teamSubmit,'forbidden',args);
+  await db.expectError(a.email,teamSubmit,'validation',args.with(4,[a.id]));
+  await db.expectError(a.email,teamSubmit,'validation',args.with(4,[b.id,b.id]));
+  await db.expectError(a.email,teamSubmit,'validation',args.with(4,[b.id,c.id,d.id]));
+  await db.expectError(a.email,teamSubmit,'forbidden',args.with(4,[await db.userId(first)]));
+  await db.as(a.email,teamSubmit,args);
+  expect(await home(a.email,point)).toMatchObject({my_today:{earned_minor:null},team_days:[{count:1}]});
+  await db.expectError(first,report,'forbidden',[point,today,1,'Я работал']);
+  await db.as(b.email,report,[point,today,1,'Я работал']);
+  const claim=await ownerDay(point);
+  await db.expectError(owner,'select public.automatic_pay_confirm($1,$2,$3,$4,$5)','version-conflict',
+    [point,today,claim.version,[a.id],'Проверено']);
+  await db.as(owner,resolve,[point,today,claim.revision,claim.version,[b.id],'Забыли коллегу',crypto.randomUUID()]);
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:120000,shared_till:true}});
+  expect(await home(a.email,point)).toMatchObject({my_today:{earned_minor:120000}});
+});
+
+it('3.1 revoked session, unsupported roster, duplicate cash deletion and period boundaries', async()=>{
+  const {point,people:[a,b,c]}=await teamPoint('guard');
+  const args=[point,today,0,0,[b.id],crypto.randomUUID()];
+  await expect(db.db.transaction(async tx=>{
+    await tx.query("select set_config('request.jwt.claims', $1, true)",
+      [JSON.stringify({sub:a.id,role:'authenticated',session_id:crypto.randomUUID()})]);
+    await tx.exec('set local role authenticated');
+    await tx.query(teamSubmit,args);
+  })).rejects.toThrow('unauthenticated');
+  await db.expectError(a.email,teamSubmit,'validation',args.with(1,'2099-12-31'));
+  await db.as(owner,enable,[point]);
+  await db.as(a.email,teamSubmit,args);
+  await db.expectError(owner,'select public.revenue_delete($1,$2,$3)','version-conflict',[point,today,a.id]);
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:100000}});
+  await db.as(c.email,teamSubmit,[point,yesterday,3500000,0,[a.id],crypto.randomUUID()]);
+  expect(await home(a.email,point)).toMatchObject({my_yesterday:{earned_minor:null,shared_till:true}});
+});
