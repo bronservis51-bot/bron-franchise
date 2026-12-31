@@ -1,0 +1,11 @@
+[Unit]
+Description=Check overdue royalties every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+AccuracySec=5s
+Persistent=true
+Unit=bron-royalty-reminder.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Reconcile overdue royalty reminders in bswork.pro
+Wants=network-online.target
+After=network-online.target bron-royalty.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/bron/royalty
+LoadCredentialEncrypted=bron-reminder-db:/etc/bron-franchise/bron-reminder-db.cred
+LoadCredentialEncrypted=bron-bswork:/etc/bron-franchise/bron-bswork.cred
+ExecStart=/opt/bron/node-v22.23.5-linux-x64/bin/node scripts/royalty-reminder.mjs
+TimeoutStartSec=4min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+LimitCORE=0
+UMask=0077
