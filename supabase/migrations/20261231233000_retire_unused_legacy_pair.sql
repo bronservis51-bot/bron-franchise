@@ -1,7 +1,8 @@
 -- Owner-approved one-off exception to 2.4. No RPC, no change to normal offboarding.
 -- Match the four observed audit times at UI resolution, without publishing names,
 -- account identifiers or logins. The two accounts were created in the same second.
-do $retire$
+create function app_private.staff_retire_unused_legacy_pair() returns void
+language plpgsql security invoker set search_path=pg_catalog,pg_temp as $retire$
 declare
   batch_key constant numeric := 366901453044902129;
   ids uuid[];
@@ -84,3 +85,7 @@ exception when foreign_key_violation then
   return;
 end
 $retire$;
+
+revoke all on function app_private.staff_retire_unused_legacy_pair() from public, anon, authenticated, service_role;
+do $$ begin perform app_private.staff_retire_unused_legacy_pair(); end $$;
+drop function app_private.staff_retire_unused_legacy_pair();

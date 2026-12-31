@@ -65,6 +65,7 @@ it('2.4: only the approved pair can be retired, atomically, retaining both audit
     await d.db.exec(fixture);
     expect(await counts()).toEqual({staff:0,profiles:0,accounts:0,identities:0,assignments:0});
     expect(await original()).toEqual(audit);
+    expect(await d.admin("select to_regprocedure('app_private.staff_retire_unused_legacy_pair()') as fn")).toEqual([{fn:null}]);
     expect(await d.admin("select id from audit_event where entity_id=any($1) and action='staff.retire_unused'",[ids])).toHaveLength(2);
     expect(await d.admin('select user_id from staff_member where (user_id=$1 and active) or (user_id=$2 and not active)',[fresh.id,other])).toHaveLength(2);
   } finally { await d.db.close(); }
