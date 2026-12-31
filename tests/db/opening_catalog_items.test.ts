@@ -17,16 +17,23 @@ it('6.6–6.6.2 — общий список, независимое наличи
     const catalog = async () => (await db.as<{data:Catalog}>(owner,'select opening_catalog($1,$2,null) as data',[partner,request]))[0].data;
     const {items,contractors,categories} = await catalog();
     expect(categories.map(c=>c.name)).toEqual(['Инструменты','Расходники','Оборудование','Рабочее место','Витрина','Хозяйственные товары']);
-    expect(items).toHaveLength(33);
+    expect(items).toHaveLength(32);
     expect(items.every(i=>i.supply_mode!=='contractor')).toBe(true);
     expect(contractors.map(i=>i.name)).toEqual(['Мебель','Реклама']);
-    expect(new Set([...items,...contractors].map(i=>i.name)).size).toBe(35);
+    expect(new Set([...items,...contractors].map(i=>i.name)).size).toBe(34);
     for (const c of categories) {
       const positions = items.filter(i=>i.category_id===c.id).map(i=>i.sort_order).sort((a,b)=>a-b);
       expect(positions).toEqual(positions.map((_,n)=>n+1));
     }
     const ozon = (sku:string) => expect.stringMatching(new RegExp('^https://www\\.ozon\\.ru/product/[a-z0-9-]+-'+sku+'/$'));
     const expectedLinks:Record<string,string[]> = {
+      'Строительный фен': ['https://www.dns-shop.ru/product/f680214a57663330/stroitelnyj-fen-resanta-fe-2000ekd/'],
+      'Лампа': [ozon('1607686633')],
+      'Мусорные пакеты': [ozon('6580581452')],
+      'Дистиллированная вода': [ozon('5337331933')],
+      'Ножницы маленькие прямые': [ozon('918597472')],
+      'Подставка для муляжа': [ozon('5180327569')],
+      'Коврик для поклейки': [ozon('1888170303')],
       'Ракель': [ozon('5646327213')],
       'Пинцет': ['https://www.wildberries.ru/catalog/259848927/detail.aspx?size=404006787'],
       'Распылитель': [ozon('4542973404')],
@@ -61,9 +68,13 @@ it('6.6–6.6.2 — общий список, независимое наличи
     }
     const tool = items.find(i=>i.name==='Ракель')!;
     expect(tool).toMatchObject({quantity:'2',fixed:true,unit:'piece'});
-    expect(items.find(i=>i.name==='Дощечка для плёнок')).toMatchObject({quantity:'100',fixed:true});
+    expect(items.find(i=>i.name==='Плашка/Табличка — ПВХ5 19,8 × 9,8')).toMatchObject({quantity:'100',fixed:true});
     expect(items.find(i=>i.name==='Лезвия')).toMatchObject({quantity:'1',unit:'pack'});
     const find = (name:string) => items.find(i=>i.name===name)!;
+    expect(find('Кабель для плоттера')).toBeUndefined();
+    expect(find('Строительный фен').description).toContain('Ресанта');
+    expect(find('Праймер').description).toContain('складе');
+    expect(find('Режущий плоттер').description).toContain('Интек');
     expect(find('Плёнки')).toMatchObject({supply_mode:'network',quantity:'',unit:null});
     expect(find('Дистиллированная вода').quantity).toBe('От 5 л');
     expect(find('Средство для мытья посуды или шампунь').quantity).toBe('Fairy или детский шампунь Johnson’s Baby');
@@ -91,8 +102,35 @@ it('6.6–6.6.2 — общий список, независимое наличи
     await db.expectError(manager,save,'version-conflict',edit(2,urls));
     await db.as(manager,save,edit(3,urls));
     await db.expectError(manager,save,'validation',edit(4,[]));
+    // Воспроизводим старый каталог до повторной проверки импорта и смены поставщиков.
+    const plate = find('Плашка/Табличка — ПВХ5 19,8 × 9,8');
+    await db.admin('update app_private.opening_product set name=$2,description=$3 where id=$1',
+      [plate.id,'Дощечка для плёнок','Для демонстрации образцов плёнок. Проверьте количество дощечек в наборе.']);
+    await db.admin('update app_private.opening_product set archived=false where name=$1',['Кабель для плоттера']);
+    const cableId = (await catalog()).items.find(i=>i.name==='Кабель для плоттера')!.id;
+    for (const id of [plate.id,cableId]) {
+      await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,id,'ready']);
+    }
     await db.db.exec(readFileSync('supabase/migrations/20261225220000_opening_catalog_items.sql','utf8'));
     await applyLinks();
+    const primer = find('Праймер');
+    const chat = ['https://wa.me/12025550142'];
+    const contact = [primer.id,primer.revision,primer.name,primer.quantity,primer.unit,true,chat,false,primer.description,primer.category_id];
+    await db.expectError(owner,save,'forbidden',contact);
+    await db.as(manager,save,contact);
+    const suppliers = readFileSync('supabase/migrations/20261231210000_opening_suppliers.sql','utf8');
+    await db.db.exec(suppliers);
+    const updated = await catalog();
+    expect(updated.items.find(i=>i.id===plate.id)).toMatchObject({name:plate.name,state:'ready'});
+    const managerItems = (await db.as<{data:Catalog}>(manager,'select opening_catalog(null,null,null) as data'))[0].data.items;
+    expect(managerItems.find(i=>i.id===cableId)).toMatchObject({archived:true});
+    await db.admin('update app_private.opening_product set archived=false where id=$1',[cableId]);
+    expect((await catalog()).items.find(i=>i.id===cableId)?.state).toBe('ready');
+    await db.db.exec(suppliers);
+    expect(await catalog()).toEqual(updated);
+    expect((await catalog()).items.find(i=>i.id===primer.id)).toMatchObject({links:chat,revision:primer.revision+1});
+    const cable = await db.admin('select archived from app_private.opening_product where name=$1',['Кабель для плоттера']);
+    expect(cable).toEqual([{archived:true}]);
     const after = await catalog();
     expect(after.items).toHaveLength(items.length);
     expect(after.contractors).toEqual(contractors);

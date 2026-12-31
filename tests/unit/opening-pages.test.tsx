@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { LaunchPath } from '../../src/modules/revenue/LaunchChecklist';
-import { OpeningProducts } from '../../src/modules/revenue/OpeningProducts';
+import { OpeningProducts, openingContact } from '../../src/modules/revenue/OpeningProducts';
 import { useOpeningPages } from '../../src/modules/revenue/useOpeningPages';
 
 vi.mock('../../src/platform/session', () => ({ useSession: () => ({ can: () => false }) }));
@@ -52,6 +52,20 @@ describe('Навигация в закупке', () => {
       expect(card.includes('checked=""')).toBe(state!=='needed');
       expect(card).not.toContain('disabled=""');
     }
+  });
+  it('6.6 — рабочий номер открывает чат отдельно от магазина и не меняет отметку', () => {
+    const url = 'opening=one&step=purchase&product=box';
+    const chat = openingContact(' +1 (202) 555-0142 ');
+    expect(chat).toBe('https://wa.me/12025550142');
+    expect(openingContact(item.links[0])).toBe(item.links[0]);
+    const view = (links:string[]) => render(url,false,{...catalog,items:[{...item,links}]});
+    expect(view([chat])).toContain('Написать в WhatsApp');
+    expect(view([chat])).not.toContain('Ссылок на магазины пока нет');
+    const card = view([chat,...item.links]);
+    expect(card).toContain('href="'+chat+'" target="_blank" rel="noopener noreferrer"');
+    expect(card).toContain('example.invalid/shop');
+    expect(card.match(/type="checkbox"/g)).toHaveLength(1);
+    expect(view(['https://wa.me.example.invalid/12025550142'])).not.toContain('Написать в WhatsApp');
   });
   it('старые категории ведут в общую закупку, чужие проекты и старые циклы недоступны', () => {
     expect(render('opening=one&category=other&product=box')).toContain('Товара больше нет');
