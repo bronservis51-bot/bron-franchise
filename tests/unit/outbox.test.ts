@@ -153,3 +153,14 @@ describe('outbox recovery preserves the original actor and operation', () => {
     expect(rpc).not.toHaveBeenCalled(); expect(add).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
   });
 });
+
+it('3.1 sends the complete selected team with the original operation after a lost connection', async () => {
+  const request = {location:'point',day:'2026-12-31',cash:'10000',card:'35000',return:'500',
+    operation:'team-operation',colleagues:['second','third'],comment:null};
+  rpc.mockRejectedValueOnce({code:'offline'});
+  expect(await sendOrQueue('user','shift_team_submit',request)).toEqual({queued:true});
+  expect(records.get(request.operation)?.payload).toEqual(request);
+  expect(await flushOutbox('user')).toEqual({sent:1,failed:0});
+  expect(rpc.mock.calls[1].slice(0,2)).toEqual(['shift_team_submit',request]);
+  expect(records.size).toBe(0);
+});

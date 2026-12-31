@@ -1,3 +1,4 @@
+import type { Colleague, TeamDay } from './ShiftTeam';
 import type { PayPolicy, ShiftPolicy } from './Motivation';
 import { captureSession, command } from '../../platform/backend';
 import { operationKey } from '../../platform/operation';
@@ -15,6 +16,7 @@ export interface StaffHomeData {
   today?: string;
   open_shift: (Shift & { location_name: string; currency: string }) | null;
   locations: { location_id: string; location_name: string; currency: string; today: string;
+    colleagues?: Colleague[]; team_days?: TeamDay[];
     till_reported?: boolean; till_estimate_minor?: number | null;
     missing_count?: number; missing_periods?: { from: string; until: string }[]; recent_corrections?: Shift[];
     opened_on?: string | null; awaiting_opening_date?: boolean; days_off?: string[];
@@ -153,4 +155,13 @@ export function randomPassword() {
     consonants[random[i * 2] % consonants.length] + vowels[random[i * 2 + 1] % vowels.length]).join('');
   const suffix = 10 + random[6] % 90;
   return `${name[0].toUpperCase()}${name.slice(1)}${suffix}`;
+}
+
+export async function submitTeamShift(userId: string, location: string, day: string, colleagues: string[],
+  cash: string, card: string, returned: string, comment: string | null) {
+  const args = {location,day,colleagues:[...colleagues].sort(),cash,card,return:returned,comment};
+  const receipt = await operationKey(userId, 'shift_team_submit', args);
+  const result = await sendOrQueue<CloseResult>(userId,'shift_team_submit',{...args,operation:receipt.id});
+  receipt.complete();
+  return result;
 }

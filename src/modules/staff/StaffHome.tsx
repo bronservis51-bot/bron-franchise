@@ -11,7 +11,8 @@ import { useSession } from '../../platform/session';
 import { Alert, Badge, Button, ConfirmDialog, DataState, DateInput, EmptyState, Field, Money, MoneyInput, Checkbox, Select } from '../../ui';
 import { MissingRevenue } from '../../ui/MissingRevenue';
 import { onOutboxChange, queuedOperationState, queuedOps } from '../../platform/outbox';
-import { shiftClose, shiftSubmit, staffHome, type CloseResult, type Shift, type StaffHomeData } from './api';
+import { TeamChoice, TeamNotice } from './ShiftTeam';
+import { submitTeamShift, shiftClose, shiftSubmit, staffHome, type CloseResult, type Shift, type StaffHomeData } from './api';
 import { MonthNav } from '../revenue/components';
 import { useOwnPartnerLifecycle } from '../revenue/partnerLifecycle';
 import { validShiftReturn } from './ShiftReturnField';
@@ -106,7 +107,9 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   ].reduce<Shift | undefined>((latest, item) =>
     item && matchesSelection(item) && (!latest || item.revision > latest.revision) ? item : latest, undefined);
   const currentPoint = shift ? home.locations.find(item => item.location_id === shift.location_id) : point;
-  const joining = record?.status !== 'closed' && currentPoint?.till_reported && currentPoint.today === day;
+  const teamDay = (datePoint ?? currentPoint)?.team_days?.find(item => item.day === day);
+  const [colleagues, setColleagues] = useState<string[] | null>(null);
+  const joining = !teamDay && record?.status !== 'closed' && currentPoint?.till_reported && currentPoint.today === day;
   const editing = record?.status === 'closed';
   const key = record?.id ?? (point && day ? targetKey(point.location_id, day) : '');
   const draftKey = record?.id ?? 'new';
@@ -135,7 +138,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const restriction = !record && datePoint && day && (
     shiftDateRestriction(datePoint, day, language) ||
     (blocked(key) && t('Проверяем статус отправки смены.', 'Vardiyanın gönderim durumu kontrol ediliyor.')));
-  const viewOnly = readOnly || (editing && !canCorrect(record));
+  const viewOnly = readOnly || (!!teamDay && !editing) || (editing && !canCorrect(record));
   const checkingDay = !record && history.isLoading;
   const currency = point?.currency ?? homeCurrency;
   const pointTerms = datePoint && (day === datePoint.today ? datePoint.pay_today :
@@ -148,6 +151,15 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   const fee = original?.shift_fee_minor;
   const showEstimate = Boolean(terms) || (!snapshot && rate != null && fee != null);
   const automatic = terms && 'tiers' in terms && Boolean(terms.automatic);
+  const candidates = currentPoint?.colleagues ?? [];
+  const teamEntry = !editing && !joining && !teamDay && (candidates.length > 0 || colleagues !== null);
+  const validTeam = !teamEntry || (colleagues != null && colleagues.every(id => candidates.some(person => person.id === id)));
+  const size = (colleagues?.length ?? 0) + 1;
+  const ladder = terms && 'tiers' in terms && terms.automatic && size > 1
+    ? terms.automatic.staffing[size as 2 | 3] : undefined;
+  const estimate = teamEntry && validTeam && hasSalesInput && !exceedsLimit && cashValid && cardValid &&
+    terms && 'tiers' in terms && terms.automatic && (size === 1 || ladder)
+    ? calculatePay(total,0,0,{...terms, tiers:ladder ?? terms.tiers}) : null;
   const earned = showEstimate && !exceedsLimit && !automatic ? calculatePay(total, rate ?? 0, fee ?? 0, terms) : null;
   const m = useMutation({
     networkMode: 'always',
@@ -159,7 +171,9 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
       const note = comment.trim() || null;
       const target = original ? { shiftId: original.id, revision: original.revision } : { locationId, day };
       const amounts = { cash: cash || '0', card: card || '0' };
-      const response = returnChanged
+      const response = teamEntry && currentPoint && colleagues
+        ? await submitTeamShift(userId,currentPoint.location_id,day,colleagues,amounts.cash,amounts.card,returnAmount ?? '0',note)
+        : returnChanged
         ? await recordShiftReturn(userId, target, { ...amounts, returned: returnAmount ?? '0', comment: note })
         : original ? await shiftClose(userId, original.id, amounts.cash, amounts.card, note, original.revision)
           : await shiftSubmit(userId, locationId, day, amounts.cash, amounts.card, note);
@@ -172,7 +186,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
   });
   const queued = editing ? correctionBlocked(record) : blocked(key);
   const fieldsDisabled = viewOnly || checkingDay || queued || m.isPending;
-  const canSave = !fieldsDisabled && Boolean(key) && !restriction && (!editing || Boolean(draft)) && (joining || (hasSalesInput && cashValid && cardValid
+  const canSave = validTeam && (!teamDay || editing) && !fieldsDisabled && Boolean(key) && !restriction && (!editing || Boolean(draft)) && (joining || (hasSalesInput && cashValid && cardValid
     && !exceedsLimit && validShiftReturn(returned, returnValid) && (total !== 0n || zero)));
   const submit = () => {
     if (!canSave || m.isPending || submitting.current) return;
@@ -190,13 +204,14 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
     <ConfirmDialog open className="staff-close-dialog" title={shift?.status === 'closed' ? t('Смена', 'Vardiya') : entryLabel}
       confirmLabel={viewOnly ? undefined : saveLabel}
       cancelLabel={viewOnly ? t('Закрыть', 'Kapat') : undefined} busy={m.isPending} error={m.error}
-      disabled={!canSave} dirty={draftKeys.length > 0} onClose={onClose} onConfirm={submit}>
+      disabled={!canSave} dirty={draftKeys.length > 0 || colleagues !== null} onClose={onClose} onConfirm={submit}>
       {viewOnly && <p className="faint" role="status">{t('Смена доступна для просмотра.', 'Vardiya görüntülenebilir.')}</p>}
       {shift ? <p className="muted">{dayLabel(shift.day, locale)}{shift.location_name ? `, ${shift.location_name}` : ''}</p> : <>
         {(points.length > 1 || (!point && points.length > 0)) ? <Field label={t('Торговая точка', 'Mağaza')} required>{id => (
           <Select id={id} value={point ? locationId : ''} disabled={m.isPending} onChange={event => {
             const id = event.target.value;
             setLocationId(id);
+            setColleagues(null);
             if (m.isError) m.reset();
             if (!dateWasChosen.current) setSelectedDay(defaultShiftDay(points.find(item => item.location_id === id)));
           }}>
@@ -209,6 +224,7 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
             max={point.today} disabled={m.isPending} onChange={value => {
               dateWasChosen.current = true;
               setSelectedDay(value);
+              setColleagues(null);
               if (m.isError) m.reset();
             }} />
         )}</Field>}
@@ -219,11 +235,14 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
       </Badge></p>}
       {checkingDay && <p className="faint" role="status">{t('Проверяем выручку за эту дату…', 'Bu tarihin cirosu kontrol ediliyor…')}</p>}
       {editing && queued && <p className="faint" role="status">{t('Проверяем статус отправки смены.', 'Vardiyanın gönderim durumu kontrol ediliyor.')}</p>}
-      {joining || record?.shared_till ? <p role="status">{joining
+      {teamDay && currentPoint && !editing ? <TeamNotice team={teamDay} point={currentPoint} userId={userId} readOnly={readOnly} showPay />
+      : joining || record?.shared_till ? <p role="status">{joining
         ? t('Касса точки уже внесена. Подтвердите, что сегодня работали на этой точке. Повторно выручка не добавится.',
             'Günlük ciro kaydedildi. Bugün bu mağazada çalıştığınızı doğrulayın. Ciro tekrar eklenmez.')
         : t('Вы работали на общей кассе. Выручка записана в основной смене.', 'Ortak kasada çalıştınız. Ciro ilk vardiyada kayıtlı.')}</p>
       : <div key={draftKey}>
+        {teamEntry && <TeamChoice candidates={candidates} selected={colleagues} onChange={setColleagues} disabled={fieldsDisabled} />}
+        {!validTeam && colleagues && <p role="alert">{t('Список изменился. Выберите коллег заново.', 'Liste değişti. Ekibi tekrar seçin.')}</p>}
         <div className="staff-payments">
           <Field label={t('Наличные', 'Nakit')} error={!cashValid ? t('Укажите сумму наличными.', 'Nakit tutarını girin.') : undefined}>{(id, describedBy) => (
             <MoneyInput id={id} describedBy={describedBy} value={cash} onChange={cash => updateFields({ cash, zero: false })} preserveBlank
@@ -245,6 +264,8 @@ function CloseDialog({ userId, shift, points, initialPoint, initialDay, home, la
         {missingScheme ? <p className="faint" role="status">{t('Схема оплаты точки не назначена. Выручку можно сдать.',
           'Mağazanın ücret planı henüz atanmamış. Ciroyu gönderebilirsiniz.')}</p>
           : automatic && <p className="faint">{t('Заработок рассчитывается по общей кассе дня и составу смены.', 'Kazanç günlük toplam ciro ve çalışan sayısına göre hesaplanır.')}</p>}
+        {estimate !== null && <div className="earn-line"><span>{t('Ваше начисление · предварительно', 'Tahmini kazancınız')}</span>
+          <Money minor={estimate} currency={currency} strong /></div>}
         {earned !== null && <div className="earn-line"><span>{t('Ожидаемое начисление', 'Tahmini kazanç')}</span><Money minor={earned} currency={currency} strong /></div>}
       </div>}
     </ConfirmDialog>
@@ -317,8 +338,8 @@ function closedReceipts(home: StaffHomeData, saved?: SavedShift) {
 
 type OpenShift = (shift: Shift) => void;
 
-function ShiftHistory({ userId, current, pointRevenue, onOpenShift }: {
-  userId: string; current?: StaffHomeData; pointRevenue?: PointRevenue; onOpenShift: OpenShift;
+function ShiftHistory({ userId, current, pointRevenue, onOpenShift, readOnly }: {
+  userId: string; readOnly: boolean; current?: StaffHomeData; pointRevenue?: PointRevenue; onOpenShift: OpenShift;
 }) {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
@@ -353,6 +374,10 @@ function ShiftHistory({ userId, current, pointRevenue, onOpenShift }: {
           setSelectedDay(day);
         }} />
       )}</Field>
+      {selectedDay && (currentView ? current : history.data)?.locations.map(point => {
+        const team = point.team_days?.find(item => item.day === selectedDay);
+        return team && <TeamNotice key={point.location_id + selectedDay} userId={userId} team={team} point={point} readOnly={readOnly} showPay />;
+      })}
       {currentView ? current && <ShiftMonth data={current} current day={selectedDay} onOpenShift={onOpenShift} /> : history.isPaused && !history.data
         ? <p className="faint" role="status">{t('Для загрузки этого месяца нужна связь.', 'Bu ayı yüklemek için internet bağlantısı gerekiyor.')}</p>
         : <DataState query={history}>{(data) => <ShiftMonth data={data} day={selectedDay} onOpenShift={onOpenShift} />}</DataState>}
@@ -464,7 +489,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
     structuralSharing: false,
   });
   useEffect(()=>onOutboxChange(()=>void qc.invalidateQueries({queryKey:['staff']})),[qc]);
-  const queuedShift = (key: string) => pending.data?.some(op => (op.kind === 'shift_submit' ||
+  const queuedShift = (key: string) => pending.data?.some(op => (op.kind === 'shift_team_submit' || op.kind === 'shift_submit' ||
     (op.kind === 'shift_record_with_return' && !op.payload.shift))
     ? targetKey(String(op.payload.location), String(op.payload.day)) === key : op.payload.shift === key);
   const [closing, setClosing] = useState<{ shift?: Shift; locationId?: string; day?: string } | null>(null);
@@ -510,7 +535,8 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
   const accessDenied = q.error && ['unauthenticated', 'forbidden'].includes(toAppError(q.error).code);
   const todayPoints = openShift ? available.filter(point => point.location_id === openShift.location_id && openShift.day === point.today) : available;
   const allReported = todayPoints.length > 0 && todayPoints.every(point => point.till_reported);
-  const ownPending = todayPoints.some(point => !point.my_today || point.my_today.status === 'open');
+  const ownPending = todayPoints.some(point => !point.team_days?.some(team => team.day === point.today)
+    && (!point.my_today || point.my_today.status === 'open'));
   const showCloseAction = !readOnly && !accessDenied && (Boolean(openShift) || available.length > 0);
 
   return (
@@ -521,7 +547,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
       </header>
 
       <div className="home-body">
-        {!accessDenied && (q.data || pointRevenue) && <ShiftHistory userId={userId} current={q.data} pointRevenue={pointRevenue}
+        {!accessDenied && (q.data || pointRevenue) && <ShiftHistory userId={userId} readOnly={readOnly} current={q.data} pointRevenue={pointRevenue}
           onOpenShift={openShiftRecord} />}
         <DataState query={q} skeleton={4}>
           {(d) => {
@@ -550,10 +576,14 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
               typeof id === 'string' && (readOnly || Boolean(openShift) || !receipts.some(({ shift }) => shift.id === id)));
             const renderReceipt = ({ shift, currency, pointName }: SavedShift) => {
               const notice = correctionNotice(shift.id);
-              const estimate = d.locations.find(item => item.location_id === shift.location_id && item.today === shift.day)?.till_estimate_minor;
+              const location = d.locations.find(item => item.location_id === shift.location_id);
+              const team = location?.team_days?.find(item => item.day === shift.day);
+              if (team && !team.included) return null;
+              const estimate = team?.estimate ?? (location?.today === shift.day ? location.till_estimate_minor : null);
               return <ShiftReceipt key={shift.id} day={shift.day} pointName={pointName} amount={shift.earned_minor}
                 currency={currency} announce={saved?.shift.id === shift.id}
                 missingScheme={shift.earned_minor === null && shift.pay_policy?.point_pay_error === 'missing_scheme'}>
+                {team && location && <TeamNotice team={team} point={location} userId={userId} readOnly={readOnly} />}
                 {notice && <p className="faint" role="status">{notice}</p>}
                 {shift.earned_minor === null && estimate != null && <p role="status">
                   {t('Предварительно за смену', 'Tahmini vardiya kazancı')} <Money minor={estimate} currency={currency} strong />
@@ -575,7 +605,12 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                   {!d.locations.length && !openShift && <EmptyState title={t('Вам пока не назначены точки', 'Henüz atanmış mağazanız yok')} text={t('Попросите франчайзи добавить вас на точку.', 'İşletme sahibinizden sizi bir mağazaya atamasını isteyin.')} />}
                   <StaffDailyGoal userId={userId} scopeRevision={scopeRevision} activePoint={openShift?.location_id}
                     pointName={openShift?.location_name ?? (d.locations.length === 1 ? d.locations[0].location_name : undefined)} />
-                  {todayPoints.filter(point => point.till_reported && point.my_today?.status !== 'closed').map(point =>
+                  {d.locations.map(point => point.team_days?.filter(team => !receipts.some(r =>
+                    r.shift.location_id === point.location_id && r.shift.day === team.day && team.included)).map(team =>
+                    team.day === point.today || team.disputed ? <TeamNotice key={team.day} team={team} point={point}
+                      userId={userId} readOnly={readOnly} showPay /> : null))}
+                  {todayPoints.filter(point => point.till_reported && !point.team_days?.some(team => team.day === point.today)
+                    && point.my_today?.status !== 'closed').map(point =>
                     <p className="staff-shift-note" role="status" key={point.location_id}>
                       {todayPoints.length > 1 && point.location_name + ' · '}
                       {t('Касса за сегодня внесена. Если вы работали, закройте свою смену до конца дня.',
@@ -612,7 +647,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
                 {pending.isError && <Alert tone="danger" title={t('Не удалось проверить очередь смен', 'Vardiya kuyruğu kontrol edilemedi')}
                   action={<Button size="sm" onClick={() => void pending.refetch()}>{t('Повторить', 'Tekrar dene')}</Button>} />}
                 {typeof missingCorrectionReceipt === 'string' && <p role="status">{correctionNotice(missingCorrectionReceipt)}</p>}
-                {!queuedClose && pending.data?.some(op => (op.kind === 'shift_submit' ||
+                {!queuedClose && pending.data?.some(op => (op.kind === 'shift_team_submit' || op.kind === 'shift_submit' ||
                   (op.kind === 'shift_record_with_return' && !op.payload.shift) ||
                   op.payload.shift === d.open_shift?.id && d.open_shift) && !op.lastError) && <p role="status">{t('Итог ожидает отправки. Экран обновится после подтверждения сервера.', 'Vardiya gönderilmeyi bekliyor. Sunucu onayladığında ekran güncellenecek.')}</p>}
               </>
@@ -640,7 +675,7 @@ function StaffShifts({ userId, pointRevenue }: { userId: string; pointRevenue?: 
             setResult('queued' in response
               ? { queued: { ...submitted, previousQueue: qc.getQueryData<QueueSnapshot>(queueKey) } }
               : { saved: { shift: response.shift, currency: response.currency ?? submitted.currency, pointName: response.shift.location_name ?? submitted.pointName } });
-            for (const name of ['staff', 'staff-list', 'automatic-pay-days', 'team-revenue', 'revenue', 'finance', 'manager-economy', 'royalty', 'rating']) {
+            for (const name of ['staff', 'staff-list', 'team-days', 'notifications', 'automatic-pay-days', 'team-revenue', 'revenue', 'finance', 'manager-economy', 'royalty', 'rating']) {
               void qc.invalidateQueries({ queryKey: [name] });
             }
           }} />

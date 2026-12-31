@@ -12,7 +12,7 @@ export interface LocalRecovery {
   operations: QueuedOperation[];
   drafts: DraftRow[];
 }
-const kinds = new Set(['shift_submit', 'shift_close_versioned', 'shift_record_with_return', 'revenue_total_set', 'revenue_split_set', 'revenue_save', 'shift_close', 'revenue_save_checked', 'shift_close_checked']);
+const kinds = new Set(['shift_team_submit', 'shift_submit', 'shift_close_versioned', 'shift_record_with_return', 'revenue_total_set', 'revenue_split_set', 'revenue_save', 'shift_close', 'revenue_save_checked', 'shift_close_checked']);
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const timestamp = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
@@ -65,17 +65,23 @@ export function parseLocalRecovery(text: string, userId: string): LocalRecovery 
     const kind = item.kind as QueuedOperation['kind'];
     const payload = item.payload;
     onlyKeys(payload, [...CONTRACT[kind].args]);
-    if (Object.values(payload).some(value => value !== null && !['string', 'number', 'boolean'].includes(typeof value))) return invalid();
+    const team = kind === 'shift_team_submit';
+    if (team) {
+      const ids = payload.colleagues;
+      if (!Array.isArray(ids) || ids.length > 2 || !ids.every(uuid) || new Set(ids).size !== ids.length || ids.includes(userId)) return invalid();
+      minorAmount(payload.return);
+    }
+    if (Object.entries(payload).some(([key,value]) => !(team && key === 'colleagues') && value !== null && !['string', 'number', 'boolean'].includes(typeof value))) return invalid();
     if (kind !== 'revenue_save' && kind !== 'shift_close' && payload.operation !== item.clientOpId) return invalid();
     const shiftWithReturn = kind === 'shift_record_with_return';
     const declaration = kind === 'revenue_total_set' || kind === 'revenue_split_set';
-    if (kind === 'shift_submit' || declaration || (shiftWithReturn && payload.shift === null)) {
+    if (team || kind === 'shift_submit' || declaration || (shiftWithReturn && payload.shift === null)) {
       if (!uuid(payload.location) || !calendarDay(payload.day)) return invalid();
     }
     if (kind === 'shift_close_versioned' || (shiftWithReturn && payload.shift !== null)) {
       if (!uuid(payload.shift) || !Number.isSafeInteger(payload.expected_revision) || Number(payload.expected_revision) < 0) return invalid();
     }
-    if ((kind === 'shift_submit' || kind === 'shift_close_versioned' || shiftWithReturn || kind === 'revenue_split_set') &&
+    if ((team || kind === 'shift_submit' || kind === 'shift_close_versioned' || shiftWithReturn || kind === 'revenue_split_set') &&
       minorAmount(payload.cash) + minorAmount(payload.card) > MAX_ENTRY_MINOR) return invalid();
     if (shiftWithReturn) {
       if (payload.reason !== null || (payload.shift === null
@@ -85,7 +91,7 @@ export function parseLocalRecovery(text: string, userId: string): LocalRecovery 
     }
     if (declaration && (typeof payload.expected_version !== 'string' || !payload.expected_version)) return invalid();
     if (kind === 'revenue_total_set') minorAmount(payload.total);
-    if ((kind === 'shift_submit' || kind === 'shift_close_versioned' || declaration || shiftWithReturn) &&
+    if ((team || kind === 'shift_submit' || kind === 'shift_close_versioned' || declaration || shiftWithReturn) &&
       payload.comment != null && typeof payload.comment !== 'string') return invalid();
     if (kind === 'revenue_save_checked' && (!Number.isSafeInteger(payload.expected_revision) || Number(payload.expected_revision) < -1)) return invalid();
     if (kind === 'shift_close_checked' && payload.expected_closed_at !== null && !timestamp(payload.expected_closed_at)) return invalid();

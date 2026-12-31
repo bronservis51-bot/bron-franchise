@@ -105,14 +105,37 @@ export function createShiftFixture(params:URLSearchParams,location:{id:string;na
  let shift:any=params.get('shift')==='open'||params.get('shift')==='stale'?{id:shiftId,revision:0,employee_id:'qa-worker',location_id:location.id,partner_id:partner.id,location_name:location.name,currency:'RUB',day:params.get('shift')==='stale'?'2026-10-21':day,status:'open',opened_at:'2026-11-09T07:00:00Z',closed_at:null,cash_minor:0,card_minor:0,total_minor:0,pay_policy:policy,earned_minor:null,comment:null}:null;
  const closed=()=>shift?.status==='closed';
  const shared=params.get('shift')==='shared';
+ const team=params.get('shift')==='team';
+ const example = params.has('example-team');
+ const colleagues = (example ? ['Коллега 1', 'Коллега 2'] : ['Коллега с очень длинным именем для проверки переноса строки','Второй коллега','Третий коллега'])
+   .map((name,i)=>({id:'00000000-0000-4000-8000-00000000000'+i,name}));
+ let members:string[]=[];
+ let reported=false;
  const trainee=params.get('employee')==='trainee';
  const awaitingOpening=params.get('point-opening')==='awaiting';
  return (name:string|undefined,args:any):Response|null=>{
   if(name==='staff_home')return Response.json({month:'2026-11-01',today:day,currency:'RUB',partner_name:partner.name,rate_bp:0,shift_fee_minor:0,pay_policy:policy,use_partner_motivation:true,
    employee_kind:trainee?'trainee':'employee',...(trainee?{internship_from:'2026-11-01',internship_until:'2026-11-30',internship_floor_minor:50000}:{}),
    open_shift:closed()?null:shift,locations:[{location_id:location.id,location_name:location.name,currency:'RUB',today:day,my_today:closed()?shift:null,
-    till_reported:shared,till_estimate_minor:shared&&closed()?120000:null,awaiting_opening_date:awaitingOpening,...(params.has('gaps') && !awaitingOpening ? {missing_count:5,missing_periods:[{from:'2026-11-01',until:'2026-11-01'},{from:'2026-11-04',until:'2026-11-06'},{from:'2026-11-08',until:'2026-11-08'}]} : {})}],
+    ...(team ? {colleagues,location_name:example?'Учебная точка':location.name,
+      pay_today:{point_pay:{location_id:location.id},floor_minor:100000,tiers:[{from_minor:0,rate_bp:1400,bonus_minor:0}],
+        automatic:{staffing:{2:[{from_minor:0,rate_bp:600,bonus_minor:0}],3:[{from_minor:0,rate_bp:500,bonus_minor:0}]}}},
+      team_days:closed()?[{day,count:members.length+1,revision:1,reported,included:true,
+      names:['Я',...colleagues.filter(c=>members.includes(c.id)).map(c=>c.name)],amount:120000}]:[]} : {}),
+    till_reported:shared || (team && closed()),till_estimate_minor:shared&&closed()?120000:null,awaiting_opening_date:awaitingOpening,...(params.has('gaps') && !awaitingOpening ? {missing_count:5,missing_periods:[{from:'2026-11-01',until:'2026-11-01'},{from:'2026-11-04',until:'2026-11-06'},{from:'2026-11-08',until:'2026-11-08'}]} : {})}],
    month_earned_minor:closed()?shift.earned_minor:0,month_revenue_minor:closed()?shift.total_minor:0,month_shifts:closed()?1:0,shifts:closed()?[shift]:[]});
+  if(team && name==='staff_team_days')return Response.json([{...location,automatic:false,revision:0,days:[
+    {day,version:'v1',revision:1,cashier:'qa-worker',cashier_name:'Сотрудник тестовой точки',members:['qa-worker',colleagues[0].id],
+      candidates:colleagues,total:2000000,issues:[{name:'Второй коллега',reason:'Я тоже работал на этой точке'}]}]}]);
+  if(team && (name==='staff_team_resolve'||name==='staff_team_mode'))return Response.json(null);
+  if(team && name==='shift_team_report'){reported=true;return Response.json(null);}
+  if(team && name==='shift_team_submit'){
+    members=args.p_colleagues;
+    shift={id:shiftId,revision:1,location_id:location.id,day,status:'closed',closed_at:new Date().toISOString(),
+      cash_minor:Number(args.p_cash),card_minor:Number(args.p_card),total_minor:Number(args.p_cash)+Number(args.p_card),
+      earned_minor:120000,pay_policy:policy};
+    return Response.json({shift,month_earned_minor:120000,month_shifts:1,currency:'RUB'});
+  }
   if(shared && name==='shift_submit'){
    if(Number(args.p_cash)!==0 || Number(args.p_card)!==0 || args.p_day!==day || args.p_location!==location.id)
     return Response.json({message:'validation'},{status:400});

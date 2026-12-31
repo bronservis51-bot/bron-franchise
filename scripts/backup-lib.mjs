@@ -39,7 +39,7 @@ async function privateTablesInOrder(db) {
     where n.nspname='app_private' and c.relkind='r'
       and (c.relname in ('supply_snapshot','supply_counterparty','operation_receipt','motivation_scheme',
         'purchase_expense_scope','purchase_expense_snapshot','purchase_expense_adjustment','purchase_counterparty_catalog',
-        'automatic_pay_basis','shift_pay_correction','shift_correction_notification','month_finance_notice_seen','expense_repeat_schedule','expense_repeat_omission',
+        'shift_team_setting','shift_team','shift_team_notice','automatic_pay_basis','shift_pay_correction','shift_correction_notification','month_finance_notice_seen','expense_repeat_schedule','expense_repeat_omission',
         'company_revenue_report','plan_policy','plan_opening_review','learning_config','learning_task','revenue_day_off','partner_launch_task','opening_request','opening_seen','opening_plan','opening_outline','opening_category','opening_product','opening_product_state',
         'royalty_invoice','royalty_invoice_pilot',
         'location_pay_policy_version','staff_location_pay_version',
@@ -201,6 +201,10 @@ export async function restoreData(db, dump, { log = () => {}, wipe = false } = {
       const values = rowCols.map(c => {
         let v = row[c.name] ?? null;
         if (v !== null && isUserCol(`app_private.${name}`, c.name)) v = userMap.get(v) ?? v;
+        if (name === 'shift_team') {
+          if (c.name === 'members' || c.name === 'former') v = v.map(id => userMap.get(id) ?? id).sort();
+          if (c.name === 'issues') v = Object.fromEntries(Object.entries(v).map(([id, reason]) => [userMap.get(id) ?? id, reason]));
+        }
         if (c.type === 'bytea' && typeof v === 'string' && /^\\x[0-9a-f]*$/i.test(v)) return Buffer.from(v.slice(2), 'hex');
         if (Array.isArray(v) && c.type.endsWith('[]')) return `{${v.map((x) => (x === null ? 'NULL' : `"${String(x).replace(/["\\]/g, '\\$&')}"`)).join(',')}}`;
         return v !== null && typeof v === 'object' ? JSON.stringify(v) : v;

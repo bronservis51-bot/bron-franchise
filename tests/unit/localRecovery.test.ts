@@ -126,3 +126,12 @@ describe('portable local work preserves actor, idempotency, conflicts and drafts
     await expect(importLocalRecovery(userId, JSON.stringify(backup()))).rejects.toThrow('QuotaExceededError');
   });
 });
+
+it('3.1 сохраняет состав смены с кассой и возвратом в очереди и отклоняет повтор сотрудника', () => {
+  const recover = (colleagues:unknown) => parseLocalRecovery(JSON.stringify({...backup(),operations:[
+    {...operation(),kind:'shift_team_submit',payload:{operation:operationId,location:other,day:'2026-11-11',cash:'1200',
+      card:'100',return:'50',comment:null,colleagues}},
+  ]}),userId);
+  expect(recover([other]).operations[0].payload.colleagues).toEqual([other]);
+  for (const invalid of [[other,other],[userId],null,[{}]]) expect(()=>recover(invalid)).toThrow();
+});

@@ -287,7 +287,7 @@ function ShiftCorrectionDetails({ item }: { item: ShiftCorrectionNotice }) {
 }
 
 export function NotificationsPage() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [selected, setSelected] = useState<OpenNotice | null>(null);
   const close = useCallback(() => setSelected(null), []);
   const { feed, queryKey, userId } = useNotificationFeed();
@@ -324,7 +324,9 @@ export function NotificationsPage() {
   };
   const openings = feed.isSuccess ? feed.data.opening_notices ?? [] : [];
   const monthNotices = feed.isSuccess ? feed.data.month_finance_notices ?? [] : [];
-  const unread = feed.isSuccess ? feed.data.items.filter(item => item.read_at === null).map(item => item.id) : [];
+  const teams = feed.isSuccess ? feed.data.team_notices ?? [] : [];
+  const unread = feed.isSuccess ? [...feed.data.items.filter(item => item.read_at === null).map(item => item.id),
+    ...teams.filter(item => item.unread).map(item => item.id)] : [];
   const sheet = selected?.kind !== 'update' && feedBlocked ? null : selected;
   const sheetError = sheet?.kind === 'shift' && markRead.variables?.ids.includes(sheet.item.id) ? markRead.error : null;
 
@@ -362,7 +364,14 @@ export function NotificationsPage() {
       <DataState query={feed} skeleton={2}>{data => {
         // Reading an open item should not move it under the remaining unread items.
         const items = [...data.items].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
-        return items.length ? <div className="notification-list">
+        return items.length || teams.length ? <div className="notification-list">
+          {teams.map(item => <Link key={item.id} className="notification-card notification-event"
+            to={item.owner ? '/staff?section=shifts' : '/'} onClick={() => { if (item.unread) mark([item.id]); }}>
+            <EventCardContents emoji="👥" unread={item.unread} title={item.owner
+              ? t('Проверьте состав смены', 'Vardiya ekibini kontrol edin')
+              : item.included ? t('Вы в составе смены', 'Vardiya ekibindesiniz') : t('Вы не указаны в смене', 'Vardiya listesinde değilsiniz')}
+              description={`${item.location} · ${formatDate(item.day,locale)} · ${item.count} ${t('чел.', 'kişi')}`} />
+          </Link>)}
           {items.map(item => <ShiftCorrectionCard key={item.id} item={item} onOpen={opener => openShift(item, opener)} />)}
         </div> : <EmptyState title={t('Уведомлений по сменам пока нет', 'Henüz vardiya bildirimi yok')} />;
       }}</DataState>

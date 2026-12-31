@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { useLocale } from '../../platform/locale';
+import shiftTeam from './assets/team-shift.png';
 import shiftNotification from './assets/shift-notification.webp';
 import allLocations from './assets/all-locations.webp';
 import profit from './assets/net-profit.webp';
@@ -37,6 +38,19 @@ export interface ReleaseUpdate {
 }
 
 const updates: ReleaseUpdate[] = [
+  {
+    id: 'team-shift-close',
+    emoji: '👥',
+    title: ['Одна касса на всю смену', 'Tüm ekip için tek kasa'],
+    description: ['При сдаче кассы отметьте коллег, и каждый увидит своё начисление.', 'Ciroyu kaydederken ekibinizi seçin, herkes kendi kazancını görsün.'],
+    changes: [
+      ['Выберите «Только я» или до двух коллег. Выручку за день вносит один человек.',
+        '“Sadece ben” seçeneğini veya en fazla iki iş arkadaşınızı seçin. Ciroyu tek kişi girer.'],
+      ['Если вас пропустили, нажмите «Я тоже работал». Ошибки в списке можно отправить руководителю.',
+        'Adınız eksikse “Ben de çalıştım”a dokunun. Liste hatalarını yöneticiye iletebilirsiniz.'],
+    ],
+    images: [{ url: shiftTeam, caption: ['Пример смены на учебной точке', 'Eğitim mağazasında örnek vardiya'] }],
+  },
   {
     id: 'opening-single-editor',
     emoji: '📋',
