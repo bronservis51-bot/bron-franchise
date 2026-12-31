@@ -37,10 +37,10 @@ it('6.6–6.6.2 — общий список, независимое наличи
       'Подставка для муляжа': [ozon('5180327569')],
       'Коврик для поклейки': [ozon('1888170303')],
       'Ракель': [ozon('5646327213')],
-      'Пинцет': ['https://www.wildberries.ru/catalog/259848927/detail.aspx?size=404006787'],
+      'Пинцет': [ozon('672650306')],
       'Распылитель': [ozon('4542973404')],
-      'Тряпка маленькая': ['https://www.wildberries.ru/catalog/605958893/detail.aspx?size=824373141'],
-      'Клей для подложки': ['https://www.wildberries.ru/catalog/14211619/detail.aspx?size=42372510'],
+      'Тряпка маленькая': [ozon('6707596367')],
+      'Клей для подложки': [ozon('2996524280')],
       'Лезвия': [ozon('1331134373')],
       'Видеонаблюдение': [ozon('2155955542')],
       'Кресло для работы': [ozon('2588082215')],
@@ -48,10 +48,10 @@ it('6.6–6.6.2 — общий список, независимое наличи
       'Менюхолдер': [ozon('4908544290')],
       'Корзина для мусора': [ozon('1859907951')],
       'Ножницы маленькие изогнутые': [ozon('971658163')],
-      'Касса': [ozon('1635715205')],
+      'Касса': [ozon('1794541641')],
       'Подставка для гарантийных карточек': [ozon('285620429')],
-      'Подложка 34,5 × 32,5': ['https://www.wildberries.ru/catalog/240995413/detail.aspx?size=378643100'],
-      'Подложка 65 × 32,5': [ozon('1615829857')],
+      'Подложка 34,5 × 32,5': [ozon('4223489502')],
+      'Подложка 65 × 32,5': [ozon('3307940322')],
       'Тряпка большая': ['https://www.wildberries.ru/catalog/243775245/detail.aspx'],
       'Ножницы большие прямые': ['https://www.wildberries.ru/catalog/478356551/detail.aspx'],
     };
@@ -73,6 +73,16 @@ it('6.6–6.6.2 — общий список, независимое наличи
     expect(items.find(i=>i.name==='Плашка/Табличка — ПВХ5 19,8 × 9,8')).toMatchObject({quantity:'100',fixed:true});
     expect(items.find(i=>i.name==='Лезвия')).toMatchObject({quantity:'1',unit:'pack'});
     const find = (name:string) => items.find(i=>i.name===name)!;
+    expect(items.filter(i=>i.links.some(link=>link.startsWith('https://www.ozon.ru/product/')))).toHaveLength(24);
+    expect(items.every(i=>i.description.length<=500)).toBe(true);
+    expect(find('Касса').description).toMatch(/PUSH.*замком.*405 × 420 × 100 мм/);
+    expect(find('Клей для подложки').description).toContain('временной фиксации');
+    expect(find('Пинцет').description).toContain('L-образным');
+    expect(find('Тряпка маленькая').description).toContain('15 × 18 см');
+    expect(find('Подложка 34,5 × 32,5').description).toContain('три коврика');
+    expect(find('Подложка 65 × 32,5').description).toContain('подтвердите у продавца внешний размер 65 × 32,5 см');
+    expect(find('Распылитель').description).toContain('250 мл');
+    expect(tool.description).toContain('100 × 73 мм');
     expect(find('Кабель для плоттера')).toBeUndefined();
     expect(find('Строительный фен').description).toContain('Ресанта');
     expect(find('Ноутбук').description).toMatch(/Windows.*4 ГБ/);
@@ -93,6 +103,22 @@ it('6.6–6.6.2 — общий список, независимое наличи
       expect(contractors.find(i=>i.name===name)).toMatchObject({category_id:null,supply_mode:'contractor',quantity:'',unit:null,links:[]});
     }
     await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,tool.id,'ready']);
+    const alternatives = readFileSync('supabase/migrations/20270101001000_opening_alternatives.sql','utf8');
+    // Старый ящик уже отмечен. Собственные ссылки и описание менеджера неприкосновенны.
+    const drawer = find('Касса'), glue = find('Клей для подложки'), tweezers = find('Пинцет');
+    await db.as(owner,'select opening_product_mark($1,$2,null,$3,0,$4)',[partner,request,drawer.id,'ready']);
+    await db.admin('update app_private.opening_product set links=$2,description=$3 where id=$1',
+      [drawer.id,['https://www.ozon.ru/product/kassovyy-yashchik-dlya-deneg-push-funktsiya-kassa-dlya-deneg-s-zamkom-1635715205/'],'Согласуйте с менеджером, что потребуется для оснащения кассы.']);
+    await db.admin('update app_private.opening_product set links=$2,description=$3 where id=$1',
+      [glue.id,['https://example.invalid/glue'],'Проверьте совместимость клея с выбранной подложкой.']);
+    await db.admin('update app_private.opening_product set links=$2,description=$3 where id=$1',
+      [tweezers.id,['https://www.wildberries.ru/catalog/259848927/detail.aspx?size=404006787'],'Свой инструмент']);
+    const before = await catalog();
+    await db.db.exec(alternatives);
+    const expected = before.items.map(i=>i.id===drawer.id ? {...i,links:drawer.links,description:drawer.description,revision:i.revision+1} : i);
+    expect((await catalog()).items).toEqual(expected);
+    await db.db.exec(alternatives);
+    expect((await catalog()).items).toEqual(expected);
     const applyLinks = () => db.db.exec(readFileSync('supabase/migrations/20261231020000_opening_product_links.sql','utf8'));
     // Воспроизводим состояние до поставки ссылок, когда у точки уже есть отметка.
     await db.admin("update app_private.opening_product set links='{}', revision=1 where id=$1",[tool.id]);
