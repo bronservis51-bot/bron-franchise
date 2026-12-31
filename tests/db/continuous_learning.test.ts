@@ -110,12 +110,17 @@ it('global and tenant repetition settings use versions and cannot be written by 
  expect(owner.audience).toBe('none');expect(owner.items).toEqual([]);
 });
 it('daily notice follows the assigned location and trainees do not skip into manager training',async()=>{
- await t.admin("update location set timezone='Pacific/Kiritimati' where id=$1",[loc]);
- await t.admin("insert into role_assignment(user_id,role,scope_type,scope_id) values($1,'franchisee_manager','partner',$2)",[uid,p]);
- await train(uid,{employee_kind:'trainee',learning_enabled:true});
- const day=(await t.admin<{d:string}>('select app_private.local_today($1)::text d',[loc]))[0].d;
- expect((await t.as<{j:any}>(STAFF,'select learning_notice() j'))[0].j.day).toBe(day);
- expect((await t.as<{j:any}>(STAFF,'select learning_overview() j'))[0].j.audience).toBe('trainees');
+ const [{timezone}]=await t.admin<{timezone:string}>('select timezone from location where id=$1',[loc]);
+ try {
+  await t.admin("update location set timezone='Pacific/Kiritimati' where id=$1",[loc]);
+  await t.admin("insert into role_assignment(user_id,role,scope_type,scope_id) values($1,'franchisee_manager','partner',$2)",[uid,p]);
+  await train(uid,{employee_kind:'trainee',learning_enabled:true});
+  const day=(await t.admin<{d:string}>('select app_private.local_today($1)::text d',[loc]))[0].d;
+  expect((await t.as<{j:any}>(STAFF,'select learning_notice() j'))[0].j.day).toBe(day);
+  expect((await t.as<{j:any}>(STAFF,'select learning_overview() j'))[0].j.audience).toBe('trainees');
+ } finally {
+  await t.admin('update location set timezone=$2 where id=$1',[loc,timezone]);
+ }
 });
 
 it('requires a fresh pass after a lesson revision is published and approved for training', async () => {

@@ -71,9 +71,9 @@ async function run(scale,manager){
     const product = '#opening-product-tool';
     await until(()=>stage('Закупка'),'План');
     if(read('.annual-goal'))throw Error('Доступ партнёра');
-    if(!stage('Договор').textContent.includes('15.12.2026') || stage('Договор').textContent.includes('Просрочено') ||
-        !stage('Выбор места').textContent.includes('Просрочено') || !stage('Проект').textContent.includes('Сегодня') ||
-        !stage('Закупка').textContent.includes('19.01.2027'))throw Error('Даты этапов');
+    await until(()=>stage('Договор')?.textContent.includes('15.12.2026') && !stage('Договор').textContent.includes('Просрочено') &&
+      stage('Выбор места')?.textContent.includes('Просрочено') && stage('Проект')?.textContent.includes('Сегодня') &&
+      stage('Закупка')?.textContent.includes('19.01.2027'),'Даты этапов');
     if(read('.launch-detail')||read('.kit-list')||read('.launch-path input'))throw Error('Задачи внутри плана');
     await measure('Этапы',scale);
     for(const id of ['start','location','island','finish']){
@@ -95,6 +95,8 @@ async function run(scale,manager){
       await until(()=>read('.kit-item input[type=checkbox]'),'Карточка');
       const box=read('.kit-item input[type=checkbox]');
       if(box.checked===checked||!read('.kit-links a')||!read('.kit-details p'))throw Error('Состояние товара');
+      const chat=read('.kit-whatsapp');
+      if(chat?.href!=='https://wa.me/12025550142'||chat.textContent!=='Написать в WhatsApp')throw Error('WhatsApp');
       if(checked)await measure('Товар',scale);
       box.click();
       await until(()=>!box.disabled && box.checked===checked,'Сохранение товара');

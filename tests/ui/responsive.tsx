@@ -48,7 +48,7 @@ const kitGroups = [
 const kit = qaParams.has('kit') ? [
   { id: 'tool', category_id:'tools' as string|null, sort_order:1, name: qaParams.has('long') ? 'ДлинноеНазвание'.repeat(10) : 'Набор инструментов', quantity: '1', unit:'set', fixed:false,
     description: qaParams.has('long') ? 'ДлинноеОписание'.repeat(33) : 'Для рабочего места сотрудника. Перед заказом сверьте состав набора и проверьте, какие инструменты уже есть.',
-    links: ['https://shop.example.invalid/item', 'https://market.example.invalid/item'], revision: 1, archived: false, state:'needed', state_revision:0 },
+    links: ['https://shop.example.invalid/item', 'https://market.example.invalid/item', 'https://wa.me/12025550142'], revision: 1, archived: false, state:'needed', state_revision:0 },
   { id: 'cloth', category_id:'supplies' as string|null, sort_order:1, name:'Салфетки', description:'Для ухода за рабочей поверхностью.', quantity:'2', unit:'pack', fixed:true, links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
 ] : [];
 if (qaParams.has('groups') && kit.length) kit.push(
