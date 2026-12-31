@@ -5,15 +5,16 @@ import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { databaseConfig } from './database-config.mjs';
 
-// Subtract the three grace days before truncating to a month. An older
+// Subtract the first two days before truncating to a month. An older
 // unpaid period remains due across the month boundary, including January.
 export async function reminderState(db, partnerId) {
   const { rows } = await db.query(`
     with scope as (
-      select p.id, date_trunc('month', min(app_private.local_today(l.id)) - 3)::date as cutoff
+      select p.id, date_trunc('month', min(app_private.local_today(l.id)) - 2)::date as cutoff
       from public.partner p join public.location l on l.partner_id=p.id
       where p.id=$1 and p.status='active' and not p.is_demo and l.status='active' and not l.is_demo
       group by p.id
+      having min(app_private.local_today(l.id)) >= date '2027-01-03'
     ), periods as (
       select g.debt_minor, exists (
         select from app_private.royalty_revenue_gaps(s.id,g.month)

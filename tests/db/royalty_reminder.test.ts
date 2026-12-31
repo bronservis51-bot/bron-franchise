@@ -16,7 +16,7 @@ beforeAll(async () => {
       from public.location where id=p_location
     $$;
   `);
-  await clock('2027-01-04 00:00+03');
+  await clock('2027-01-03 00:00+03');
 });
 afterAll(async () => db.db.close());
 
@@ -30,17 +30,17 @@ async function partner(code: string) {
   return id;
 }
 
-it('5.1, 5.6 — только с 4-го числа у последней точки, включая смену года и частичную оплату', async () => {
+it('5.1, 5.6 — только с 3-го числа у последней точки, включая смену года и частичную оплату', async () => {
   const id = await partner('DUE');
   const state = () => reminderState(db.db,id);
-  await clock('2027-01-03 23:59+03');
-  expect(await state()).toBe(false);
-  await clock('2027-01-04 00:00+03');
+  await clock('2027-01-02 23:59+03');
+  expect(await state()).toBeNull();
+  await clock('2027-01-03 00:00+03');
   expect(await state()).toBe(true);
   await db.admin(`insert into public.location(code,name,partner_id,city,timezone,currency,opened_on)
     values ('WEST','WEST',$1,'Тест','Europe/Kaliningrad','RUB','2027-01-01')`,[id]);
-  expect(await state()).toBe(false);
-  await clock('2027-01-04 01:00+03');
+  expect(await state()).toBeNull();
+  await clock('2027-01-03 01:00+03');
   expect(await state()).toBe(true);
   const pay = (amount: number) => db.admin(`insert into public.royalty_payment(partner_id,month,amount_minor)
     values ($1,'2026-12-01',$2)`,[id,amount]);
@@ -49,7 +49,21 @@ it('5.1, 5.6 — только с 4-го числа у последней точ�
   expect(await state()).toBe(true);
   await pay(1);
   expect(await state()).toBe(false);
-  await clock('2027-01-04 00:00+03');
+  await clock('2027-01-03 00:00+03');
+});
+
+it('5.6 — за январь срок наступает 3 февраля, оплаченный декабрь не мешает', async () => {
+  const id = await partner('FEB');
+  await db.admin("insert into public.royalty_payment(partner_id,month,amount_minor) values ($1,'2026-12-01',14000)",[id]);
+  await db.admin(`insert into public.daily_revenue(partner_id,location_id,day,currency,cash_minor)
+    select l.partner_id,l.id,d.day,'RUB',100000 from public.location l
+    cross join generate_series(date '2027-01-01',date '2027-01-31',interval '1 day') d(day)
+    where l.partner_id=$1`,[id]);
+  await clock('2027-02-02 23:59+03');
+  expect(await reminderState(db.db,id)).toBe(false);
+  await clock('2027-02-03 00:00+03');
+  expect(await reminderState(db.db,id)).toBe(true);
+  await clock('2027-01-03 00:00+03');
 });
 
 it('5.1, 5.2, 5.6 — оба вида каникул, окончание среди месяца, открытый и неизвестный период', async () => {
