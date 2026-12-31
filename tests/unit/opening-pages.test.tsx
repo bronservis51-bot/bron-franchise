@@ -81,7 +81,8 @@ describe('Навигация в закупке', () => {
       ...catalog,items:[{...item,quantity:'',unit:null,fixed:true,links:[],...values}],
     });
     const network = card({supply_mode:'network'});
-    expect(network).toContain('Подбирает команда франшизы');
+    expect(network).toContain('Склад сети');
+    expect(network).not.toContain('href="/order"');
     expect(network).not.toMatch(/магазин|Уточнить количество|Контакты подрядчика/);
     const projectUrl = 'opening=one&step=island';
     const projectCard = {...item,id:'desk',name:'Мебель',category_id:null,quantity:'',unit:null,
@@ -97,6 +98,14 @@ describe('Навигация в закупке', () => {
     expect(path).toContain('1 из 2');
     expect(render('opening=one&step=purchase',false,source)).toContain('Заказано / в наличии · 1 из 2');
     const contractor = render(projectUrl+'&product=desk',false,source);
+    const contact = (text:string) => render(projectUrl+'&product=desk',false,{...source,
+      contractors:[{...projectCard,contractor_contacts:text,links:[]}],
+    });
+    const direct = contact('Студия\nWhatsApp +1 (202) 555-0142');
+    expect(direct).toContain('href="https://wa.me/12025550142"');
+    expect(direct).not.toMatch(/запросить у менеджера|Материалы для подрядчика/);
+    expect(contact('Офис +1 (202) 555-0142')).not.toContain('wa.me');
+    expect(contact('WhatsApp +12x')).not.toContain('wa.me');
     expect(contractor).toContain('К проекту и монтажу');
     expect(contractor).toMatch(/Материалы для подрядчика.*example.invalid.*Как заказать.*Контакты подрядчика.*Студия/);
     expect(contractor).not.toMatch(/Уточнить количество|Ссылок на магазины/);

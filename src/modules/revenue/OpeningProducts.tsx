@@ -11,6 +11,7 @@ import type { Launch } from './LaunchChecklist';
 import { openingKey, type Opening } from './openings';
 import { openingQuantity, positiveInteger, type Unit } from './openingQuantity';
 import { CatalogOrder, groupProducts, catalogKey as key, type Catalog, type Category } from './OpeningCategories';
+import { FilmOrderGuide } from './FilmOrderGuide';
 import './opening-products.css';
 
 export type Product = {
@@ -71,13 +72,16 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
   const network = item.supply_mode === 'network';
   const label = contractor ? t('Готово','Tamamlandı') : t('Заказано / в наличии','Sipariş verildi / hazır');
   const amount = contractor ? t('Изготовление на заказ','Özel üretim') :
-    network ? t('Подбирает команда франшизы','Franchise ekibi seçer') : openingQuantity(item, size ?? '1', language);
+    network ? t('Склад сети','Ağ deposu') : openingQuantity(item, size ?? '1', language);
   const title = <span className="kit-title">
     <strong>{onCheck && !link ? label : item.name}</strong>
     {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
     {!amount && <span>{t('Уточнить количество','Miktarı netleştirin')}</span>}
   </span>;
-  const chats = item.links.filter(url=>whatsappLink.test(url));
+  const contacts = contractor ? item.contractor_contacts.split(/\r?\n/)
+    .filter(line=>/^WhatsApp\s+\+/i.test(line.trim()))
+    .map(line=>openingContact(line.trim().replace(/^WhatsApp\s+/i,''))) : [];
+  const chats = [...new Set([...item.links,...contacts].filter(url=>whatsappLink.test(url)))];
   const stores = item.links.filter(url=>!whatsappLink.test(url));
   const hosts = stores.map(link => hostname(link).replace(/^www\./,''));
   return <div className="kit-info">
@@ -115,12 +119,13 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
         </a>)}</div>}
       {contractor && <strong>{t('Как заказать','Nasıl sipariş verilir')}</strong>}
       {item.description && <p>{item.description}</p>}
+      {network && onCheck && <FilmOrderGuide />}
       {contractor && item.contractor_contacts && <>
         <strong>{t('Контакты подрядчика','Yüklenici iletişim bilgileri')}</strong>
         <p>{item.contractor_contacts}</p>
       </>}
-      {contractor && onCheck && ((!item.contractor_contacts && !chats.length) || !stores.length) &&
-        <p>{t('Контакты и материалы можно запросить у менеджера.', 'İletişim bilgilerini ve dosyaları yöneticiden isteyebilirsiniz.')}</p>}
+      {contractor && onCheck && !item.contractor_contacts && !chats.length &&
+        <p>{t('Контакты можно запросить у менеджера.', 'İletişim bilgilerini yöneticinizden isteyebilirsiniz.')}</p>}
       {(contractor || network) && onCheck && <ManagerQuestion />}
     </div>}
   </div>;
@@ -339,7 +344,7 @@ function ProductEditor({item,categories,onClose}: {item:Draft;categories:Categor
         </Select>}</Field>
       </div>}
       {unit && <Checkbox label="Не зависит от количества сотрудников" checked={fixed} onChange={setFixed} />}
-      {contractor && <Field label="Контакты подрядчика" hint="Укажите рабочие контакты, которые можно показать всем франчайзи.">
+      {contractor && <Field label="Контакты подрядчика" hint="Контакты видны всем франчайзи в подготовке. Для кнопки чата укажите на отдельной строке WhatsApp и номер с кодом страны (+) через пробел.">
         {(id,describedBy) => <Textarea id={id} aria-describedby={describedBy} rows={2} maxLength={500}
           value={contacts} onChange={event=>setContacts(event.target.value)} />}
       </Field>}
