@@ -21,7 +21,7 @@ async function measure(label,scale){
     await delay(30);
     const root=doc().documentElement;
     if(root.scrollWidth>root.clientWidth+1) issues.add(label+' '+scale+' '+w+' page '+root.scrollWidth);
-    for(const el of doc().querySelectorAll('.annual-goal,.annual-goal *,.launch-path *,.kit-page *,.launch-detail *,.opening-calendar *,.opening-nav *,.opening-line,.opening-scene,.launch-path,dialog[open] *')){
+    for(const el of doc().querySelectorAll('.annual-goal,.annual-goal *,.launch-path *,.kit-page *,.launch-detail *,.opening-calendar *,.opening-nav *,.opening-line,.opening-scene,.opening-scene *,.launch-path,dialog[open] *')){
       if(!el.clientWidth||el.tagName==='INPUT'||el.tagName==='svg'||el.closest('svg')||el.tagName==='PROGRESS')continue;
       if(el.scrollWidth>el.clientWidth+2&&getComputedStyle(el).overflowX==='visible')
         issues.add(label+' '+scale+' '+w+' '+(el.className||el.tagName)+' '+el.scrollWidth+'/'+el.clientWidth);
@@ -32,7 +32,7 @@ async function measure(label,scale){
   output.textContent=label+' · '+count+' · '+[...issues].join(', ');
 }
 async function run(scale,manager){
-  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long&deadlines&films';
+  const qa=manager?'role=manager&annual'+(scale===200?'&lost-reply':''):'role=franchisee&launch=opening_preparation&proposed&kit&groups&purchase-first&long&deadlines&films&contractors';
   frame.width=390;
   frame.src='/tests/ui/responsive-app.html?'+qa+'&text='+scale+'#/';
   await new Promise(resolve=>frame.onload=resolve);
@@ -82,6 +82,28 @@ async function run(scale,manager){
       link.click();
       await until(()=>read('.launch-detail')&&read('main h1')?.textContent===title&&!read('.launch-path'),title);
       await measure(title,scale);
+      if(id==='island'){
+        for(const key of ['furniture','sign']){
+          const selector='#opening-product-'+key;
+          await until(()=>read(selector),'Подрядчики');
+          read(selector).click();
+          await until(()=>read('.kit-item .kit-help'),'Контакты');
+          const details=read('.kit-help');
+          if(key==='furniture'){
+            if(!read('.kit-whatsapp') || details.open)throw Error('Кнопка чата');
+            const box=read('.kit-item input[type=checkbox]');
+            for(const checked of [true,false]){
+              box.click();
+              await until(()=>box.checked===checked&&!box.disabled,'Отметка подрядчика');
+            }
+            details.querySelector('summary').click();
+          }
+          if(!details.open)throw Error('Просмотр контактов');
+          await measure('Подрядчик '+key,scale);
+          button('К проекту и монтажу').click();
+          await until(()=>read(selector)===doc().activeElement,'Назад из карточки подрядчика');
+        }
+      }
       button('К этапам').click();
       await until(()=>read('#opening-step-'+id)===doc().activeElement,'Возврат к '+title);
     }
@@ -108,6 +130,16 @@ async function run(scale,manager){
     await until(()=>read('.film-guide a'),'Заказ плёнок');
     if(read('.film-guide a').href!==read('.order-top').href || doc().querySelectorAll('.film-guide li > svg').length!==2)
       throw Error('Переход к заказу и две иллюстрации');
+    const guide=read('.film-guide details');
+    if(guide.open)throw Error('Инструкция должна быть свёрнута');
+    await measure('Плёнки',scale);
+    const filmBox=read('.kit-item input[type=checkbox]');
+    for(const checked of [true,false]){
+      filmBox.click();
+      await until(()=>filmBox.checked===checked&&!filmBox.disabled,'Отметка плёнок');
+    }
+    guide.querySelector('summary').click();
+    if(!guide.open)throw Error('Не открылись иллюстрации');
     await measure('Как заказать плёнки',scale);
     button('К товарам').click();
     await until(()=>read('#opening-product-films'),'Назад из инструкции');
@@ -130,10 +162,14 @@ async function run(scale,manager){
     button('Календарь').click();
     await until(()=>read('.opening-calendar'),'Календарь');
     await measure('Календарь',scale);
+    read('[aria-label="Следующая неделя"]').click();
+    await delay();
+    const week=read('.opening-week').textContent;
     read('.opening-schedule a').click();
     await until(()=>button('К календарю'),'Раздел из календаря');
     button('К календарю').click();
     await until(()=>read('.opening-schedule button'),'Возврат к календарю');
+    if(week!==read('.opening-week').textContent)throw Error('Сброс недели при возврате');
     read('.opening-schedule button').click();
     await until(()=>read('dialog[open]'),'Срок');
     await measure('Срок',scale);

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, formatDate, monthLabel } from '../../platform/dates';
 import { useLocale } from '../../platform/locale';
-import { Button, Card, ErrorState } from '../../ui';
+import { Button, Card, ErrorState, Tabs } from '../../ui';
 import { productChecked, type useCatalogProgress } from './OpeningProducts';
 import { OpeningIsland } from './OpeningIsland';
 import { PlanDate } from './OpeningPlan';
@@ -43,7 +43,11 @@ export function useOpeningView() {
     else next.set('preparation',value);
     changeParams(next,{replace:true,preventScrollReset:true});
   }
-  return {section,setSection};
+  const [start,setStart]=useState(()=>{
+    const today=new Date().toLocaleDateString('sv-SE');
+    return addDays(today,-((new Date(today+'T12:00Z').getUTCDay()+6)%7));
+  });
+  return {section,setSection,start,setStart};
 }
 
 type Props = {
@@ -62,57 +66,74 @@ export function StageDeadline({row}:{row:Stage}) {
   return <small className="stage-deadline" data-status={status}>{label}<time dateTime={date}>{formatDate(date,locale)}</time></small>;
 }
 
-function OpeningCalendar({stages,project,partner,pages}:Props) {
+function OpeningCalendar({stages,project,partner,pages,view}:Props) {
   const {t,locale}=useLocale();
-  const rows=stages.filter(r=>r.step.id!=='finish');
+  const rows=stages.filter(r=>r.step.id!=='finish')
+    .sort((a,b)=>(a.date ?? 'z').localeCompare(b.date ?? 'z'));
   const target=project.plan?.agreed ?? project.plan?.proposed;
   const today=new Date().toLocaleDateString('sv-SE');
-  const [start,setStart]=useState(()=>target?addDays(target,-6):today);
+  const {start,setStart}=view;
   const days=Array.from({length:7},(_,i)=>addDays(start,i));
+  const period=start.slice(0,7)===days[6].slice(0,7) ? monthLabel(start,true,locale) :
+    new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+      .formatRange(new Date(start+'T12:00Z'),new Date(days[6]+'T12:00Z')).replace(/\sг\./g,'');
   return <Card className="opening-calendar">
     <div className="opening-line">
       <Button aria-label={t('Предыдущая неделя','Önceki hafta')} onClick={()=>setStart(addDays(start,-7))}><ChevronLeft size={18}/></Button>
-      <strong>{monthLabel(days[6],true,locale)}</strong>
+      <strong>{period}</strong>
       <Button aria-label={t('Следующая неделя','Sonraki hafta')} onClick={()=>setStart(addDays(start,7))}><ChevronRight size={18}/></Button>
     </div>
-    <div className="opening-week">{days.map(day=><span key={day} data-target={day===target} data-today={day===today}>
-      {new Date(day+'T12:00Z').toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'})}<br/>{Number(day.slice(-2))}
+    <div className="opening-week">{days.map(day=><span key={day} data-target={day===target} data-today={day===today} data-deadline={rows.some(row=>row.date===day)}>
+      <span>{new Date(day+'T12:00Z').toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'})}</span>
+      <time dateTime={day}>{Number(day.slice(-2))}</time>
     </span>)}</div>
     {rows.map(row=>{
       const {step,date,done}=row;
-      return <div key={step.id} className="opening-schedule">
-        <Link {...pages.stepLink(step.id)}>{done?'✓ ':''}{step.title}</Link>
-        <span className="opening-week" aria-hidden>{days.map(day=><span key={day} data-range={!!date&&day>=today&&day<=date} data-end={day===date}/>)}</span>
-        <div className="opening-line"><StageDeadline row={row}/>
-          <PlanDate partner={partner} project={project} field={step.id} title={step.title}/>
-        </div>
+      return <div key={step.id} className="opening-schedule" data-week={!!date && days.includes(date)}>
+        <Link {...pages.stepLink(step.id)}>{done && <Check size={17} aria-label={t('Готово','Tamamlandı')}/>}
+          <span className="launch-label">{step.title}<StageDeadline row={row}/></span>
+          <ChevronRight size={16} aria-hidden />
+        </Link>
+        <PlanDate partner={partner} project={project} field={step.id} title={step.title} compact />
       </div>;
     })}
   </Card>;
 }
 
-export function OpeningBoard(props:Props) {
+export function OpeningBoard(props:Props & {point?:string}) {
   const {stages,allDone,view,catalog}=props;
   const {t}=useLocale();
-  if (view.section==='calendar') return <OpeningCalendar {...props}/>;
   const target=props.project.plan?.agreed ?? props.project.plan?.proposed;
   const days=target ? (Date.parse(target)-Date.parse(new Date().toLocaleDateString('sv-SE')))/86400000 : null;
   const work=workStages(stages);
   const finished=(id:string)=>stages.find(row=>row.step.id===id)?.done ?? false;
   const chair=catalog.data?.items.find(item=>item.name==='Кресло для работы');
   const known=work.every(row=>row.known);
-  const Heading='id' in props.project ? 'strong' : 'h1';
+  const total=work.reduce((sum,row)=>sum+row.total,0);
+  const count=work.reduce((sum,row)=>sum+row.count,0);
   return <>
     <Card className="opening-scene">
+      <div className="opening-progress">
+        <h1>{props.point || t('План открытия','Açılış planı')}</h1>
+        {known && work.length>0 && count===total && !allDone ?
+          <span>{t('Список закупки пока пуст','Satın alma listesi henüz boş')}</span> :
+          known && total>0 && <>
+          <span>{allDone ? t('Островок собран!','Stand hazır!') : t(`Выполнено ${count} из ${total}`,`${count}/${total} tamamlandı`)}</span>
+          <progress value={count} max={total} aria-label={t('Готовность к открытию','Açılış hazırlığı')}/>
+        </>}
+        {days!==null && days>=0 && <small>{days===0?t('Открытие по плану сегодня','Planlanan açılış bugün'):t('До открытия · '+days+' дн.','Planlanan açılışa '+days+' gün')}</small>}
+      </div>
       <OpeningIsland site={finished('location')} built={finished('island')}
         chair={chair ? productChecked(chair) : finished('purchase')} staff={finished('team')} ready={allDone}/>
-      <div className="opening-progress"><div className="opening-line"><Heading>{allDone?t('Островок собран!','Stand hazır!'):t('План открытия','Açılış planı')}</Heading>
-        {known&&work.length>0&&<span>{t('Этапы','Aşamalar')} · {work.filter(row=>row.done).length} / {work.length}</span>}
-      </div>
-      <div className="opening-segments">{work.map(row=><span key={row.step.id} data-done={row.done}/>)}</div>
-      {days!==null && days>=0 && <small>{days===0?t('Открытие по плану сегодня','Planlanan açılış bugün'):t('До открытия по плану · '+days+' дн.','Planlanan açılışa '+days+' gün')}</small>}
-      </div>
+      <PlanDate partner={props.partner} project={props.project} />
     </Card>
     {!known && catalog.error && <ErrorState compact error={catalog.error} onRetry={()=>void catalog.retry()}/>}
+    <div className="opening-nav">
+      <Tabs value={view.section} onChange={view.setSection} label={t('Подготовка точки','Şube hazırlığı')} tabs={[
+        {id:'steps',label:t('Весь план','Tüm plan')},
+        {id:'calendar',label:t('Календарь','Takvim')},
+      ]}/>
+    </div>
+    {view.section==='calendar' && <OpeningCalendar {...props}/>}
   </>;
 }

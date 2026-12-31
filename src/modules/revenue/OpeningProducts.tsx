@@ -58,25 +58,32 @@ export function useCatalogProgress(partner:string, project?:Launch | Opening | n
 function ManagerQuestion() {
   const { can } = useSession();
   const { t } = useLocale();
-  return can('kb.read') ? <Link className="link-btn" to="/kb/questions">{t('Написать менеджеру','Yöneticiye yaz')}</Link> : null;
+  return can('kb.read') ? <Link className="link-btn" to="/kb/questions"><MessageCircle size={16} aria-hidden />{t('Написать менеджеру','Yöneticiye yaz')}</Link> : null;
+}
+
+function ProductAmount({item,size}:{item:Product;size?:string}) {
+  const { t,language } = useLocale();
+  if (item.supply_mode==='contractor') return t('Изготовление на заказ','Özel üretim');
+  if (item.supply_mode==='network') return t('Склад сети','Ağ deposu');
+  const amount=openingQuantity(item,size ?? '1',language);
+  if (!amount) return t('Уточнить количество','Miktarı netleştirin');
+  if (size || !item.unit) return amount;
+  return amount + (item.fixed ? t(' на точку',' / şube') : t(' на сотрудника',' / çalışan'));
 }
 
 function ProductInfo({item, size, checked, onCheck, busy, link}: {
   link?: LinkProps;
   item: Product; size?: string; checked?: boolean; onCheck?: (value:boolean)=>void; busy?:boolean;
 }) {
-  const { t, language } = useLocale();
+  const { t } = useLocale();
   const [expanded,setExpanded] = useState(false);
   const panel = useId();
   const contractor = item.supply_mode === 'contractor';
   const network = item.supply_mode === 'network';
   const label = contractor ? t('Готово','Tamamlandı') : t('Заказано / в наличии','Sipariş verildi / hazır');
-  const amount = contractor ? t('Изготовление на заказ','Özel üretim') :
-    network ? t('Склад сети','Ağ deposu') : openingQuantity(item, size ?? '1', language);
   const title = <span className="kit-title">
-    <strong>{onCheck && !link ? label : item.name}</strong>
-    {amount && <span>{amount}{!size && item.unit && (item.fixed ? ' на точку' : ' на сотрудника')}</span>}
-    {!amount && <span>{t('Уточнить количество','Miktarı netleştirin')}</span>}
+    <strong>{item.name}</strong>
+    {(!link || !contractor) && <span><ProductAmount item={item} size={size}/></span>}
   </span>;
   const contacts = contractor ? item.contractor_contacts.split(/\r?\n/)
     .filter(line=>/^WhatsApp\s+\+/i.test(line.trim()))
@@ -89,7 +96,7 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
       {onCheck && <label className="check">
         <input type="checkbox" checked={checked} disabled={busy} onChange={event => onCheck(event.target.checked)}
           aria-label={label + ' · ' + item.name} />
-        {!link && title}
+        {!link && <strong>{label}</strong>}
       </label>}
       {link ? <Link className="kit-toggle" {...link}>
         {!contractor && <span className="kit-status" data-checked={checked}>
@@ -105,28 +112,28 @@ function ProductInfo({item, size, checked, onCheck, busy, link}: {
     </div>
     {!link && <div className="kit-details" id={panel} hidden={!onCheck && !expanded}>
       {chats.map((url,index) =>
-        <a key={url} className="btn btn-primary btn-block kit-whatsapp" href={url} target="_blank" rel="noopener noreferrer">
+        <a key={url} className={`btn btn-block kit-whatsapp${index===0 ? ' btn-primary' : ''}`} href={url} target="_blank" rel="noopener noreferrer">
           <MessageCircle size={18} aria-hidden />
           <span>{t('Написать в WhatsApp','WhatsApp’tan yaz')}{chats.length>1 && ' · '+(index+1)}</span>
         </a>)}
       {contractor && !!stores.length && <strong>{t('Материалы для подрядчика','Yüklenici için dosyalar')}</strong>}
       {!contractor && !network && !item.links.length && <p>{t('Ссылок на магазины пока нет.', 'Henüz mağaza bağlantısı yok.')}</p>}
       {!!stores.length && <div className="kit-links">{stores.map((link,index) =>
-        <a key={index} href={link} target="_blank" rel="noopener noreferrer">
-          {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}
-          <ExternalLink size={14} aria-hidden />
+        <a key={index} href={link} target="_blank" rel="noopener noreferrer"
+          className={onCheck ? `btn btn-block${!chats.length && !contractor && !network && index===0 ? ' btn-primary' : ''}` : undefined}>
+          <span>{onCheck && !contractor && t('Открыть товар · ','Ürünü aç · ')}
+            {hosts[index]}{hosts.filter(h => h === hosts[index]).length > 1 && ' · ' + (index + 1)}</span>
+          <ExternalLink size={16} aria-hidden />
           <span className="sr-only">{contractor ? t('Открыть материал в новой вкладке','Dosyayı yeni sekmede aç') : t('Открыть товар в новой вкладке', 'Ürünü yeni sekmede aç')}</span>
         </a>)}</div>}
-      {contractor && <strong>{t('Как заказать','Nasıl sipariş verilir')}</strong>}
-      {item.description && <p>{item.description}</p>}
-      {network && onCheck && <FilmOrderGuide />}
-      {contractor && item.contractor_contacts && <>
-        <strong>{t('Контакты подрядчика','Yüklenici iletişim bilgileri')}</strong>
+      {contractor && item.description && <strong>{t('Как заказать','Nasıl sipariş verilir')}</strong>}
+      {network && onCheck ? <FilmOrderGuide description={item.description} /> : item.description && <p>{item.description}</p>}
+      {contractor && item.contractor_contacts && <details className="kit-help" open={!chats.length}>
+        <summary>{t('Контакты подрядчика','Yüklenici iletişim bilgileri')}<ChevronDown size={18} aria-hidden /></summary>
         <p>{item.contractor_contacts}</p>
-      </>}
+      </details>}
       {contractor && onCheck && !item.contractor_contacts && !chats.length &&
         <p>{t('Контакты можно запросить у менеджера.', 'İletişim bilgilerini yöneticinizden isteyebilirsiniz.')}</p>}
-      {(contractor || network) && onCheck && <ManagerQuestion />}
     </div>}
   </div>;
 }
@@ -178,14 +185,17 @@ export function ProjectContractors({partner,project,preview=false,pages,stageTit
       if (!item) return <p role="status">{t('Карточка недоступна.', 'Kart kullanılamıyor.')}</p>;
       const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : '';
       return <>
-        <PageHeader title={item.name} sub={[stageTitle ?? t('Проект и монтаж','Proje ve montaj'),point].filter(Boolean).join(' · ')} />
+        <PageHeader title={item.name} sub={point || undefined} />
         <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} preview={false} /></Card>
+        <ManagerQuestion />
       </>;
     }}</DataState>
   </div>;
   return <DataState query={query}>{({contractors}) => contractors.length ? (
     <section className="kit kit-group kit-contractors">
-      <h4>{t('Подрядчики','Yükleniciler')}</h4>
+      <h4>{t('Подрядчики','Yükleniciler')}
+        {pages && <span>{progressOf(contractors).ready}{t(' из ','/')}{contractors.length}</span>}
+      </h4>
       {contractors.map(item => <ProductRow key={item.id} item={item} scope={scope} preview={preview} link={pages?.link(item.id,'island')} />)}
     </section>
   ) : null}</DataState>;
@@ -256,10 +266,11 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
       const item = catalog.items.find(row => row.id === pages.product);
       if (!item || (pages.category && (item.category_id ?? 'other') !== pages.category))
         return <p role="status">{t('Товара больше нет в этом списке.', 'Ürün artık bu listede değil.')}</p>;
-      const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : t('Подготовка к открытию','Açılışa hazırlık');
+      const point = 'id' in project ? [project.city,project.place].filter(Boolean).join(' · ') : '';
       return <>
-        <PageHeader title={item.name} sub={point} />
+        <PageHeader title={item.name} sub={<><ProductAmount item={item} size={size}/>{point && ' · '+point}</>} />
         <Card className="kit-item"><ProductRow key={item.id} item={item} scope={scope} size={size} preview={false} /></Card>
+        {item.supply_mode==='network' && <ManagerQuestion />}
       </>;
     }}</DataState>
   </div>;
@@ -269,8 +280,8 @@ export function OpeningProducts({partner,project,preview=false,pages}: ProductsP
     <DataState query={query}>{catalog => {
       if (!catalog.items.length) return <p>{t('Менеджер ещё не добавил товары для закупки.', 'Yönetici henüz ürün eklemedi.')}</p>;
       return <>
-        {(preview || pages?.step) && progress(catalog.items)}
-        {pages ? <div className="kit-list">{groupProducts(catalog).flatMap(group=>group.rows).map(item =>
+        {preview && progress(catalog.items)}
+        {pages ? <div className="kit-list">{progress(catalog.items)}{groupProducts(catalog).flatMap(group=>group.rows).map(item =>
           <ProductRow key={item.id} item={item} scope={scope} size={size} preview={false} link={pages.link(item.id,'purchase')} />
         )}</div> : groupProducts(catalog).map(({category,rows}) => {
           const id = category?.id ?? 'other';

@@ -1,4 +1,4 @@
-import { Bell, ExternalLink, MousePointer2, ShoppingCart, UserRound } from 'lucide-react';
+import { Bell, ChevronDown, ExternalLink, MousePointer2, ShoppingCart, UserRound } from 'lucide-react';
 import { Link } from 'react-router';
 import { workspaceAccess, workspaceRole } from '../../app/nav';
 import { useLocale } from '../../platform/locale';
@@ -29,23 +29,26 @@ function OrderPicture({header=false}: {header?:boolean}) {
   </svg>;
 }
 
-export function FilmOrderGuide() {
+export function FilmOrderGuide({description}:{description:string}) {
   const session = useSession();
   const { readOnly } = useOwnPartnerLifecycle();
   const { t } = useLocale();
   if (readOnly || !workspaceAccess(workspaceRole(session),session.can).order) {
-    return <p>{t('Если заказ недоступен, обратитесь к менеджеру по франшизе.','Sipariş veremiyorsanız franchise yöneticinize başvurun.')}</p>;
+    return <>{description && <p>{description}</p>}<p>{t('Если заказ недоступен, обратитесь к менеджеру по франшизе.','Sipariş veremiyorsanız franchise yöneticinize başvurun.')}</p></>;
   }
   return <section className="film-guide">
     <Link className="btn btn-primary btn-block" to="/order"><ShoppingCart size={18} aria-hidden />
       {t('Перейти к заказу','Siparişe git')}
     </Link>
-    <h3>{t('Как заказать через приложение','Uygulamadan nasıl sipariş verilir?')}</h3>
-    <ol>
-      <li><OrderPicture header /><span>{t('Нажмите на корзину вверху, рядом с колокольчиком.','Üstteki zilin yanındaki sepete dokunun.')}</span></li>
-      <li><OrderPicture /><span>{t('В разделе «Заказ» нажмите «Открыть заказ».','«Sipariş» bölümünde «Sipariş ekranını aç» seçeneğine dokunun.')}</span></li>
-    </ol>
-    <p>{t('При первом входе подтвердите переход. В МойСклад выберите плёнки и оформите заказ.','İlk girişte geçişi onaylayın. MoySklad’da filmleri seçip siparişinizi tamamlayın.')}</p>
-    <p>{t('Если кнопки нет, попросите менеджера подключить ваш магазин.','Düğme yoksa yöneticinizden mağazanızı bağlamasını isteyin.')}</p>
+    {description && <p>{description}</p>}
+    <details className="kit-help">
+      <summary>{t('Как заказать','Nasıl sipariş verilir')}<ChevronDown size={18} aria-hidden /></summary>
+      <ol>
+        <li><OrderPicture header /><span>{t('1. Нажмите на корзину рядом с колокольчиком.','1. Zilin yanındaki sepete dokunun.')}</span></li>
+        <li><OrderPicture /><span>{t('2. Нажмите «Открыть заказ».','2. «Sipariş ekranını aç» seçeneğine dokunun.')}</span></li>
+      </ol>
+      <p>{t('При первом входе подтвердите переход. В МойСклад выберите плёнки и оформите заказ.','İlk girişte geçişi onaylayın. MoySklad’da filmleri seçip siparişinizi tamamlayın.')}</p>
+      <p>{t('Если кнопки нет, попросите менеджера подключить ваш магазин.','Düğme yoksa yöneticinizden mağazanızı bağlamasını isteyin.')}</p>
+    </details>
   </section>;
 }

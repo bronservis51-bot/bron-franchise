@@ -51,6 +51,13 @@ const kit = qaParams.has('kit') ? [
     links: ['https://shop.example.invalid/item', 'https://market.example.invalid/item', 'https://wa.me/12025550142'], revision: 1, archived: false, state:'needed', state_revision:0 },
   { id: 'cloth', category_id:'supplies' as string|null, sort_order:1, name:'Салфетки', description:'Для ухода за рабочей поверхностью.', quantity:'2', unit:'pack', fixed:true, links:['https://shop.example.invalid/cloth'], revision:1, archived:false, state:'ready', state_revision:1 },
 ] : [];
+const contractors = qaParams.has('contractors') && kit.length ? [
+  {...kit[0],id:'furniture',name:'Мебель',category_id:null,unit:null,quantity:'',supply_mode:'contractor',
+    description:'Выберите своего проектировщика или обратитесь к партнёру сети. До изготовления согласуйте проект с менеджером.',
+    links:[],contractor_contacts:'Студия мебели\nWhatsApp +1 (202) 555-0142'},
+  {...kit[0],id:'sign',name:'Реклама',category_id:null,unit:null,quantity:'',supply_mode:'contractor',
+    description:'Обсудите размеры и расположение вывески.',links:[],contractor_contacts:qaParams.has('long')?'НазваниеСтудии'.repeat(10):''},
+] : [];
 if (qaParams.has('groups') && kit.length) kit.push(
   {...kit[0],id:'measure',sort_order:2,unit:'piece',name:'Рулетка',description:'Для замеров.',state:'ready'},
   {...kit[1],id:'lamp',category_id:'equipment',name:'Настольная лампа',unit:'piece',quantity:'1',description:'Для освещения рабочего места.',state:'needed'},
@@ -185,7 +192,7 @@ window.fetch = async (input, init) => {
       location_id:null,proposed:o.plan.proposed,agreed:o.plan.agreed})));
     if (name === 'opening_outline') return Response.json({steps:null,revision:'0'});
     if (name === 'opening_catalog') return Response.json({
-      contractors:[],items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner)
+      contractors,items:kit.filter(i => !i.archived || !JSON.parse(String(init?.body)).p_partner)
         .map(i=>qaParams.has('films') && i.id==='lamp' ? {...i,id:'films',name:'Плёнки',supply_mode:'network',
           quantity:'',unit:null,links:[],description:'Плёнки доставляем с нашего склада. Согласуйте с менеджером ассортимент и количество для открытия.'} : i),
       categories:kitGroups,
@@ -228,7 +235,7 @@ window.fetch = async (input, init) => {
     }
     if (name === 'opening_product_mark') {
       const b = JSON.parse(String(init?.body));
-      const i = kit.find(i => i.id === b.p_product)!;
+      const i = [...kit,...contractors].find(i => i.id === b.p_product || (b.p_product==='films' && i.id==='lamp'))!;
       i.state = b.p_state;
       i.state_revision++;
       return Response.json(null);
