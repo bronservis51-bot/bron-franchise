@@ -137,7 +137,8 @@ export function PayExample({ currency, policy, previous, traineePolicy, automati
           <thead role="rowgroup"><tr role="row">{tierColumns.map(label =>
             <th key={label} role="columnheader" scope="col">{label}</th>)}</tr></thead>
           <tbody role="rowgroup">{tierPolicy.tiers.map((tier, i) => {
-            const values = [formatMoneyShort(tier.from_minor, currency, locale), guaranteeCoversTier(tierPolicy, i) ? t('Гарантия', 'Garanti') : pctBp(tier.rate_bp), formatMoneyShort(tier.bonus_minor, currency, locale)];
+            const values = [formatMoneyShort(tier.from_minor, currency, locale), guaranteeCoversTier(tierPolicy, i)
+              ? <>{t('Гарантия', 'Garanti')} <span className="faint">({pctBp(tier.rate_bp)})</span></> : pctBp(tier.rate_bp), formatMoneyShort(tier.bonus_minor, currency, locale)];
             return <tr key={tier.from_minor} role="row">{values.map((value, index) => <td key={tierColumns[index]} role="cell">
               <span className="pay-preview-label" aria-hidden="true">{tierColumns[index]}</span>
               <span className="pay-preview-value">{value}</span>

@@ -33,7 +33,7 @@ export function ManualPayFields({ draft, currency }: { draft: ReturnType<typeof 
 
 export function useAutomaticPayDraft(locationId: string | undefined, currency: string, localFloor?: string) {
   const [acceptedStarter, setAcceptedStarter] = useState<PayPolicy>();
-  type Quote = { sample_days: number; policy: PayPolicy | null };
+  type Quote = { sample_days: number; third_tier_minor?: number | null; policy: PayPolicy | null };
   const quote = useQuery({
     queryKey: ['automatic-pay-preview', locationId, localFloor], enabled: Boolean(locationId),
     queryFn: () => localFloor
@@ -61,10 +61,14 @@ export function AutomaticPayDraftPreview({ draft, unchanged, previous }: { draft
       ? t('Ступени совпадают с действующими. Сохранять повторно не нужно.', 'Kademeler değişmedi. Tekrar kaydetmeniz gerekmez.')
       : t('Ступени изменились. Проверьте их перед сохранением.', 'Kademeler değişti. Kaydetmeden önce kontrol edin.')}</strong></p>}
     <p className="pay-help">{draft.starter
-      ? t(`Стартовая шкала рассчитана на ${reference} в месяц. Отчётных дней — ${data.sample_days} из 15. Для расчёта по кассе нужны 15 завершённых отчётных дней и положительная выручка.`, `Başlangıç ölçeği ayda ${reference} içindir. Bildirilen gün sayısı ${data.sample_days}/15. En az 15 tamamlanmış gün ve pozitif ciro gerekir.`)
-      : t(`Расчёт по кассе за последние ${data.sample_days} завершённых дней с отчётом.`, `Son ${data.sample_days} raporlu gün kullanıldı.`)}</p>
-    {!draft.starter && <p className="pay-help">{t('Для каждого состава смены выбрана ближайшая по кассе шкала сети.',
-      'Her ekip büyüklüğü için ciroya en yakın ağ kademeleri seçildi.')}</p>}
+      ? t(`Стартовая шкала для ${reference} в месяц. Отчётных дней — ${data.sample_days} из 15.`,
+        `Başlangıç ölçeği ayda ${reference} içindir. Raporlanan gün sayısı ${data.sample_days}/15.`)
+      : t(`Расчёт за последние ${data.sample_days} завершённых дней с отчётом.`, `Son ${data.sample_days} raporlu gün kullanıldı.`)}</p>
+    {data.third_tier_minor != null && <p className="pay-help">{draft.starter
+      ? t('Дневной ориентир — 1/30 месячной кассы.', 'Günlük hedef, aylık cironun 30’a bölünmesiyle hesaplanır.')
+      : t('Ориентир на день — средняя касса, включая дни без продаж.', 'Günlük hedef, satışsız günler dahil ortalama cirodur.')}
+      {' '}{t('Третья ступень для любого состава начинается с', 'Her ekip için üçüncü kademe başlangıcı')}{' '}
+      <strong>{formatMoneyShort(data.third_tier_minor, currency, locale)}</strong>.</p>}
     <PayExample key={draft.locationId} currency={currency} policy={draft.policy} previous={unchanged ? null : previous} automaticMode />
     {draft.starter && !unchanged && <Checkbox label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')}
       hint={t('Сохранить стартовую шкалу до первого автоматического пересчёта по кассе.',

@@ -188,7 +188,11 @@ try {
       counts_as_exit: true, can_correct: true, revision: 4,
     };
     const starterPolicy = { ...initialAutomatic, name: 'Автоматический расчёт', floor_minor: authoring === 'same-auto' ? 100000 : 120000,
-      automatic: { ...initialAutomatic.automatic, source: 'starter' } };
+      automatic: { ...initialAutomatic.automatic, source: 'starter',
+        ...(authoring === 'recalculate-auto' && {staffing: {2: [
+          {from_minor:0,rate_bp:600,bonus_minor:0},{from_minor:388889,rate_bp:700,bonus_minor:0},
+          {from_minor:500000,rate_bp:800,bonus_minor:0},{from_minor:611111,rate_bp:900,bonus_minor:0}
+        ]}}) } };
     const changedFixed = { ...named, rate_bp: 0 };
     const quotes = [];
     const legacyCalls = [];
@@ -208,7 +212,7 @@ try {
       }
       if (rpc === 'automatic_pay_preview' || rpc === 'automatic_pay_local_preview') {
         quotes.push(JSON.parse(init.body).p_location);
-        return app.Response.json({ sample_days: 5, policy: starterPolicy });
+        return app.Response.json({ sample_days: 12, third_tier_minor: authoring === 'recalculate-auto' ? 500000 : null, policy: starterPolicy });
       }
       if (rpc === 'staff_payroll_recalculation_preview') {
         const body = JSON.parse(init.body);
@@ -446,6 +450,8 @@ try {
             check(quotes.join() === point && !field('Торговая точка', pointDialog), 'Автоматическая схема рассчитана для произвольной точки');
             check(button('Сохранить', pointDialog).disabled, 'Стартовые ступени можно назначить без подтверждения');
             if (authoring === 'recalculate-auto') {
+              fill(field('Сотрудников в примере',pointDialog), '2');
+              await until(() => pointDialog.innerText.includes('Третья ступень') && pointDialog.innerText.replace(/\s/g,'').includes('5000₽'), 'Не показан ориентир третьей ступени');
               await until(() => pointDialog.querySelectorAll('.pay-result strong').length === 2 &&
                 pointDialog.innerText.includes('Сейчас') && pointDialog.innerText.includes('После пересчёта'),
                 'Не видно сравнения при той же кассе');
