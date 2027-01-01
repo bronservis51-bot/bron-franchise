@@ -40,7 +40,7 @@ try {
   const point = 'qa-location', otherPoint = 'qa-location-rotation';
   const named = { name: 'Основная схема точки', mode: 'legacy', fee_minor: 120000, rate_bp: 500 };
   const initialAutomatic = { name: 'Ранее назначенный автоматический расчёт', floor_minor: 100000,
-    tiers: [{ from_minor: 0, rate_bp: 1500, bonus_minor: 0 }], automatic: { currency: 'RUB', location_id: point, staffing: {}, source: 'history' } };
+    tiers: [{ from_minor: 0, rate_bp: 1500, bonus_minor: 0 }], automatic: { currency: 'RUB', location_id: point, staffing: {2: [{from_minor: 0, rate_bp: 600, bonus_minor: 0}, {from_minor: 3500000, rate_bp: 700, bonus_minor: 0}]}, source: 'history' } };
   if (worker) {
     const oldHome = options.has('legacy-home');
     const missingPolicy = { point_pay_error: 'missing_scheme' };
@@ -188,7 +188,11 @@ try {
       counts_as_exit: true, can_correct: true, revision: 4,
     };
     const starterPolicy = { ...initialAutomatic, name: 'Автоматический расчёт', floor_minor: authoring === 'same-auto' ? 100000 : 120000,
-      automatic: { ...initialAutomatic.automatic, source: 'starter' } };
+      automatic: { ...initialAutomatic.automatic, source: 'starter',
+        ...(authoring === 'recalculate-auto' && {staffing: {2: [
+          {from_minor:0,rate_bp:600,bonus_minor:0},{from_minor:388889,rate_bp:700,bonus_minor:0},
+          {from_minor:500000,rate_bp:800,bonus_minor:0},{from_minor:611111,rate_bp:900,bonus_minor:0}
+        ]}}) } };
     const changedFixed = { ...named, rate_bp: 0 };
     const quotes = [];
     const legacyCalls = [];
@@ -208,7 +212,7 @@ try {
       }
       if (rpc === 'automatic_pay_preview' || rpc === 'automatic_pay_local_preview') {
         quotes.push(JSON.parse(init.body).p_location);
-        return app.Response.json({ sample_days: 5, policy: starterPolicy });
+        return app.Response.json({ sample_days: 12, third_tier_minor: authoring === 'recalculate-auto' ? 500000 : null, policy: starterPolicy });
       }
       if (rpc === 'staff_payroll_recalculation_preview') {
         const body = JSON.parse(init.body);
@@ -253,10 +257,11 @@ try {
       if (rpc === 'staff_list') {
         const [sample] = await response.json();
         if (report) return app.Response.json([{ ...sample, can_manage: true, month_shifts: 2, month_earned_minor: payrollWrite ? 145000 : 120000,
-          month_revenue_minor: 30000, shifts: [shift, { ...shift, id: 'qa-paid-shift', location_name: 'Первый островок',
+          month_revenue_minor: 30000, shifts: [shift, { ...shift, id: 'qa-review', location_name: 'Точка со сверкой', pay_pending_reason: null,
+            pay_statement: { pending_review: true, mode: null, corrections: [] } }, { ...shift, id: 'qa-paid-shift', location_name: 'Первый островок',
             earned_minor: payrollWrite ? 145000 : 120000, pay_pending_reason: null, pay_statement: {
               currency: 'RUB', mode: 'tiers', effective_from: '2026-12-01', basis_minor: 15000,
-              rate_bp: 1800, base_pay_minor: 100000, bonus_minor: 45000, corrections: payrollWrite ? [{ at: '2026-12-05T13:00:00Z',
+              rate_bp: 1800, base_pay_minor: 100000, bonus_minor: 45000, confirmation: {at:'2026-12-03T10:00:00Z',automatic:false}, corrections: payrollWrite ? [{ at: '2026-12-05T13:00:00Z',
                 before_minor: 120000, after_minor: 145000, prior_payment: true, reason: payrollWrite.p_reason, author: 'Руководитель' }] : [],
             } }] }]);
         return app.Response.json([{ ...sample, can_manage: !supervisor, can_edit_pay: true }]);
@@ -278,7 +283,10 @@ try {
       check(doc.body.innerText.includes('Начислено по рассчитанным сменам') && doc.body.innerText.includes('Смены без схемы оплаты: 1'),
         'Неполная месячная сумма не отличается от окончательной');
       const pendingRow = [...details.querySelectorAll('li')].find(item => item.innerText.includes('Второй островок'));
-      check(pendingRow && button('Исправить смену', pendingRow), 'Смену без схемы нельзя исправить');
+      check(pendingRow && pendingRow.querySelector('button[aria-label^="Исправить смену"] svg'), 'Смену без схемы нельзя исправить');
+      check(details.innerText.includes('Ожидает сверки кассы и состава'), 'Нет причины ожидания');
+      details.querySelector('.payroll-terms summary').click();
+      check(details.innerText.includes('Начислено после сверки кассы и состава') && details.innerText.includes('13:00'), 'Нет времени сверки в часовом поясе точки');
       if (recalculation) {
         (await until(() => button('Пересчитать закрытые смены'), 'Нет действия перерасчёта')).click();
         const dialog = await until(openDialog, 'Нет окна перерасчёта');
@@ -319,11 +327,11 @@ try {
       pointButton.click();
       const pointDialog = await until(openDialog, 'Нет редактора оплаты точки');
       const method = field('Схема оплаты', pointDialog);
-      check(method && pointDialog.querySelectorAll('select').length === 1 &&
+      check(method && pointDialog.querySelectorAll('select').length === (initialMode === 'automatic' ? 2 : 1) &&
         JSON.stringify([...method.options].filter(option => option.value).map(option => option.textContent)) === JSON.stringify(Object.values(labels)),
         'В редакторе точки нет одного поля «Схема оплаты» с четырьмя способами расчёта');
       const start = field('Действует с', pointDialog).closest('.date-entry').querySelector('input[type=date]');
-      check(method.value === initialMode && start.value === '' && button('Сохранить', pointDialog).disabled,
+      check(method.value === initialMode && start.value === '' && (prior ? button('Готово', pointDialog) && !button('Сохранить', pointDialog) : button('Сохранить', pointDialog).disabled),
         'Неверный исходный режим, полю даты назначено значение или неизменённую схему можно сохранить');
       check(!pointDialog.innerText.includes('По умолчанию'), 'Редактор подменяет дату действующих условий сегодняшней датой');
       check(!field('Название схемы', pointDialog) && !quotes.length, 'Редактор запросил название шаблона или пересчитал действующую схему');
@@ -339,7 +347,7 @@ try {
           && pointRow.innerText.includes('Запланировано с 24.12.2026 · Новые условия'), 'Скрыты новые условия или возврат к прежним');
         fill(start, '2026-12-16');
         await until(() => pointDialog.innerText.includes('На выбранную дату уже действуют эти условия.')
-          && button('Сохранить', pointDialog)?.disabled, 'Сохранение тех же условий создало бы лишнюю версию');
+          && button('Готово', pointDialog) && !button('Сохранить', pointDialog), 'Сохранение тех же условий создало бы лишнюю версию');
         if (activeDuplicate) {
           const guarantee = field('Гарантия за смену', pointDialog);
           fill(guarantee, '1100');
@@ -397,8 +405,13 @@ try {
       } else if (authoring === 'same-auto') {
         button('Пересчитать по данным точки', pointDialog).click();
         await until(() => pointDialog.innerText.includes('Ступени совпадают с действующими'), 'Нет результата повторного расчёта');
-        check(button('Сохранить',pointDialog).disabled && !field('Применить стартовые ступени', pointDialog),
+        fill(field('Сотрудников в примере',pointDialog), '2');
+        await until(() => pointDialog.innerText.replace(/\s/g,'').includes('16666,75'), 'Нет порога превышения гарантии для двух сотрудников');
+        fill(start, today);
+        check(!button('Сохранить',pointDialog) && !field('Применить стартовые ступени', pointDialog),
           'Совпадающую схему предложено сохранить повторно');
+        button('Готово',pointDialog).click();
+        await until(() => !openDialog(), 'Совпадающая схема требует подтверждения отмены');
         check(!writes.length && quotes.length === 1,'Лишняя запись или запрос расчёта');
       } else if (authoring === 'foreign') {
         check(!method.querySelector('[value="automatic"]').disabled, 'Автоматическая схема недоступна для лиры');
@@ -437,6 +450,8 @@ try {
             check(quotes.join() === point && !field('Торговая точка', pointDialog), 'Автоматическая схема рассчитана для произвольной точки');
             check(button('Сохранить', pointDialog).disabled, 'Стартовые ступени можно назначить без подтверждения');
             if (authoring === 'recalculate-auto') {
+              fill(field('Сотрудников в примере',pointDialog), '2');
+              await until(() => pointDialog.innerText.includes('Третья ступень') && pointDialog.innerText.replace(/\s/g,'').includes('5000₽'), 'Не показан ориентир третьей ступени');
               await until(() => pointDialog.querySelectorAll('.pay-result strong').length === 2 &&
                 pointDialog.innerText.includes('Сейчас') && pointDialog.innerText.includes('После пересчёта'),
                 'Не видно сравнения при той же кассе');

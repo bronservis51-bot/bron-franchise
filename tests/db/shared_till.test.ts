@@ -44,7 +44,7 @@ it('3.1, 3.4 allows either person to report, keeps one sale and shows each perso
   await db.expectError(owner,'select public.staff_shift_correct($1,100,0,$2,$3,$4)','version-conflict',
     [id,revision,'Попытка повторного ввода',crypto.randomUUID()]);
   for (const email of [first,second]) {
-    expect(await home(email,point)).toMatchObject({till_reported:true,till_estimate_minor:120000,
+    expect(await home(email,point)).toMatchObject({till_reported:true,till_estimate_minor:260000,
       my_today:{shared_till:email===first,earned_minor:null}});
   }
   expect(await db.admin('select total_minor from public.daily_revenue where location_id=$1',[point])).toEqual([{total_minor:2000000}]);
@@ -52,13 +52,16 @@ it('3.1, 3.4 allows either person to report, keeps one sale and shows each perso
   await db.expectError(second,submit,'period-locked',[point,yesterday,0,crypto.randomUUID()]);
 });
 
-it('3.4.1 starts at 150k and previews history at 15 different completed reporting days',async()=>{
+it('3.4.5 starts at 150k and previews history at 15 different completed reporting days',async()=>{
   const point=await openPoint('Открытие');
-  const preview=async()=> (await db.as<{q:{sample_days:number;policy:{tiers:{from_minor:number}[]}}}>(owner,
+  const preview=async()=> (await db.as<{q:{sample_days:number;third_tier_minor:number;policy:{tiers:{from_minor:number}[];automatic:{staffing:Record<string,{from_minor:number}[]>}}}}>(owner,
     'select public.automatic_pay_preview($1) q',[point]))[0].q;
   const start=await preview();
   expect(start).toMatchObject({sample_days:0,reference_month_minor:15000000,policy:{automatic:{source:'starter'},floor_minor:100000}});
-  expect(start.policy.tiers.map(t=>t.from_minor)).toEqual([0,600000,800000,1100000,1400000,1700000,2100000]);
+  expect(start.policy.tiers.map(t=>t.from_minor)).toEqual([0,375000,500000,687500,875000,1062500,1312500]);
+  expect(start.third_tier_minor).toBe(500000);
+  expect(start.policy.automatic.staffing['2'].map(t=>t.from_minor)).toEqual([0,388889,500000,611111,722222,833333,944444]);
+  expect(start.policy.automatic.staffing['3'][2].from_minor).toBe(500000);
   expect(await db.admin('select policy from app_private.location_pay_policy_version where location_id=$1',[point])).toEqual([{policy:start.policy}]);
   const report=(a:number,b:number)=>db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor,card_minor)
     select $1,$2,$3::date-i,'RUB',1200000+i*50000,0 from generate_series($4::integer,$5::integer) i`,[point,partner,today,a,b]);
@@ -67,10 +70,15 @@ it('3.4.1 starts at 150k and previews history at 15 different completed reportin
   await report(15,15);
   const quote=await preview();
   expect(quote).toMatchObject({sample_days:15,policy:{automatic:{source:'history'}}});
-  expect(quote.policy.tiers[1]).toMatchObject({from_minor:800000,rate_bp:1700});
+  expect(quote.third_tier_minor).toBe(1600000);
+  for(const tiers of [quote.policy.tiers,...Object.values(quote.policy.automatic.staffing)]) {
+    expect(tiers[2].from_minor).toBe(1600000);
+    expect(tiers[3].from_minor).toBeGreaterThan(1600000);
+  }
+  expect(quote.policy.tiers[1]).toMatchObject({from_minor:1280000,rate_bp:1700});
   expect(quote.policy).toMatchObject({automatic:{staffing:{
-    '2':expect.arrayContaining([{from_minor:3300000,rate_bp:1400,bonus_minor:40000}]),
-    '3':expect.arrayContaining([{from_minor:5000000,rate_bp:800,bonus_minor:0}]),
+    '2':expect.arrayContaining([{from_minor:2933333,rate_bp:1400,bonus_minor:40000}]),
+    '3':expect.arrayContaining([{from_minor:1777778,rate_bp:800,bonus_minor:0}]),
   }}});
   await report(0,0);
   expect(await preview()).toEqual(quote);
@@ -137,7 +145,7 @@ it('3.4.1 never revises a history ladder again, even after 90 days, and preserve
   const [{q}]=await db.as<{q:{sample_days:number;policy:unknown}}>(owner,'select public.automatic_pay_preview($1) q',[point]);
   expect(q.sample_days).toBe(15);
   expect(q.policy).toMatchObject({automatic:{staffing:{
-    '2':expect.arrayContaining([{from_minor:8500000,rate_bp:1100,bonus_minor:40000}]),
+    '2':expect.arrayContaining([{from_minor:11333333,rate_bp:1100,bonus_minor:40000}]),
     '3':expect.arrayContaining([{from_minor:5000000,rate_bp:550,bonus_minor:0}]),
   }}});
   expect(await versions()).toHaveLength(1);
@@ -218,7 +226,7 @@ it('3.1, 3.4 closes three shifts once, disputes and corrects attendance without 
   await db.expectError(a.email,teamSubmit,'idempotency-conflict',args.with(4,[b.id]));
   await db.expectError(b.email,teamSubmit,'version-conflict',args.with(4,[a.id]).with(5,crypto.randomUUID()));
   await db.expectError(d.email,submit,'version-conflict',[point,today,0,crypto.randomUUID()]);
-  expect(await home(b.email,point)).toMatchObject({my_today:{shared_till:true,earned_minor:275000},team_days:[{count:3,amount:275000}]});
+  expect(await home(b.email,point)).toMatchObject({my_today:{shared_till:true,earned_minor:435000},team_days:[{count:3,amount:435000}]});
   expect(await home(d.email,point)).toMatchObject({team_days:[{included:false,names:null,amount:null}]});
   const notices='select public.notifications_list() feed';
   const [{feed}]=await db.as<{feed:{team_notices:{id:string;unread:boolean}[]}}>(b.email,notices);
@@ -237,11 +245,11 @@ it('3.1, 3.4 closes three shifts once, disputes and corrects attendance without 
   await db.as(owner,resolve,change);
   await db.as(owner,resolve,change);
   expect(await home(c.email,point)).toMatchObject({my_today:null,team_days:[{removed:true}]});
-  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:400000}});
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:590000}});
   expect(await db.admin('select total_minor from public.daily_revenue where location_id=$1',[point])).toEqual([{total_minor:5000000}]);
   const [cashier]=await db.admin<{id:string;revision:number}>('select id,revision from work_shift where location_id=$1 and not shared_till',[point]);
   await db.as(a.email,'select public.shift_close_versioned($1,3000000,0,$2,$3)',[cashier.id,cashier.revision,crypto.randomUUID()]);
-  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:180000}});
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:370000}});
 });
 it('3.1, 3.4 explicit solo, missing teammate claim, manual review and access checks',async()=>{
   const {point,people:[a,b,c,d]}=await teamPoint('solo');
@@ -260,8 +268,8 @@ it('3.1, 3.4 explicit solo, missing teammate claim, manual review and access che
   await db.expectError(owner,'select public.automatic_pay_confirm($1,$2,$3,$4,$5)','version-conflict',
     [point,today,claim.version,[a.id],'Проверено']);
   await db.as(owner,resolve,[point,today,claim.revision,claim.version,[b.id],'Забыли коллегу',crypto.randomUUID()]);
-  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:120000,shared_till:true}});
-  expect(await home(a.email,point)).toMatchObject({my_today:{earned_minor:120000}});
+  expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:260000,shared_till:true}});
+  expect(await home(a.email,point)).toMatchObject({my_today:{earned_minor:260000}});
 });
 
 it('3.1 revoked session, unsupported roster, duplicate cash deletion and period boundaries', async()=>{
@@ -280,4 +288,49 @@ it('3.1 revoked session, unsupported roster, duplicate cash deletion and period 
   expect(await home(b.email,point)).toMatchObject({my_today:{earned_minor:100000}});
   await db.as(c.email,teamSubmit,[point,yesterday,3500000,0,[a.id],crypto.randomUUID()]);
   expect(await home(a.email,point)).toMatchObject({my_yesterday:{earned_minor:null,shared_till:true}});
+});
+
+it('3.1.1, 3.4 distinguishes a recorded till from a confirmed wage and retains the initial confirmation method',async()=>{
+  for (const automatic of [false,true]) {
+    const {point,people:[a,b]}=await teamPoint(automatic ? 'instant' : 'verify');
+    if (automatic) await db.as(owner,enable,[point]);
+    const receipt=[point,today,2000000,0,[b.id],crypto.randomUUID()];
+    await db.as(a.email,teamSubmit,receipt);
+    const shift=async()=> (await db.as<{row: {pay_statement: {confirmation: unknown}}}>(owner,
+      `select s->'shifts'->0 as row from jsonb_array_elements(public.staff_list($1,$2)) s
+        where s->>'user_id'=$3`,[partner,today,a.id]))[0].row;
+    if (!automatic) {
+      expect(await shift()).toMatchObject({total_minor:2000000,earned_minor:null,
+        pay_statement:{pending_review:true,confirmation:null}});
+      const day=await ownerDay(point);
+      await db.as(owner,'select public.automatic_pay_confirm($1,$2,$3,$4,$5)',
+        [point,today,day.version,[a.id,b.id],'Касса проверена']);
+    }
+    const paid=await shift();
+    expect(paid).toMatchObject({total_minor:2000000,earned_minor:260000,pay_statement:{pending_review:false}});
+    expect(paid.pay_statement.confirmation).toEqual({automatic,at:expect.any(String)});
+    await db.as(a.email,teamSubmit,receipt);
+    expect(await shift()).toEqual(paid);
+    await db.expectError(a.email,'select public.staff_list($1,$2)','forbidden',[partner,today]);
+  }
+});
+
+it('3.4.5 uses the mean including reported zeros and keeps all three ladders valid at the boundaries',async()=>{
+  const point=await openPoint('Среднее за день');
+  await db.admin(`insert into public.daily_revenue(location_id,partner_id,day,currency,cash_minor,card_minor)
+    select $1,$2,$3::date-i,'RUB',0,0 from generate_series(1,15) i`,[point,partner,today]);
+  const check=async(amount:number,third:number,source:string)=>{
+    await db.admin('update public.daily_revenue set cash_minor=$2 where location_id=$1 and day=$3',[point,amount,yesterday]);
+    const [row]=await db.admin(`select q->'third_tier_minor' as anchor,q#>>'{policy,automatic,source}' as source,
+      app_private.staff_custom_pay_validate(q->'policy'),
+      array(select (app_private.automatic_pay_for_staff(q->'policy',n)#>>'{tiers,2,from_minor}')::bigint
+        from generate_series(1,3) n) tiers
+      from public.location l cross join lateral app_private.point_pay_quote(l,$2::date) q where l.id=$1`,[point,today]);
+    expect(row).toMatchObject({anchor:third,source,tiers:[third,third,third]});
+  };
+  await check(0,500000,'starter');
+  await check(4500008,300001,'history');
+  await check(1,2,'history');
+  await db.admin('update public.daily_revenue set cash_minor=100000000000 where location_id=$1',[point]);
+  await check(100000000000,99999999995,'history');
 });

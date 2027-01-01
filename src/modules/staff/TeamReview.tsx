@@ -41,7 +41,12 @@ export function TeamReview({partner,month,userId}: {partner:string; month:string
       return <div key={point.id} className="shift-team-review">
         <strong>{point.name}</strong>
         <Checkbox checked={point.automatic} onChange={() => setDialog({point})}
-          label={t('Подтверждать начисления автоматически', 'Kazançları otomatik onayla')} />
+          label={t('Подтверждать начисления автоматически', 'Kazançları otomatik onayla')}
+          hint={point.automatic
+            ? t('По автоматической шкале новые отчёты за сегодня принимаются без вашей сверки. Прошлые дни и расхождения нужно проверить.',
+              'Otomatik planda bugünkü yeni raporlar incelemeden onaylanır. Geçmiş günler ve farklar kontrol gerektirir.')
+            : t('Для общей смены с автоматической шкалой вы проверяете кассу и состав. Включите, чтобы сразу начислять по отчёту за сегодня. Деньги не переводятся.',
+              'Otomatik planda ortak vardiyanın cirosunu ve ekibini siz kontrol edersiniz. Bugünkü raporla doğrudan hesaplamak için açın. Para aktarılmaz.')} />
         {point.days.filter(d => d.issues.length).map(row)}
         {!!regular.length && <details><summary>{t('Смены за месяц', 'Ayın vardiyaları')} · {regular.length}</summary>
           {regular.map(row)}</details>}

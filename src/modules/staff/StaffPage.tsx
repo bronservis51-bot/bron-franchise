@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { Download, Plus } from 'lucide-react';
+import { ChevronDown, Download, Pencil, Plus } from 'lucide-react';
 import { command, from, rows } from '../../platform/backend';
 import { addDays, dayLabel, formatDate, monthStart, shiftMonth } from '../../platform/dates';
 import { formatMoneyShort, minorToDecimal, sumMinor, toBigInt, type MinorInput } from '../../platform/money';
@@ -269,6 +269,7 @@ function PasswordReset({ partnerId, staff, onClose }: { partnerId: string; staff
 
 type PayrollRow = StaffRow & { payHalves: [bigint, bigint]; shiftsWithoutScheme: number };
 
+const awaitingReview = 'Ожидает сверки кассы и состава';
 const awaitingPointScheme = 'Ожидает назначения схемы точки';
 const awaitingCalculatedShifts = 'Начислено по рассчитанным сменам';
 const lacksPointScheme = (shift: PayrollShift) => shift.earned_minor === null && shift.pay_pending_reason === 'missing_scheme';
@@ -280,6 +281,7 @@ async function downloadPayroll(list: PayrollRow[], month: string, currency: stri
   const periodHeadings = payrollPeriods(month).map(period => `${payrollPeriodLabel(period)} · выплата ${formatDate(period.payOn)}`);
   const totals = [sumMinor(list.map(row => row.payHalves[0])), sumMinor(list.map(row => row.payHalves[1]))];
   const shiftsWithoutScheme = list.reduce((count, row) => count + row.shiftsWithoutScheme, 0);
+  const incomplete = list.some(row => row.shifts.some(shift => shift.earned_minor === null));
   const paymentCorrections = list.flatMap(staff => staff.shifts.flatMap(shift => {
     const statement = shift.pay_statement;
     if (!statement) return [];
@@ -292,7 +294,7 @@ async function downloadPayroll(list: PayrollRow[], month: string, currency: stri
   }));
   await writeXlsxFile([
     { sheet: 'Ведомость', columns: [26, 16, 10, 16, 31, 24, 40, 40].map(width => ({ width })),
-      data: [['Сотрудник', 'Телефон', 'Выходов', 'Выручка смен', shiftsWithoutScheme ? awaitingCalculatedShifts : 'Начислено за месяц',
+      data: [['Сотрудник', 'Телефон', 'Выходов', 'Выручка смен', incomplete ? awaitingCalculatedShifts : 'Начислено за месяц',
         'Смены без схемы оплаты', ...periodHeadings].map(head),
         ...list.map((s) => [s.full_name, formatPhone(s.phone), { value: s.month_shifts, type: Number }, money(s.month_revenue_minor),
           money(s.month_earned_minor), { value: s.shiftsWithoutScheme, type: Number }, ...s.payHalves.map(money)]),
@@ -302,7 +304,7 @@ async function downloadPayroll(list: PayrollRow[], month: string, currency: stri
     { sheet: 'Смены', columns: [{ width: 26 }, { width: 14 }, { width: 24 }, { width: 16 }, { width: 35 }],
       data: [['Сотрудник', 'Дата', 'Точка', 'Выручка', 'Заработок'].map(head),
         ...list.flatMap((s) => s.shifts.map((x) => [s.full_name, x.day, x.location_name, money(x.total_minor),
-          x.earned_minor !== null ? money(x.earned_minor) : lacksPointScheme(x) ? awaitingPointScheme : 'Ожидает расчёта']))] },
+          x.earned_minor !== null ? money(x.earned_minor) : lacksPointScheme(x) ? awaitingPointScheme : x.pay_statement?.pending_review ? awaitingReview : 'Ожидает расчёта']))] },
     ...(paymentCorrections.length ? [{ sheet: 'Корректировки выплат',
       columns: [26, 14, 24, 10, 16, 16, 16, 22, 24, 32].map(width => ({ width })),
       data: [['Сотрудник', 'Смена', 'Точка', 'Валюта', 'Было', 'Стало', 'Разница', 'Дата перерасчёта', 'Автор', 'Причина'].map(head),
@@ -371,6 +373,7 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
     .map((staff): PayrollRow => ({ ...staff, payHalves: splitPayroll(month, staff.shifts),
       shiftsWithoutScheme: staff.shifts.filter(lacksPointScheme).length }));
   const shiftsWithoutScheme = payroll.reduce((count, staff) => count + staff.shiftsWithoutScheme, 0);
+  const awaitingCount = payroll.reduce((count, row) => count + row.shifts.filter(shift => shift.earned_minor === null && !lacksPointScheme(shift)).length, 0);
   const missingSchemeCount = (count: number) => t(`Смены без схемы оплаты: ${count}`, `Ücret planı olmayan vardiya: ${count}`);
   const exp = useMutation({ mutationFn: async () => {
     if (payrollCurrency) await downloadPayroll(payroll, month, payrollCurrency);
@@ -469,9 +472,10 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
           <div className="stack">
             <div className="kpis">
               <div className="kpi"><span className="v">{formatMoneyShort(sumMinor(payroll.map(staff => staff.month_earned_minor)), currency)}</span>
-                <span className="l">{shiftsWithoutScheme ? t(awaitingCalculatedShifts, 'Hesaplanan vardiyaların kazancı') : t('начислено за месяц', 'Aylık kazanç')}</span></div>
+                <span className="l">{shiftsWithoutScheme || awaitingCount ? t(awaitingCalculatedShifts, 'Hesaplanan vardiyaların kazancı') : t('начислено за месяц', 'Aylık kazanç')}</span></div>
             </div>
             {shiftsWithoutScheme > 0 && <p className="faint">{missingSchemeCount(shiftsWithoutScheme)}</p>}
+            {awaitingCount > 0 && <p className="faint">{t(`Ещё без начисления: ${awaitingCount}`, `Henüz hesaplanmayan: ${awaitingCount}`)}</p>}
             <PayrollSchedule month={month} currency={currency}
               amounts={[sumMinor(payroll.map(staff => staff.payHalves[0])), sumMinor(payroll.map(staff => staff.payHalves[1]))]} />
             {!payroll.length && <EmptyState title={t('За этот месяц нет закрытых смен', 'Bu ay kapanmış vardiya yok')} />}
@@ -486,18 +490,38 @@ export function StaffPanel({ partnerId }: { partnerId: string }) {
                 </div>
                 <PayrollSchedule month={month} amounts={staff.payHalves} currency={currency} />
               </div>
-              {staff.shifts.length > 0 && <details style={{ marginTop: 8 }}><summary>{t('Смены за месяц', 'Ayın vardiyaları')}</summary>
-                <ul className="list">{staff.shifts.map((shift) => <li key={shift.id} className="row between access-row">
-                  <div>{dayLabel(shift.day, locale)} · {shift.location_name}<span className="faint" style={{ display: 'block' }}>
-                    {payrollShiftTime(shift)}{shift.counts_as_exit === false && t(' · Дополнительная точка', ' · Ek mağaza')} · {shift.shared_till ? t('Общая касса', 'Ortak kasa') : <>{t('Выручка', 'Ciro')} — {formatMoneyShort(shift.total_minor, currency, locale)}</>}
-                  </span>{shift.pay_statement && <PayrollTerms statement={shift.pay_statement} />}</div>
-                  <div className="row wrap">
-                    {shift.earned_minor === null
-                      ? <strong>{lacksPointScheme(shift) ? t(awaitingPointScheme, 'Mağaza ücret planı bekleniyor') : t('Ожидает расчёта', 'Hesaplama bekleniyor')}</strong>
-                      : <strong className="num">{formatMoneyShort(shift.earned_minor, currency, locale)}</strong>}
-                    {shift.can_correct && canManageStaff(staff) && <Button size="sm" onClick={() => setCorrection({ employee: staff.full_name, shift })}>{t('Исправить смену', 'Vardiyayı düzelt')}</Button>}
-                  </div>
-                </li>)}</ul>
+              {staff.shifts.length > 0 && <details className="payroll-month"><summary>{t('Смены за месяц', 'Ayın vardiyaları')}</summary>
+                <ul className="list">{staff.shifts.map(shift => {
+                  const date = dayLabel(shift.day, locale);
+                  const edit = t('Исправить смену', 'Vardiyayı düzelt');
+                  const statement = shift.pay_statement;
+                  const breakdown = statement && (statement.mode || statement.corrections.length || statement.confirmation);
+                  const summary = <>
+                    <span className="payroll-day">
+                      <strong>{date}</strong>
+                      <span className="faint">{shift.location_name}</span>
+                      <span className="faint">{payrollShiftTime(shift)}{shift.counts_as_exit === false && t(' · Дополнительная точка', ' · Ek mağaza')}</span>
+                    </span>
+                    <span className="payroll-amount">
+                      {shift.earned_minor === null
+                        ? <span className="payroll-pending">{lacksPointScheme(shift) ? t(awaitingPointScheme, 'Mağaza ücret planı bekleniyor')
+                          : statement?.pending_review ? t(awaitingReview, 'Ciro ve ekip onayı bekleniyor') : t('Ожидает расчёта', 'Hesaplama bekleniyor')}</span>
+                        : <strong className="num">{formatMoneyShort(shift.earned_minor, currency, locale)}</strong>}
+                      <span className="faint">{shift.shared_till ? t('Общая касса', 'Ortak kasa')
+                        : <>{t('Выручка', 'Ciro')} {formatMoneyShort(shift.total_minor, currency, locale)}</>}</span>
+                    </span>
+                    {breakdown ? <ChevronDown size={16} aria-hidden /> : null}
+                  </>;
+                  return <li key={shift.id} className="payroll-entry">
+                    {breakdown && statement ? <details className="payroll-terms">
+                      <summary className="payroll-line" title={t('Расчёт начисления', 'Kazanç hesabı')}>{summary}</summary>
+                      <PayrollTerms statement={statement} timezone={shift.timezone} />
+                    </details> : <div className="payroll-line">{summary}</div>}
+                    {shift.can_correct && canManageStaff(staff) && <button type="button" className="icon-btn"
+                      aria-label={`${edit} · ${date} · ${shift.location_name}`} title={edit}
+                      onClick={() => setCorrection({ employee: staff.full_name, shift })}><Pencil size={17} aria-hidden /></button>}
+                  </li>;
+                })}</ul>
               </details>}
             </Card>)}
           </div>

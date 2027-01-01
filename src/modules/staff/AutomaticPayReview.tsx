@@ -30,7 +30,7 @@ export function AutomaticPayReview({ partner, month }: { partner: string; month:
   });
   return <>
     <DataState query={query} skeleton={1}>{days => days.length > 0 &&
-      <Card title={t('Подтвердить автоматические начисления', 'Otomatik kazançları onayla')}>
+      <Card title={t('Сверить кассу и состав', 'Otomatik kazançları onayla')}>
         <ul className="list">
           {days.map(day => <li key={day.location_id + day.day} className="pay-scheme-item">
             <div>

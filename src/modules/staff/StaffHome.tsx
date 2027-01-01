@@ -465,7 +465,9 @@ function ShiftHistoryEntry({ shift, dateId, currency, onOpenShift }: {
         </span>
         <span className="staff-history-pay">{shift.earned_minor === null ? (shift.pay_policy?.point_pay_error === 'missing_scheme'
           ? t('Схема оплаты точки не назначена', 'Mağazanın ücret planı henüz atanmamış')
-          : t('Ожидает расчёта', 'Hesaplama bekleniyor'))
+          : shift.pay_policy && 'automatic' in shift.pay_policy && shift.pay_policy.automatic
+            ? t('Ожидает сверки кассы и состава', 'Ciro ve ekip onayı bekleniyor')
+            : t('Ожидает расчёта', 'Hesaplama bekleniyor'))
           : <><span>{t('Начислено', 'Kazanç')}</span><Money minor={shift.earned_minor} currency={currency} short strong /></>}</span>
       </span>
       <ChevronRight size={18} aria-hidden />

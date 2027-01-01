@@ -159,6 +159,7 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
   const dateChangeAllowed = moveFrom ? canMove : !alreadyEffective && (date || changed);
   const canSave = Boolean(policy && dateChangeAllowed && quoteReady && (!needsZeroConfirmation || zeroConfirmed)
     && !needsReview && !alreadyAssigned && (!requiresImpact || (impact.isSuccess && !impact.isFetching)));
+  const noChanges = alreadyEffective && !needsReview && !alreadyAssigned && !waitingForQuote && !save.isPending && !save.isError;
   let dateHint: string | undefined;
   if (moveFrom && currentStart) {
     dateHint = canMove
@@ -185,9 +186,16 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
     dateHint = t(`Текущая схема действует с ${formatDate(currentStart, locale)}.`, `Geçerli plan ${formatDate(currentStart, locale)} tarihinden beri uygulanıyor.`);
   }
   return <ConfirmDialog open title={t('Схема оплаты точки', 'Mağaza ücret planı')}
-    confirmLabel={alreadyAssigned ? undefined : moveFrom ? t('Перенести начало', 'Başlangıcı taşı') : t('Сохранить', 'Kaydet')}
-    cancelLabel={alreadyAssigned ? t('Закрыть', 'Kapat') : undefined}
-    disabled={!canSave} dirty={!alreadyAssigned && dirty}
+    confirmLabel={alreadyAssigned || noChanges ? undefined : moveFrom ? t('Перенести начало', 'Başlangıcı taşı') : t('Сохранить', 'Kaydet')}
+    cancelLabel={alreadyAssigned ? t('Закрыть', 'Kapat') : noChanges ? t('Готово', 'Tamam') : undefined}
+    disabled={!canSave} dirty={!alreadyAssigned && !noChanges && dirty}
+    disabledReason={!canSave && !noChanges && !alreadyAssigned && !needsReview && !save.isError
+      ? !method ? t('Выберите схему оплаты.', 'Ücret planını seçin.')
+        : waitingForQuote || impact.isFetching ? t('Дождитесь расчёта.', 'Hesaplamayı bekleyin.')
+        : !policy ? t('Проверьте условия оплаты.', 'Ücret koşullarını kontrol edin.')
+        : needsZeroConfirmation && !zeroConfirmed ? t('Подтвердите нулевую оплату.', 'Sıfır ücreti onaylayın.')
+        : !quoteReady ? t('Подтвердите стартовые ступени.', 'Başlangıç kademelerini onaylayın.')
+        : undefined : undefined}
     busy={save.isPending} error={alreadyAssigned ? undefined : save.error}
     onClose={onClose} onConfirm={() => {
       if (!canSave || !policy) return;
@@ -226,8 +234,8 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
           </Select>}
         </Field>
         {method === 'automatic' && <>
-          <p className="pay-help">{t('После 15 дней с отчётом стартовая шкала автоматически сменится со следующего дня. Дальше условия меняются только по вашему решению. Закрытые смены сохранят свои условия.',
-            'İlk 15 raporlu günden sonra ciroya uygun ağ kademeleri ertesi gün uygulanır. Sonraki değişikliklere siz karar verirsiniz. Kapalı vardiyaların koşulları korunur.')}</p>
+          <p className="pay-help">{t('После 15 отчётных дней с положительной суммарной выручкой стартовая шкала обновится со следующего дня. Дальше вы решаете, когда менять условия.',
+            'Toplam ciro pozitifse 15 raporlu günün ardından başlangıç kademeleri ertesi gün güncellenir. Sonraki değişikliklere siz karar verirsiniz.')}</p>
           {usesQuote && local && <Field label={t('Гарантия за смену', 'Vardiya garantisi') + ', ' + point.currency} required
             hint={t('От местной гарантии зависят пороги выручки и премии. Проценты берутся из шкалы сети.',
               'Ciro eşikleri ve primler yerel garantiye bağlıdır. Oranlar ağdan alınır.')}
@@ -257,6 +265,8 @@ function LocationPayEditor({ partner, point, latestPoint, onClose, onReview }: {
             'Kapalı vardiyalar için yeniden hesaplama ayrıca onaylanır.')}>
           {(id, describedBy) => <DateInput id={id} value={date} aria-describedby={describedBy} onChange={setDate} />}
         </Field>
+        {noChanges && method === 'automatic' && <p className="pay-help">{t('Чтобы задать свои ставки, выберите «Своя схема».',
+          'Oranları kendiniz belirlemek için «Özel plan» seçin.')}</p>}
         {requiresImpact && <section className="stack" aria-label={t('Влияние на начисления', 'Kazançlara etkisi')}>
           {impact.isFetching && <p role="status">{t('Сверяем начисления…', 'Kazançlar karşılaştırılıyor…')}</p>}
           <ActionError error={impact.error} />

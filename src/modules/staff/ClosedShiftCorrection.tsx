@@ -58,6 +58,10 @@ export function ClosedShiftCorrection({ employee, shift, currency, userId, onClo
   });
   return <ConfirmDialog open className="shift-correction-dialog" title="Исправить закрытую смену" confirmLabel="Сохранить"
     busy={save.isPending} error={save.error} dirty={amountsChanged || returnChanged || !returnValid || Boolean(reason) || !cashValid || !cardValid}
+    disabledReason={!cashValid || !cardValid || !returnValid || cash === '' || card === '' ? 'Проверьте суммы.'
+      : !amountsChanged && !returnChanged ? 'Измените сумму выручки или возврата.'
+      : reason.trim().length < 3 ? 'Укажите причину от 3 символов.'
+      : zero && amountsChanged && !zeroConfirmed ? 'Подтвердите отсутствие продаж.' : undefined}
     disabled={!valid || (save.isError && toAppError(save.error).code === 'version-conflict')} onConfirm={() => save.mutate()} onClose={onClose}>
     <p><strong>{employee}</strong> · {shift.location_name} · {formatDate(shift.day)}</p>
     <p className="faint">Выручка до исправления — {formatMoneyShort(shift.total_minor, currency)}. {shift.pay_pending_reason === 'missing_scheme'

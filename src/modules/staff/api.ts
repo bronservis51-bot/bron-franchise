@@ -53,6 +53,8 @@ export interface PayCorrection {
 export interface PayStatement {
   currency: string; mode: 'fixed' | 'tiers' | 'automatic' | null; effective_from: string | null;
   basis_minor: number | null; rate_bp: number | null; base_pay_minor: number | null; bonus_minor: number | null;
+  pending_review?: boolean;
+  confirmation?: { at: string; automatic: boolean } | null;
   corrections: PayCorrection[];
 }
 

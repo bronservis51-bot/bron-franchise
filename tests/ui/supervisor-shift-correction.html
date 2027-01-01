@@ -37,8 +37,8 @@ try {
   (await until(() => button('Смены и начисления'), 'Нет раздела начислений')).click();
   (await until(() => [...doc.querySelectorAll('summary')].find(el => el.textContent === 'Смены за месяц'), 'Нет сведений о сменах')).click();
   check(doc.body.textContent.includes('Сдана в 18:00') && doc.body.textContent.includes('09:00–18:00'), 'Утеряно различие между сдачей и фактическим интервалом');
-  check([...doc.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Исправить смену').length === 1, 'Появилось исправление недоступной смены');
-  button('Исправить смену').click();
+  check(doc.querySelectorAll('button[aria-label^="Исправить смену"] svg').length === 1, 'Появилось исправление недоступной смены');
+  doc.querySelector('button[aria-label^="Исправить смену"]').click();
   const dialog = await until(() => doc.querySelector('dialog[open]'), 'Нет диалога исправления');
   const fields = [...dialog.querySelectorAll('input')], save = button('Сохранить', dialog);
   check(fields[0].value === '200' && fields[1].value === '400' && save.disabled, 'Неверные исходные суммы');
