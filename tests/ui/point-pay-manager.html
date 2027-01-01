@@ -86,7 +86,16 @@ try {
   check(field('Ставка за выход, ₽', dialog)?.value === '123' && rate?.value === '7,5', 'Редактор не подставил текущую формулу точки');
   check(!field('Название схемы', dialog), 'Редактор требует создать отдельную схему');
   fill(rate, '12,25');
-  fill(field('Действует с', dialog), '2026-12-04');
+  const effective = field('Действует с', dialog);
+  fill(effective, '2026-02-30');
+  await until(() => !effective.checkValidity(), 'Невозможная дата прошла проверку');
+  button('Сохранить', dialog).click();
+  check(!writes.length && dialog.open, 'Неверная дата привела к записи');
+  fill(effective, '04.12.2026');
+  await until(() => effective.checkValidity(), 'Не принята локальная дата');
+  fill(effective, '2026-12-05');
+  await until(() => effective.closest('.date-entry').querySelector('[type=date]').value === '2026-12-05', 'Не принята вставленная дата');
+  fill(effective, '2026-12-04');
   const save = await until(() => {
     const action = button('Сохранить', dialog);
     return action && !action.disabled && action;

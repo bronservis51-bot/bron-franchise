@@ -14,7 +14,8 @@ function displayDate(value: string, withTime: boolean) {
 }
 
 function parseDate(text: string, withTime: boolean) {
-  const value = text.trim();
+  // Pasted calendar dates use ISO order. Validate them through the same date checks.
+  const value = text.trim().replace(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?$/, '$3.$2.$1 $4').trim();
   if (!value) return '';
   const compact = withTime ? /^(\d{2})(\d{2})(\d{4})(\d{2})(\d{2})$/ : /^(\d{2})(\d{2})(\d{4})$/;
   const localized = withTime ? /^(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,2}):(\d{2})$/ : /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/;

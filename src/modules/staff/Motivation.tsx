@@ -41,6 +41,22 @@ export function calculatePay(total: bigint, rate: number, fee: number, policy?: 
   return (percentage > BigInt(policy.floor_minor) ? percentage : BigInt(policy.floor_minor)) + BigInt(tier.bonus_minor);
 }
 
+// The first sale amount where the rounded share exceeds the guarantee by one minor unit.
+export function firstShareAboveFloor(policy: PayPolicy) {
+  if (!policy.floor_minor) return null;
+  const target = BigInt(policy.floor_minor) * 10000n + 5000n;
+  for (const [i, tier] of policy.tiers.entries()) {
+    if (!tier.rate_bp) continue;
+    const rate = BigInt(tier.rate_bp);
+    const threshold = (target + rate - 1n) / rate;
+    const start = BigInt(tier.from_minor);
+    const amount = threshold > start ? threshold : start;
+    const next = policy.tiers[i + 1];
+    if (!next || amount < BigInt(next.from_minor)) return amount;
+  }
+  return null;
+}
+
 // A guaranteed interval can only be labelled this way if even its last kopeck stays below the floor.
 export function guaranteeCoversTier(policy: PayPolicy, index: number) {
   const end = policy.tiers[index + 1]?.from_minor;
@@ -79,6 +95,7 @@ export function PayExample({ currency, policy, previous, traineePolicy, automati
   const oldExample = previous && 'tiers' in previous && oldTiers ? { ...previous, tiers: oldTiers } : previous;
   const examplePolicy = staffTiers && policy && 'tiers' in policy ? { ...policy, tiers: staffTiers } : policy;
   const tierPolicy = automatic && examplePolicy && 'tiers' in examplePolicy ? examplePolicy : null;
+  const shareFrom = tierPolicy && firstShareAboveFloor(tierPolicy);
   const needsRevenue = loading || !policy || [policy, traineePolicy].some(terms =>
     terms && ('tiers' in terms || fixedPayHasPercent(terms)));
   const canCalculate = !needsRevenue || valid;
@@ -100,17 +117,21 @@ export function PayExample({ currency, policy, previous, traineePolicy, automati
   return <section className="pay-example" aria-label={automaticMode ? tiersLabel : exampleLabel}>
     <h4>{automaticMode ? tiersLabel : exampleLabel}</h4>
     {loading && <p className="pay-help" role="status">{t('Загружаем условия оплаты для выбранной точки…','Seçilen mağazanın ödeme koşulları yükleniyor…')}</p>}
-    {automatic && Object.keys(automatic.staffing).length > 0 && <Field label={t('Сотрудников на точке','Mağazadaki çalışan sayısı')}>{id =>
+    {automatic && Object.keys(automatic.staffing).length > 0 && <Field label={t('Сотрудников в примере', 'Örnek ekip büyüklüğü')}
+      hint={t('Для просмотра. При сдаче кассы применяется шкала для фактического состава.', 'Yalnızca önizleme. Ciro gönderildiğinde gerçek ekibin kademeleri uygulanır.')}>{id =>
       <Select id={id} value={staffTiers ? staffCount : 1} onChange={e=>setStaffCount(Number(e.target.value) as 1 | 2 | 3)}>
-        <option value="1">1</option>
-        {automatic.staffing[2] && <option value="2">2</option>}
-        {automatic.staffing[3] && <option value="3">3</option>}
+        <option value="1">{t('1 сотрудник', '1 kişi')}</option>
+        {automatic.staffing[2] && <option value="2">{t('2 сотрудника', '2 kişi')}</option>}
+        {automatic.staffing[3] && <option value="3">{t('3 сотрудника', '3 kişi')}</option>}
       </Select>}
     </Field>}
     {tierPolicy && <>
       <p>{t('Гарантия за смену','Vardiya garantisi')} <strong>{formatMoneyShort(tierPolicy.floor_minor, currency, locale)}</strong></p>
-      <p className="pay-help">{t('Сотрудник получает большую из двух сумм — гарантию или процент от кассы. Премия добавляется сверху.',
-        'Garanti ile ciro payından yüksek olanı ödenir. Prim ayrıca eklenir.')}</p>
+      <p className="pay-help">{shareFrom !== null
+        ? t(`Процент впервые превысит гарантию при кассе ${formatMoneyShort(shareFrom, currency, locale)}. Премия начисляется сверху.`,
+          `Pay ilk kez ${formatMoneyShort(shareFrom, currency, locale)} ciroda garantiyi aşar. Prim ayrıca eklenir.`)
+        : t('Каждому начисляется большая из сумм — гарантия или процент от кассы. Премия добавляется сверху.',
+          'Garanti ile ciro payından yüksek olanı ödenir. Prim ayrıca eklenir.')}</p>
       <div className="pay-preview-tier-wrap">
         <table className="pay-preview-tiers" role="table" aria-label={tiersLabel}>
           <thead role="rowgroup"><tr role="row">{tierColumns.map(label =>

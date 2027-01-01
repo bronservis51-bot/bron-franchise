@@ -299,10 +299,10 @@ export function KV({ items }: { items: [ReactNode, ReactNode][] }) {
 }
 
 /** Подтверждение необратимого/финансового действия с итогом операции (UX-06). */
-export function ConfirmDialog({ open, title, summary, confirmLabel, cancelLabel, danger, onConfirm, onClose, onBack, children, busy, error, disabled, dirty, className = '' }: {
+export function ConfirmDialog({ open, title, summary, confirmLabel, cancelLabel, danger, onConfirm, onClose, onBack, children, busy, error, disabled, disabledReason, dirty, className = '' }: {
   open: boolean; title: string; summary?: [string, ReactNode][]; confirmLabel?: string; cancelLabel?: string; danger?: boolean;
   onConfirm?: () => void; onClose: () => void; onBack?: () => void; children?: ReactNode; busy?: boolean; error?: unknown; disabled?: boolean;
-  className?: string; dirty?: boolean;
+  className?: string; dirty?: boolean; disabledReason?: string;
 }) {
   const { t } = useLocale();
   const ref = useRef<HTMLDialogElement>(null);
@@ -385,6 +385,7 @@ export function ConfirmDialog({ open, title, summary, confirmLabel, cancelLabel,
           {discard && <p>{t('Введённые данные ещё не сохранены.', 'Girdiğiniz bilgiler henüz kaydedilmedi.')}</p>}
         </div>
         <div className="dialog-foot">
+          {!discard && disabled && disabledReason && !busy && <span role="status" className="dialog-reason faint">{disabledReason}</span>}
           {discard ? <>
             <Button onClick={resume}>{t('Продолжить ввод', 'Düzenlemeye dön')}</Button>
             <Button variant="danger" onClick={onClose}>{t('Отбросить изменения', 'Değişiklikleri sil')}</Button>

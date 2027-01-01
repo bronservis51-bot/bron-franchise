@@ -281,3 +281,28 @@ it('3.1 revoked session, unsupported roster, duplicate cash deletion and period 
   await db.as(c.email,teamSubmit,[point,yesterday,3500000,0,[a.id],crypto.randomUUID()]);
   expect(await home(a.email,point)).toMatchObject({my_yesterday:{earned_minor:null,shared_till:true}});
 });
+
+it('3.1.1, 3.4 distinguishes a recorded till from a confirmed wage and retains the initial confirmation method',async()=>{
+  for (const automatic of [false,true]) {
+    const {point,people:[a,b]}=await teamPoint(automatic ? 'instant' : 'verify');
+    if (automatic) await db.as(owner,enable,[point]);
+    const receipt=[point,today,2000000,0,[b.id],crypto.randomUUID()];
+    await db.as(a.email,teamSubmit,receipt);
+    const shift=async()=> (await db.as<{row: {pay_statement: {confirmation: unknown}}}>(owner,
+      `select s->'shifts'->0 as row from jsonb_array_elements(public.staff_list($1,$2)) s
+        where s->>'user_id'=$3`,[partner,today,a.id]))[0].row;
+    if (!automatic) {
+      expect(await shift()).toMatchObject({total_minor:2000000,earned_minor:null,
+        pay_statement:{pending_review:true,confirmation:null}});
+      const day=await ownerDay(point);
+      await db.as(owner,'select public.automatic_pay_confirm($1,$2,$3,$4,$5)',
+        [point,today,day.version,[a.id,b.id],'Касса проверена']);
+    }
+    const paid=await shift();
+    expect(paid).toMatchObject({total_minor:2000000,earned_minor:120000,pay_statement:{pending_review:false}});
+    expect(paid.pay_statement.confirmation).toEqual({automatic,at:expect.any(String)});
+    await db.as(a.email,teamSubmit,receipt);
+    expect(await shift()).toEqual(paid);
+    await db.expectError(a.email,'select public.staff_list($1,$2)','forbidden',[partner,today]);
+  }
+});

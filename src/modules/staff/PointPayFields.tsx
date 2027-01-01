@@ -63,8 +63,8 @@ export function AutomaticPayDraftPreview({ draft, unchanged, previous }: { draft
     <p className="pay-help">{draft.starter
       ? t(`Стартовая шкала рассчитана на ${reference} в месяц. Отчётных дней — ${data.sample_days} из 15. Для расчёта по кассе нужны 15 завершённых отчётных дней и положительная выручка.`, `Başlangıç ölçeği ayda ${reference} içindir. Bildirilen gün sayısı ${data.sample_days}/15. En az 15 tamamlanmış gün ve pozitif ciro gerekir.`)
       : t(`Расчёт по кассе за последние ${data.sample_days} завершённых дней с отчётом.`, `Son ${data.sample_days} raporlu gün kullanıldı.`)}</p>
-    <p className="pay-help">{t('Для каждого состава смены выбирается ближайшая по кассе шкала сети вместе с процентами и премиями.',
-      'Her ekip büyüklüğü için ciroya en yakın ağ kademeleri, oran ve primleriyle birlikte seçilir.')}</p>
+    {!draft.starter && <p className="pay-help">{t('Для каждого состава смены выбрана ближайшая по кассе шкала сети.',
+      'Her ekip büyüklüğü için ciroya en yakın ağ kademeleri seçildi.')}</p>}
     <PayExample key={draft.locationId} currency={currency} policy={draft.policy} previous={unchanged ? null : previous} automaticMode />
     {draft.starter && !unchanged && <Checkbox label={t('Применить стартовые ступени', 'Başlangıç kademelerini uygula')}
       hint={t('Сохранить стартовую шкалу до первого автоматического пересчёта по кассе.',

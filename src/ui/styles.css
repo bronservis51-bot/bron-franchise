@@ -417,6 +417,7 @@ dialog.dialog::backdrop { background: rgb(10 15 22 / 60%); touch-action: none; }
   border-top: 1px solid var(--border);
   flex-wrap: wrap;
 }
+.dialog-reason { flex: 1 1 12rem; min-width: 0; align-self: center; overflow-wrap: anywhere; }
 .dialog-foot .btn { max-width: 100%; height: auto; padding-block: 8px; line-height: 1.35; white-space: normal; }
 .short-viewport .dialog-frame { display: block; overflow: hidden auto; overscroll-behavior: none; }
 .short-viewport .dialog-body { overflow: visible; }

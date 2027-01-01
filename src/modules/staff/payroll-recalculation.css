@@ -1,7 +1,41 @@
 .payroll-recalculation .grid > * { min-width: 0; }
 .payroll-recalculation input[type='date'] { max-width: 100%; }
 .payroll-impact li, .payroll-correction { padding-block: .5rem; overflow-wrap: anywhere; }
-.payroll-terms { max-width: 100%; margin-top: .25rem; }
+.payroll-month { container-type: inline-size; margin-top: var(--space-2); }
+.payroll-month summary { cursor: pointer; }
+.payroll-month > summary { padding-block: var(--space-2); font-weight: 600; }
+.payroll-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--touch);
+  gap: var(--space-1);
+  border-top: 1px solid var(--border);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.payroll-entry > .icon-btn { align-self: start; }
+.payroll-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 40%) 1rem;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--touch);
+  list-style: none;
+}
+.payroll-line::-webkit-details-marker { display: none; }
+.payroll-line svg { color: var(--text-2); }
+.payroll-terms[open] .payroll-line svg { transform: rotate(180deg); }
+.payroll-day { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem var(--space-2); }
+.payroll-day > :last-child { flex-basis: 100%; }
+.payroll-amount { display: grid; text-align: end; gap: .125rem; }
+.payroll-amount .num { white-space: normal; }
+.payroll-pending { font-size: var(--fs-s); font-weight: 600; }
+.payroll-breakdown { padding-block: var(--space-2); font-size: var(--fs-s); }
+.payroll-breakdown p { margin: 0; }
+@container (max-width: 25rem) {
+  .payroll-line { grid-template-columns: minmax(0, 1fr) 1rem; gap: var(--space-1); }
+  .payroll-amount { grid-row: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem var(--space-2); text-align: start; }
+  .payroll-line svg { grid-column: 2; grid-row: 1 / 3; }
+}
 .payroll-terms ul { margin-block: .35rem; padding-inline-start: 1.25rem; }
 .payroll-correction .faint { margin-top: .25rem; }
 @media (max-width: 380px) {

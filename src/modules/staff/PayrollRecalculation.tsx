@@ -100,13 +100,15 @@ export function PayrollRecalculationDialog({ userId, points, initial, onClose }:
   </ConfirmDialog>;
 }
 
-export function PayrollTerms({ statement }: { statement: PayStatement }) {
+export function PayrollTerms({ statement, timezone }: { statement: PayStatement; timezone?: string }) {
   const { t, locale } = useLocale();
   const money = (amount: number | bigint) => formatMoneyShort(amount, statement.currency, locale);
   const { mode, basis_minor, rate_bp, base_pay_minor, bonus_minor, effective_from, corrections } = statement;
-  if (!mode && !corrections.length) return null;
-  return <details className="payroll-terms">
-    <summary>{t('Расчёт начисления', 'Kazanç hesabı')}</summary>
+  return <div className="payroll-breakdown">
+    {statement.confirmation && <p>{statement.confirmation.automatic
+      ? t('Начислено автоматически', 'Otomatik hesaplandı')
+      : t('Начислено после сверки кассы и состава', 'Ciro ve ekip onayından sonra hesaplandı')}
+      {' · '}{formatDateTime(statement.confirmation.at, locale, timezone)}</p>}
     {mode && <ul>
       {effective_from && <li>{t('Схема действует с', 'Plan başlangıcı')} {formatDate(effective_from, locale)}</li>}
       {basis_minor !== null && <li>{mode === 'automatic' ? t('Общая касса', 'Toplam ciro') : t('Выручка смены', 'Vardiya cirosu')} {money(basis_minor)}</li>}
@@ -123,5 +125,5 @@ export function PayrollTerms({ statement }: { statement: PayStatement }) {
         <div className="faint">{formatDateTime(correction.at, locale)} · {correction.author} · {correction.reason}</div>
       </div>;
     })}
-  </details>;
+  </div>;
 }
